@@ -181,12 +181,15 @@ describe("DashboardPage", () => {
       expect(screen.getAllByText("PA/00001/2026")).toHaveLength(2)
     );
     const [transcripts, uploads] = screen.getAllByRole("table");
-    expect(within(transcripts).getByText("Completed")).toBeDefined();
+    expect(within(transcripts).queryByText("Completed")).toBeNull();
+    expect(
+      within(transcripts).getAllByText("1 of 2 days complete")
+    ).toHaveLength(1);
     expect(
       within(transcripts).getByRole("link", { name: /view transcript/i })
     ).toBeDefined();
     expect(within(uploads).getByText("Processing…")).toBeDefined();
-    expect(screen.getAllByText("1 of 2 days complete")).toHaveLength(2);
+    expect(within(uploads).getByText("1 of 2 days complete")).toBeDefined();
   });
 
   it("leaves a hearing with no day complete out of Transcripts", async () => {

@@ -428,6 +428,26 @@ describe("JobsTable with a hearing of several days", () => {
     ).toBeDefined();
   });
 
+  it("shows the status label in a neutral badge in place of the days note", () => {
+    render(
+      <JobsTable
+        jobs={[
+          severalDays(
+            [dayOf(1), dayOf(2), dayOf(3, { status: "PROCESSING" })],
+            { statusLabel: "2 of 3 days complete" }
+          ),
+        ]}
+      />
+    );
+    const badge = screen.getByText("2 of 3 days complete");
+    expect(badge.className).toContain("bg-secondary");
+    expect(screen.getAllByText("2 of 3 days complete")).toHaveLength(1);
+    expect(screen.queryByText("Completed")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /view transcript/i })
+    ).toBeDefined();
+  });
+
   it("shows the progress of the day being transcribed while processing", () => {
     const running = dayOf(2, {
       status: "PROCESSING",
