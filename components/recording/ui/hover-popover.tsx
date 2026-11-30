@@ -3,6 +3,7 @@
 import {
   type CSSProperties,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -25,6 +26,8 @@ interface HoverPopoverProps {
 const GAP_PX = 8;
 const VIEWPORT_MARGIN_PX = 8;
 const MIN_PANEL_HEIGHT_PX = 160;
+// Long enough for the pointer to cross the GAP_PX between trigger and panel.
+const HOVER_CLOSE_DELAY_MS = 150;
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -59,8 +62,24 @@ export function HoverPopover({
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelStyle, setPanelStyle] = useState<CSSProperties>();
   const panelId = useId();
+  const hoverCloseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const open = hovering || pinned;
+
+  const cancelHoverClose = () => clearTimeout(hoverCloseTimer.current);
+  const hoverIn = () => {
+    cancelHoverClose();
+    setHovering(true);
+  };
+  const hoverOut = () => {
+    cancelHoverClose();
+    hoverCloseTimer.current = setTimeout(
+      () => setHovering(false),
+      HOVER_CLOSE_DELAY_MS
+    );
+  };
+
+  useEffect(() => () => clearTimeout(hoverCloseTimer.current), []);
 
   // The panel is portalled out of the table: its overflow-x-auto wrapper
   // clips anything positioned inside it, horizontally and vertically.
@@ -93,6 +112,7 @@ export function HoverPopover({
   }, []);
 
   const close = () => {
+    cancelHoverClose();
     setPinned(false);
     setHovering(false);
   };
@@ -148,8 +168,8 @@ export function HoverPopover({
     <div
       ref={containerRef}
       className="relative inline-flex min-w-0"
-      onMouseEnter={() => setHovering(true)}
-      onMouseLeave={() => setHovering(false)}
+      onMouseEnter={hoverIn}
+      onMouseLeave={hoverOut}
     >
       <button
         ref={triggerRef}
@@ -210,8 +230,8 @@ export function HoverPopover({
             )}
             // Hidden until placed, so it never flashes at the page's corner.
             style={panelStyle ?? { position: "fixed", visibility: "hidden" }}
-            onMouseEnter={() => setHovering(true)}
-            onMouseLeave={() => setHovering(false)}
+            onMouseEnter={hoverIn}
+            onMouseLeave={hoverOut}
             onKeyDown={onPanelKeyDown}
             onBlur={(e) => {
               const next = e.relatedTarget as Node | null;

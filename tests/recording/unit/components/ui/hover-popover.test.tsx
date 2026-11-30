@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HoverPopover } from "@/components/recording/ui/hover-popover";
 
 function renderInScrollingTable(onRowClick = vi.fn()) {
@@ -139,6 +139,47 @@ describe("HoverPopover with text only", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("link", { name: "Next link" })
     );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("HoverPopover hover", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function hoverOpen() {
+    vi.useFakeTimers();
+    renderInScrollingTable();
+    const trigger = screen.getByRole("button", { name: "Details" });
+    fireEvent.mouseEnter(trigger);
+    return trigger;
+  }
+
+  it("stays open while the pointer crosses from the trigger into the panel", () => {
+    const trigger = hoverOpen();
+
+    fireEvent.mouseLeave(trigger);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    fireEvent.mouseEnter(screen.getByRole("dialog", { name: "Details" }));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(screen.getByRole("dialog", { name: "Details" })).toBeDefined();
+  });
+
+  it("closes shortly after the pointer leaves without reaching the panel", () => {
+    const trigger = hoverOpen();
+
+    fireEvent.mouseLeave(trigger);
+    expect(screen.getByRole("dialog", { name: "Details" })).toBeDefined();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
