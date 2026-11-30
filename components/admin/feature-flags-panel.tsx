@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Loader2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,17 @@ function formatTime(timestamp: string | null): string {
         hour: "2-digit",
         minute: "2-digit",
       });
+}
+
+/** Why a flag that is on does nothing, or null when it takes effect (or the API does not say). */
+function noEffectNote(flag: FeatureFlag, flags: FeatureFlag[]): string | null {
+  if (!flag.value || flag.in_effect !== false) return null;
+  const off = (flag.requires ?? []).filter(
+    (name) => !flags.some((other) => other.name === name && other.value)
+  );
+  if (off.length === 0) return "No effect: a flag it depends on is off.";
+  const names = off.join(" and ");
+  return `No effect until ${names} ${off.length === 1 ? "is" : "are"} turned on.`;
 }
 
 export function FeatureFlagsPanel() {
@@ -94,6 +105,8 @@ export function FeatureFlagsPanel() {
         <ul className="divide-y rounded-md border">
           {flags.map((flag) => {
             const labelId = `flag-${flag.name}`;
+            const note = noEffectNote(flag, flags);
+            const noteId = `flag-${flag.name}-note`;
             return (
               <li key={flag.name} className="flex items-start justify-between gap-4 p-4">
                 <div className="space-y-1">
@@ -107,11 +120,21 @@ export function FeatureFlagsPanel() {
                       {flag.updated_by ? ` by ${flag.updated_by}` : ""}
                     </p>
                   )}
+                  {note && (
+                    <p
+                      id={noteId}
+                      className="flex items-center gap-1 text-sm text-amber-800 dark:text-amber-300"
+                    >
+                      <TriangleAlert className="size-4 shrink-0" aria-hidden />
+                      {note}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm">{flag.value ? "On" : "Off"}</span>
                   <Switch
                     aria-labelledby={labelId}
+                    aria-describedby={note ? noteId : undefined}
                     checked={flag.value}
                     disabled={saving !== null}
                     onCheckedChange={(value) => void toggle(flag, value)}

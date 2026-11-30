@@ -8,6 +8,10 @@ export interface FeatureFlag {
   description: string;
   updated_at: string | null;
   updated_by: string | null;
+  /** Flags this one depends on (DIAAT-433); absent from an older API. */
+  requires?: string[];
+  /** On, and every flag it requires is on (DIAAT-433); absent from an older API. */
+  in_effect?: boolean;
 }
 
 /** `GET /api/admin/feature-flags`. */

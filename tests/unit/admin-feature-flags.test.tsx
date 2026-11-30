@@ -120,6 +120,97 @@ describe("Feature flags", () => {
   });
 });
 
+describe("a flag that is on but has no effect (DIAAT-433)", () => {
+  const asyncPrep = (value: boolean): FeatureFlag => ({
+    name: "async_upload_preparation",
+    value,
+    description: "Prepare uploads in the background",
+    updated_at: null,
+    updated_by: null,
+    requires: [],
+    in_effect: value,
+  });
+  const longRecordings = (value: boolean, asyncOn: boolean): FeatureFlag => ({
+    name: "long_recordings_enabled",
+    value,
+    description: "Recordings over 4 hours",
+    updated_at: null,
+    updated_by: null,
+    requires: ["async_upload_preparation"],
+    in_effect: value && asyncOn,
+  });
+
+  function serveDependency(asyncOn: boolean, longOn = true) {
+    let flags = [asyncPrep(asyncOn), longRecordings(longOn, asyncOn)];
+    request.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? "GET";
+      if (endpoint === "/admin/feature-flags") return { data: { flags } };
+      if (endpoint === "/admin/feature-flags/async_upload_preparation" && method === "PUT") {
+        const { value } = JSON.parse(String(options?.body));
+        flags = [asyncPrep(value), longRecordings(longOn, value)];
+        return { data: { flags } };
+      }
+      if (endpoint === "/flags") return { data: {} };
+      throw new Error(`Unexpected ${method} ${endpoint}`);
+    });
+  }
+
+  const note = /No effect until async_upload_preparation is turned on\./;
+
+  it("says which required flag is off, and describes the switch with it", async () => {
+    serveDependency(false);
+    render(<FeatureFlagsPanel />);
+
+    const shown = await screen.findByText(note);
+    expect(
+      screen.getByRole("switch", { name: "long_recordings_enabled" }).getAttribute("aria-describedby")
+    ).toBe(shown.id);
+    expect(screen.getAllByText(/No effect/)).toHaveLength(1);
+  });
+
+  it("says nothing when the flag takes effect", async () => {
+    serveDependency(true);
+    render(<FeatureFlagsPanel />);
+
+    await screen.findByText("long_recordings_enabled");
+    expect(screen.queryByText(/No effect/)).toBeNull();
+  });
+
+  it("says nothing when the flag is off", async () => {
+    serveDependency(false, false);
+    render(<FeatureFlagsPanel />);
+
+    await screen.findByText("long_recordings_enabled");
+    expect(screen.queryByText(/No effect/)).toBeNull();
+  });
+
+  it("says nothing when the API does not send the new fields", async () => {
+    serve([dictation(true)]);
+    render(<FeatureFlagsPanel />);
+
+    await screen.findByText("dictation_enabled");
+    expect(screen.queryByText(/No effect/)).toBeNull();
+  });
+
+  it("gives a general note when the API does not say which flags it requires", async () => {
+    serve([dictation(true, { in_effect: false })]);
+    render(<FeatureFlagsPanel />);
+
+    expect(await screen.findByText("No effect: a flag it depends on is off.")).toBeTruthy();
+  });
+
+  it("drops the note once the required flag is turned on", async () => {
+    serveDependency(false);
+    const user = userEvent.setup();
+    render(<FeatureFlagsPanel />);
+
+    await screen.findByText(note);
+    await user.click(screen.getByRole("switch", { name: "async_upload_preparation" }));
+
+    await waitFor(() => expect(screen.queryByText(/No effect/)).toBeNull());
+  });
+});
+
 describe("the Feature flags tab", () => {
   it("is there for feature_flags.manage and for nobody else", async () => {
     serve();
