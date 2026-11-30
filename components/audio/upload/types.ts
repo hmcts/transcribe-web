@@ -6,15 +6,12 @@ export interface ContentDisplayProps {
   uploadError: string | null;
   audioBlob: Blob | null;
   startTranscription: (blob: Blob, backupIdToDelete?: string | null) => void;
-  initialRecordingMode: "mic" | "screen" | "upload";
   isUploadUrlReady: boolean;
   onRecordingStop: (blob: Blob | null, backupId?: string | null) => void;
-  onRecordingStart: () => void;
   onClose: () => void;
 }
 
 export interface AudioUploaderProps {
-  initialRecordingMode: "mic" | "screen" | "upload";
   onClose: () => void;
 }
 

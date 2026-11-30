@@ -350,10 +350,6 @@ export default function useAudioUpload({
     ]
   );
 
-  const handleRecordingStart = useCallback(() => {
-    setProcessingStatus("recording");
-  }, []);
-
   const handleRecordingStop = useCallback(
     (blob: Blob | null, backupId?: string | null) => {
       if (blob) {
@@ -382,7 +378,6 @@ export default function useAudioUpload({
     currentBlobPath,
     isUploadUrlReady,
     startTranscription,
-    handleRecordingStart,
     handleRecordingStop,
   };
 }

@@ -85,7 +85,7 @@ local dev proxy does the same, so the token cannot be fetched by hand either.
   loaded for (`lib/jurisdiction-session.ts`) and names it on every call in
   `X-Jurisdiction` (`-` for a global role) and `X-Role`. If another tab switched,
   the API answers 409 `context_changed`; one watcher on `fetch`
-  (`lib/access/context-changed.ts`) sees every call and the tab shows a banner
+  (`lib/access/refusals.ts`) sees every call and the tab shows a banner
   asking to reload. It does not reload by itself, so nothing being typed or
   dictated is lost, and the stale tab's saves are refused until it does.
 * `GET /api/me/permissions` is asked without any context headers, and the tab
@@ -159,7 +159,7 @@ that are nobody's material render in any state.
 | Admin tab Super administrators | `jurisdiction_super_admin.assign` |
 | Admin tab Feature flags | `feature_flags.manage` |
 | Recording "History" | `recording.audit.read` |
-| Onboarding check, dictation list loading | `app.access`, `dictation.use` |
+| Home page, dictation list loading | `app.access`, `dictation.use` |
 
 ### Roles and screens (DIAAT-406)
 
@@ -598,7 +598,7 @@ proxy and every guard), `access-provider.test.tsx` (provider, `can`, choose,
 no-access, 409, dev picker), `jurisdiction-switch.test.tsx` (switch, leave),
 `route-guards.test.tsx`, `header.test.tsx`, `permission-driven-ui.test.tsx`,
 `legal-wording-admin.test.tsx` (admin tabs), `admin-roles-api.test.ts`,
-`context-changed.test.ts`, `refusals.test.ts`. Phase 6 and 7: `admin-users-panel.test.tsx`,
+`refusals.test.ts`. Phase 6 and 7: `admin-users-panel.test.tsx`,
 `admin-approvals-panel.test.tsx` (including the deep link),
 `admin-super-administrators.test.tsx`, `admin-feature-flags.test.tsx`,
 `jurisdictions-panel.test.tsx`, `runtime-flags.test.tsx`,
