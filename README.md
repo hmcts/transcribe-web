@@ -154,6 +154,29 @@ Not measured:
 - `src/api/generated/`: the API client generated from transcribe-api's OpenAPI document (`yarn generate-api`).
 - The tests themselves.
 
+### Mutation testing
+
+`yarn test:mutation` runs StrykerJS over the same source. It changes the code in small ways (mutants) and checks that
+a unit test fails for each one; the score is the share of mutants the tests catch. The nightly pipeline
+(`Jenkinsfile_nightly`) runs it on master and fails when the score is below `thresholds.break` in `stryker.config.mjs`,
+which is raised as tests are added, up to 70% (DIAAT-409). The HTML and JSON reports go to `functional-output/mutation/`.
+
+A full run takes about three hours. To try a few files: `yarn test:mutation --mutate lib/utils.ts`.
+
+Not mutated:
+- Static mutants (`ignoreStatic`): code that runs when a module loads. Each one reruns the whole suite, so together
+  they would take most of the run time.
+- Tailwind classes (`scripts/stryker-style-ignorer.mjs`): `className` values and the arguments of `cn()`, `cva()`,
+  `clsx()`, `classNames()` and `twMerge()`. Unit tests do not assert styling.
+
+Tests that read source files as text skip themselves under Stryker (`tests/mutation-testing.ts`), which runs them
+against instrumented copies of the source.
+
+A surviving mutant that no test can kill, because it changes nothing a user or caller could see, is marked where it is,
+with the reason: `// Stryker disable next-line <mutator>: <reason>`.
+
+There is no Stryker dashboard reporter: reports stay with the build.
+
 ## Outstanding
 
 - **Design-system convergence.** Recording keeps its own `components/recording/ui/*`

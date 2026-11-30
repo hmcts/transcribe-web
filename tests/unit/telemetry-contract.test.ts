@@ -43,6 +43,7 @@ import {
   toWire,
   type WireEvent,
 } from "@/lib/telemetry-relay";
+import { underMutationTesting } from "../mutation-testing";
 import { SAMPLES } from "./analytics-samples";
 
 /** One key per Speech session index, as the hook would give each session. */
@@ -339,7 +340,10 @@ describe("every event this app sends is accepted whole", () => {
     expect(checkAll(events)).toEqual([]);
   });
 
-  it("names only registered browser events in the source, with allowed attributes", () => {
+  it("names only registered browser events in the source, with allowed attributes", ({
+    skip,
+  }) => {
+    if (underMutationTesting) skip();
     // Catches an event the scripted session above does not reach. Attributes are
     // read up to the next event, as quoted dotted keys (helpers and spreads are
     // covered by the session above, not here).
