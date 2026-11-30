@@ -7,7 +7,7 @@ import ContentDisplay from "./content-display";
 import type { AudioUploaderProps } from "./types";
 import useAudioUpload from "./use-audio-upload";
 
-function AudioUploader({ initialRecordingMode, onClose }: AudioUploaderProps) {
+function AudioUploader({ onClose }: AudioUploaderProps) {
   const { setIsProcessingTranscription } = useTranscripts();
 
   const {
@@ -19,7 +19,6 @@ function AudioUploader({ initialRecordingMode, onClose }: AudioUploaderProps) {
     currentBackupId,
     isUploadUrlReady,
     startTranscription,
-    handleRecordingStart,
     handleRecordingStop,
   } = useAudioUpload({
     setIsProcessingTranscription,
@@ -33,9 +32,7 @@ function AudioUploader({ initialRecordingMode, onClose }: AudioUploaderProps) {
         uploadError={uploadError}
         audioBlob={audioBlob}
         startTranscription={startTranscription}
-        initialRecordingMode={initialRecordingMode}
         isUploadUrlReady={isUploadUrlReady}
-        onRecordingStart={handleRecordingStart}
         onRecordingStop={handleRecordingStop}
         onClose={onClose}
       />
@@ -69,7 +66,7 @@ function AudioUploader({ initialRecordingMode, onClose }: AudioUploaderProps) {
               title: "Audio upload/transcription failure",
               requestId: errorDetails.requestId,
               statusCode: errorDetails.statusCode,
-              recordingMode: initialRecordingMode,
+              recordingMode: "upload",
               fileSizeBytes: audioBlob?.size ?? null,
               durationSeconds: errorDetails.duration,
               errorMessage: uploadError,

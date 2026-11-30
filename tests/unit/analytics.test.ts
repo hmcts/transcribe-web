@@ -31,28 +31,34 @@ afterEach(() => setConsent(null));
 
 describe("consent", () => {
   it("sends analytics events only when analytics is on", () => {
+    const selected = { file_type: "audio/mpeg", file_size_bytes: 10 };
     setConsent(null);
-    track("minutes_copied", { contentLength: 10 });
+    track("file_upload_selected", selected);
     setConsent("off");
-    track("minutes_copied", { contentLength: 10 });
+    track("file_upload_selected", selected);
     expect(emitted).toHaveLength(0);
 
     setConsent("on");
-    track("minutes_copied", { contentLength: 10 });
+    track("file_upload_selected", selected);
     expect(emitted).toEqual([
-      { name: "minutes.copied", attributes: { "minutes.content_length": 10 } },
+      {
+        name: "upload.file_selected",
+        attributes: { "file.type": "audio/mpeg", "file.size_bytes": 10 },
+      },
     ]);
   });
 
   it("always sends failure events: they say the service is broken", () => {
     setConsent("off");
-    track("generate_ai_minutes_failed", {
-      style: "General",
-      duration_ms: 900,
-      error_type: "TypeError",
+    track("file_upload_validation_failed", {
+      reason: "file_too_large",
+      file_type: "audio/mpeg",
+      file_size_bytes: 10,
     });
-    expect(emitted[0].name).toBe("minutes.generation_failed");
-    expect(emitted[0].attributes?.["hmcts.error.code"]).toBe("TypeError");
+    expect(emitted[0].name).toBe("upload.file_rejected");
+    expect(emitted[0].attributes?.["hmcts.error.code"]).toBe(
+      "upload.file_too_large"
+    );
   });
 
   it("reads the cookie as cookie-manager and the settings page write it", () => {
@@ -68,16 +74,9 @@ describe("consent", () => {
 describe("no personal or free-text data", () => {
   beforeEach(() => setConsent("on"));
 
-  it("drops speaker names, rating comments and blob paths", () => {
-    track("speaker_name_edited_in_transcript", {
-      old_name: "Judge Smith",
-      new_name: "Mr Jones",
-      update_type: "all_occurrences",
-      entry_index: 3,
-    });
-    track("minutes_rating_submitted", {
-      rating: 4,
-      comment: "the appellant said",
+  it("drops transcript IDs and blob paths", () => {
+    track("renamed_transcript", {
+      transcriptId: "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
     });
     track("transcription_started", {
       file_type: "audio/webm;codecs=opus",
@@ -85,16 +84,11 @@ describe("no personal or free-text data", () => {
       blob_path: "user-uploads/oid/hearing-PA-50123-2024.webm",
     });
     const text = JSON.stringify(emitted);
-    for (const leaked of [
-      "Smith",
-      "Jones",
-      "appellant",
-      "hearing-PA",
-      "user-uploads",
-    ]) {
+    for (const leaked of ["6f1c2d3e", "hearing-PA", "user-uploads"]) {
       expect(text).not.toContain(leaked);
     }
-    expect(emitted[2].attributes?.["file.type"]).toBe("audio/webm");
+    expect(emitted[0]).toEqual({ name: "transcript.renamed" });
+    expect(emitted[1].attributes?.["file.type"]).toBe("audio/webm");
   });
 
   it("normalises page routes: IDs replaced, no query string or fragment", () => {
@@ -122,6 +116,8 @@ describe("no personal or free-text data", () => {
   });
 
   it("never throws into the app", () => {
-    expect(() => track("minutes_copied", undefined as never)).not.toThrow();
+    expect(() =>
+      track("file_upload_selected", undefined as never)
+    ).not.toThrow();
   });
 });

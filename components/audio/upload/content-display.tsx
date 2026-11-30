@@ -16,8 +16,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import AudioRecorderComponent from "../recording/audio-recorder";
-import ScreenRecorder from "../recording/screen-recorder";
 import FileUploadForm from "./file-upload-form";
 import type { ContentDisplayProps } from "./types";
 
@@ -27,14 +25,11 @@ export default function ContentDisplay({
   uploadError,
   audioBlob,
   startTranscription,
-  initialRecordingMode,
   isUploadUrlReady,
   onRecordingStop,
-  onRecordingStart,
   onClose,
 }: ContentDisplayProps) {
   const [showCloseDialog, setShowCloseDialog] = useState(false);
-  const [recordingStarted, setRecordingStarted] = useState(false);
 
   const handleClose = () => {
     if (!audioBlob && processingStatus === "idle") {
@@ -46,21 +41,10 @@ export default function ContentDisplay({
     }
   };
 
-  const handleRecordingStart = () => {
-    setRecordingStarted(true);
-    onRecordingStart();
-  };
-
-  // Only show Close button after recording has started
-  const showCloseButton =
-    recordingStarted || audioBlob || processingStatus !== "idle";
+  const showCloseButton = audioBlob || processingStatus !== "idle";
 
   return (
-    <div
-      className={
-        initialRecordingMode === "mic" ? "md:origin-top md:scale-125" : ""
-      }
-    >
+    <div>
       {showCloseButton && (
         <div className="flex justify-end">
           <Button
@@ -105,30 +89,10 @@ export default function ContentDisplay({
           </div>
         </div>
       ) : (
-        <div className="">
-          {initialRecordingMode === "mic" && (
-            <AudioRecorderComponent
-              onRecordingStart={handleRecordingStart}
-              onRecordingStop={onRecordingStop}
-              disabled={!isUploadUrlReady}
-            />
-          )}
-
-          {initialRecordingMode === "screen" && (
-            <ScreenRecorder
-              onRecordingStop={onRecordingStop}
-              onRecordingStart={handleRecordingStart}
-              disabled={!isUploadUrlReady}
-            />
-          )}
-
-          {initialRecordingMode === "upload" && (
-            <FileUploadForm
-              disabled={!isUploadUrlReady}
-              onFileSelected={(file) => onRecordingStop(file)}
-            />
-          )}
-        </div>
+        <FileUploadForm
+          disabled={!isUploadUrlReady}
+          onFileSelected={(file) => onRecordingStop(file)}
+        />
       )}
 
       <AlertDialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>

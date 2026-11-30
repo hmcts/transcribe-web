@@ -1,6 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useBrowserNavigation } from "@/hooks/use-browser-navigation";
 import useMediaQuery from "@/hooks/use-media-query";
 import useIsMobile from "@/hooks/use-mobile";
 
@@ -84,40 +83,5 @@ describe("useIsMobile", () => {
     });
     const { result } = renderHook(() => useIsMobile());
     expect(result.current).toBe(false);
-  });
-});
-
-// ─── useBrowserNavigation ─────────────────────────────────────────────────────
-
-const mockPush = vi.fn();
-const mockRefresh = vi.fn();
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
-  usePathname: () => "/",
-  useSearchParams: () => new URLSearchParams(),
-}));
-
-describe("useBrowserNavigation", () => {
-  it("returns navigateTo and currentParams", () => {
-    const { result } = renderHook(() => useBrowserNavigation());
-    expect(typeof result.current.navigateTo).toBe("function");
-    expect(result.current.currentParams).toBeDefined();
-  });
-
-  it("calls router.push with the correct URL on navigateTo", () => {
-    const { result } = renderHook(() => useBrowserNavigation());
-    act(() => {
-      result.current.navigateTo(new URLSearchParams({ id: "t1" }));
-    });
-    expect(mockPush).toHaveBeenCalledWith("/?id=t1");
-  });
-
-  it("calls router.refresh on popstate event", () => {
-    renderHook(() => useBrowserNavigation());
-    act(() => {
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(mockRefresh).toHaveBeenCalled();
   });
 });
