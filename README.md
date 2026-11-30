@@ -135,10 +135,24 @@ first). Both are off by default and the web behaves as before. What the web does
 ## Tests
 
 ```bash
-yarn test:unit    # vitest
-yarn test:e2e     # playwright (recording e2e specs)
+yarn test:unit       # vitest
+yarn test:coverage   # vitest with coverage, as the pipeline runs it
+yarn test:e2e        # playwright (tests/e2e)
 yarn type-check
 ```
+
+### Test coverage
+
+`yarn test:coverage` measures the app source: `app/`, `components/`, `hooks/`, `lib/` and `providers/`.
+It writes HTML, Istanbul JSON and lcov to `coverage/unit/`; Sonar reads the lcov, and the pipeline keeps the HTML
+report with each build.
+
+The thresholds in `vitest.config.ts` fail the build when coverage drops below them. They are set at the current
+level and raised as tests are added, until lines reach 90% (DIAAT-409).
+
+Not measured:
+- `src/api/generated/`: the API client generated from transcribe-api's OpenAPI document (`yarn generate-api`).
+- The tests themselves.
 
 ## Outstanding
 
