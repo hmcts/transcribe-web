@@ -115,11 +115,11 @@ Two values decide what the upload page accepts. Both live in transcribe-api; thi
 
 Two system feature flags in transcribe-api (admin > Feature flags; no web deploy) decide how long a recording may be and how an
 upload is handled: `async_upload_preparation` (the API stores the original and answers at once; its worker converts it) and
-`long_recordings_enabled` (recordings over 4 hours, up to 8 hours, which the worker cuts into parts; it takes effect only with the
+`long_recordings_enabled` (recordings over 4 hours, up to 20 hours by default, which the worker cuts into parts; it takes effect only with the
 first). Both are off by default and the web behaves as before. What the web does with them:
 
 - The upload page's length hint is `max_recording_seconds` from `GET /api/flags` (4 hours until it has loaded, or for an API that
-  does not send it; 8 hours with both flags on). Nothing to configure.
+  does not send it; 20 hours by default with both flags on). Nothing to configure.
 - `MAX_UPLOAD_BYTES` (web pod environment variable, default 1 GiB) **must equal the API's `MAX_UPLOAD_BYTES` setting**: a longer
   recording is bigger, and the web refuses a declared size over its own before reading any of it. See above.
 - While the worker prepares a recording its job is `PENDING`: the job page says "Your recording is being prepared for
