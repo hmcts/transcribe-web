@@ -168,7 +168,7 @@ export function JobsTable({
               </td>
               <td className="px-4 py-3">
                 <div className="flex flex-col gap-1">
-                  <JobStatusBadge status={job.status} />
+                  <JobStatusBadge status={job.status} label={job.statusLabel} />
                   {job.status === "PROCESSING" && (
                     <JobProgress job={job.inFlightDay ?? job} compact />
                   )}

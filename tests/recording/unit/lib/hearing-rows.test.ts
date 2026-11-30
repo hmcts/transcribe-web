@@ -224,6 +224,33 @@ describe("the days of a hearing row", () => {
       const row = hearingRow(hearing([day()]));
       expect(transcriptRow(row)).toBe(row);
     });
+
+    it("labels its status with the days complete while others run", () => {
+      const row = transcriptRow(
+        hearingRow(hearing([day(), day2, { ...day3, ...processing }]))
+      );
+      expect(row.statusLabel).toBe("2 of 3 days complete");
+      expect(dayStatusNotes(row)).toEqual([]);
+    });
+
+    it("labels its status with the days complete when some failed", () => {
+      const row = transcriptRow(
+        hearingRow(
+          hearing([day(), { ...day2, ...failed }, day3], { status: "partial" })
+        )
+      );
+      expect(row.status).toBe("COMPLETED");
+      expect(row.statusLabel).toBe("2 of 3 days complete");
+      expect(dayStatusNotes(row)).toEqual([
+        { text: "1 day failed", tone: "error" },
+      ]);
+    });
+
+    it("has no status label once every day is complete", () => {
+      const row = transcriptRow(hearingRow(hearing([day(), day2])));
+      expect(row.status).toBe("COMPLETED");
+      expect(row.statusLabel).toBeUndefined();
+    });
   });
 
   describe("dayStatusNotes", () => {

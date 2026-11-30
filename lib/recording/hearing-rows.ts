@@ -14,6 +14,8 @@ export interface HearingRow extends TranscriptionJob {
   inFlightDay?: TranscriptionJob;
   // Only a hearing of several days has its days listed (DIAAT-430).
   days?: HearingDaySummary[];
+  // Shown on the status badge in place of the status, in a neutral style.
+  statusLabel?: string;
 }
 
 export interface DayStatusNote {
@@ -106,13 +108,27 @@ export function hasTranscript(row: HearingRow): boolean {
   return countDays(row, "COMPLETED") > 0;
 }
 
+function daysCompleteText(complete: number, total: number): string {
+  return `${complete} of ${total} days complete`;
+}
+
 /**
  * The row as the Transcripts list shows it: a hearing of several days is a
  * transcript to open as soon as one day is, while its other days still run.
+ * It stays COMPLETED for filtering and sorting, but until every day is
+ * complete its badge says how many are, not "Completed".
  */
 export function transcriptRow(row: HearingRow): HearingRow {
-  if (!row.days || row.status === "COMPLETED") return row;
-  return { ...row, status: "COMPLETED", inFlightDay: undefined };
+  if (!row.days) return row;
+  const total = row.days.length;
+  const complete = countDays(row, "COMPLETED");
+  return {
+    ...row,
+    status: "COMPLETED",
+    inFlightDay: undefined,
+    statusLabel:
+      complete < total ? daysCompleteText(complete, total) : undefined,
+  };
 }
 
 /** What a hearing of several days says under its status, if anything. */
@@ -122,9 +138,9 @@ export function dayStatusNotes(row: HearingRow): DayStatusNote[] {
   const complete = countDays(row, "COMPLETED");
   const failed = countDays(row, "FAILED");
   const notes: DayStatusNote[] = [];
-  if (complete > 0 && complete < total) {
+  if (complete > 0 && complete < total && !row.statusLabel) {
     notes.push({
-      text: `${complete} of ${total} days complete`,
+      text: daysCompleteText(complete, total),
       tone: "neutral",
     });
   }

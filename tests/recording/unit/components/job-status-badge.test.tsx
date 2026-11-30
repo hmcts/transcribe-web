@@ -22,4 +22,11 @@ describe("JobStatusBadge", () => {
     render(<JobStatusBadge status="PENDING" />);
     expect(screen.getByText("Pending")).toBeDefined();
   });
+
+  it("renders a given label in the neutral style", () => {
+    render(<JobStatusBadge status="COMPLETED" label="2 of 3 days complete" />);
+    const badge = screen.getByText("2 of 3 days complete");
+    expect(badge.className).toContain("bg-secondary");
+    expect(badge.className).not.toContain("bg-green-100");
+  });
 });

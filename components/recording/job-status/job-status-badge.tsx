@@ -22,9 +22,11 @@ const STATUS_CONFIG: Record<
 
 interface JobStatusBadgeProps {
   status: JobStatus;
+  label?: string;
 }
 
-export function JobStatusBadge({ status }: JobStatusBadgeProps) {
-  const { label, variant } = STATUS_CONFIG[status];
-  return <Badge variant={variant}>{label}</Badge>;
+export function JobStatusBadge({ status, label }: JobStatusBadgeProps) {
+  if (label) return <Badge variant="secondary">{label}</Badge>;
+  const config = STATUS_CONFIG[status];
+  return <Badge variant={config.variant}>{config.label}</Badge>;
 }
