@@ -68,7 +68,7 @@ export default function DashboardPage() {
   // forever.
   useEffect(() => {
     const id = setInterval(() => {
-      if (jobsRef.current.some(isInFlight)) refresh();
+      if (jobsRef.current.some(isInFlight)) void refresh();
     }, POLL_INTERVAL_MS);
     return () => clearInterval(id);
   }, [refresh]);
