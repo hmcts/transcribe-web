@@ -16,8 +16,8 @@ import type { JobStageProgress, JobStatus } from "./types";
 // https://learn.microsoft.com/en-us/azure/ai-services/speech-service/batch-transcription#roughly-estimate-the-latency
 const AZURE_REALTIME_FACTOR = 5;
 
-// How far parts still running are counted once past their estimate: below 1,
-// so each part that then completes still moves the bar on (DIAAT-435).
+// The most a part still running counts for: below 1, so each part that
+// completes moves the bar on, even past the estimate (DIAAT-435).
 const OVERRUN_PART_FRACTION = 0.95;
 
 /** Seconds elapsed between `submittedAt` (an ISO 8601 timestamp) and `now`. */
@@ -155,10 +155,10 @@ function partsProgress(
   const est = estimatedProcessingSeconds(audioDurationSeconds);
   const perPart = est === undefined ? undefined : est / partsTotal;
   const overrun = perPart !== undefined && elapsedSeconds >= perPart;
-  let fraction = 0;
-  if (perPart !== undefined) {
-    fraction = overrun ? OVERRUN_PART_FRACTION : elapsedSeconds / perPart;
-  }
+  const fraction =
+    perPart === undefined
+      ? 0
+      : Math.min(OVERRUN_PART_FRACTION, elapsedSeconds / perPart);
   const percent = ((done + (partsTotal - done) * fraction) / partsTotal) * 100;
   return {
     barPercent: Math.min(99, Math.round(percent)),

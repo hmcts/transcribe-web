@@ -288,6 +288,19 @@ describe("computeProcessingProgress with the API's progress (DIAAT-435)", () => 
     expect(two.barPercent).toBeLessThan(100);
   });
 
+  it("never moves back as the parts pass their estimate", () => {
+    const progressAt = (elapsedSeconds: number) =>
+      computeProcessingProgress({
+        status: "PROCESSING",
+        elapsedSeconds,
+        audioDurationSeconds: 18000,
+        progress: { stage: "transcribing", partsTotal: 3, partsDone: 0 },
+      }).barPercent ?? 0;
+    // One part is estimated at 1200s.
+    expect(progressAt(1199)).toBeLessThanOrEqual(progressAt(1200));
+    expect(progressAt(1199)).toBe(95);
+  });
+
   it("never reaches 100 while a part is left", () => {
     const result = computeProcessingProgress({
       status: "PROCESSING",

@@ -38,6 +38,13 @@ interface JobsTableProps {
   onDelete?: (jobId: string) => void;
 }
 
+// A pending row has nothing to show but its status unless the API says what
+// stage it is at (DIAAT-435).
+function showsProgress(row: HearingRow): boolean {
+  if (row.status === "PROCESSING") return true;
+  return row.status === "PENDING" && !!(row.inFlightDay ?? row).progress;
+}
+
 function SortableHeader({
   label,
   sortKeyId,
@@ -169,7 +176,7 @@ export function JobsTable({
               <td className="px-4 py-3">
                 <div className="flex flex-col gap-1">
                   <JobStatusBadge status={job.status} label={job.statusLabel} />
-                  {job.status === "PROCESSING" && (
+                  {showsProgress(job) && (
                     <JobProgress job={job.inFlightDay ?? job} compact />
                   )}
                   {dayStatusNotes(job).map((note) => (
