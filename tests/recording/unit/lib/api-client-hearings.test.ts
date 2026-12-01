@@ -178,6 +178,12 @@ describe("listHearings", () => {
                 audio_file_name: null,
                 status: "pending",
                 created_at: "2026-11-11T09:00:00Z",
+                progress: {
+                  stage: "preparing",
+                  parts_total: 4,
+                  parts_done: 0,
+                  submitted_at: null,
+                },
                 audio_duration_seconds: null,
                 transcription_duration_seconds: null,
                 model_identifier: null,
@@ -221,9 +227,11 @@ describe("listHearings", () => {
     expect(hearing.days[1]).toMatchObject({
       status: "PENDING",
       progressPercent: 0,
+      progress: { stage: "preparing", partsTotal: 4, partsDone: 0 },
       audioFileName: "audio",
       modelDisplayName: undefined,
     });
+    expect(hearing.days[0].progress).toBeUndefined();
   });
 });
 

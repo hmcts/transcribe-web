@@ -477,6 +477,58 @@ describe("JobsTable with a hearing of several days", () => {
     expect(screen.getByText("1 of 2 days complete")).toBeDefined();
   });
 
+  it("says what a pending recording is doing when the API tells it (DIAAT-435)", () => {
+    const pending = {
+      ...MOCK_JOBS[0],
+      id: "job-pending-test",
+      status: "PENDING" as const,
+      uploadedAt: new Date().toISOString(),
+      progress: { stage: "queued" as const, partsDone: 0 },
+    };
+    render(<JobsTable jobs={[pending]} />);
+    expect(screen.getByText(/Waiting to start/)).toBeDefined();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows only the status of a pending recording from an API without progress", () => {
+    const pending = {
+      ...MOCK_JOBS[0],
+      id: "job-pending-test",
+      status: "PENDING" as const,
+      uploadedAt: new Date().toISOString(),
+      progress: undefined,
+    };
+    render(<JobsTable jobs={[pending]} />);
+    expect(screen.queryByText(/Elapsed:/)).toBeNull();
+  });
+
+  it("says what the pending day of a hearing of several days is doing", () => {
+    const preparing = dayOf(2, {
+      status: "PENDING",
+      progressPercent: 0,
+      uploadedAt: new Date().toISOString(),
+    });
+    render(
+      <JobsTable
+        jobs={[
+          severalDays([dayOf(1, { status: "PENDING" }), preparing], {
+            status: "PENDING",
+            inFlightDay: {
+              ...base,
+              id: preparing.jobId,
+              audioFileName: preparing.audioFileName,
+              uploadedAt: preparing.uploadedAt,
+              status: "PENDING",
+              progressPercent: 0,
+              progress: { stage: "preparing", partsTotal: 3, partsDone: 0 },
+            },
+          }),
+        ]}
+      />
+    );
+    expect(screen.getByText(/Preparing audio…/)).toBeDefined();
+  });
+
   it("warns that deleting the row deletes every day", async () => {
     const user = userEvent.setup();
     render(

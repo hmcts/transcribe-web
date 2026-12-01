@@ -66,6 +66,7 @@ export function hearingRow(hearing: HearingSummary): HearingRow {
       uploadedAt: first.uploadedAt,
       status: first.status,
       progressPercent: first.progressPercent,
+      progress: first.progress,
       errorMessage: first.errorMessage,
       audioDurationSeconds: first.audioDurationSeconds,
       transcriptionDurationSeconds: first.transcriptionDurationSeconds,
@@ -88,6 +89,7 @@ export function hearingRow(hearing: HearingSummary): HearingRow {
       uploadedAt: inFlight.uploadedAt,
       status: inFlight.status,
       progressPercent: inFlight.progressPercent,
+      progress: inFlight.progress,
       audioDurationSeconds: inFlight.audioDurationSeconds,
     },
   };

@@ -7,6 +7,8 @@ import type {
   HearingDay,
   HearingStatus,
   HearingSummary,
+  JobStage,
+  JobStageProgress,
   JobStatus,
   LowConfidenceSegment,
   PhraseAlternatives,
@@ -94,10 +96,19 @@ interface BackendNeedsReviewItem {
   job_id?: string | null;
 }
 
+// DIAAT-435. Optional: an API before it has none.
+interface BackendJobProgress {
+  stage: string;
+  parts_total: number | null;
+  parts_done: number;
+  submitted_at: string | null;
+}
+
 interface BackendJob {
   job_id: string;
   status: string;
   created_at: string;
+  progress?: BackendJobProgress | null;
   updated_at: string | null;
   dialogue_entries: BackendDialogueEntry[] | null;
   accuracy: BackendAccuracy | null;
@@ -148,6 +159,7 @@ interface BackendHearingDaySummary {
   audio_file_name: string | null;
   status: string;
   created_at: string;
+  progress?: BackendJobProgress | null;
   audio_duration_seconds: number | null;
   transcription_duration_seconds: number | null;
   model_identifier: string | null;
@@ -333,6 +345,29 @@ const PROGRESS_BY_STATUS: Record<string, number> = {
   failed: 100,
 };
 
+const JOB_STAGES: readonly JobStage[] = [
+  "queued",
+  "preparing",
+  "transcribing",
+  "assembling",
+  "completed",
+  "failed",
+];
+
+function toJobProgress(
+  progress: BackendJobProgress | null | undefined
+): JobStageProgress | undefined {
+  if (!progress || !JOB_STAGES.includes(progress.stage as JobStage)) {
+    return undefined;
+  }
+  return {
+    stage: progress.stage as JobStage,
+    partsTotal: progress.parts_total ?? undefined,
+    partsDone: progress.parts_done,
+    submittedAt: progress.submitted_at ?? undefined,
+  };
+}
+
 const SPEAKER_COLORS = [
   "#6d28d9",
   "#1d4ed8",
@@ -484,6 +519,7 @@ function toTranscriptionJob(job: BackendJob): TranscriptionJob {
         : undefined,
     status,
     progressPercent: PROGRESS_BY_STATUS[job.status] ?? 0,
+    progress: toJobProgress(job.progress),
     errorMessage: job.error_message ?? undefined,
     segments: toSegments(job.dialogue_entries),
     accuracy: toAccuracy(job.accuracy),
@@ -555,6 +591,7 @@ function toHearingSummary(hearing: BackendHearingSummary): HearingSummary {
       audioFileName: day.audio_file_name ?? "audio",
       status: STATUS_MAP[day.status] ?? "PENDING",
       progressPercent: PROGRESS_BY_STATUS[day.status] ?? 0,
+      progress: toJobProgress(day.progress),
       uploadedAt: day.created_at,
       audioDurationSeconds: day.audio_duration_seconds ?? undefined,
       transcriptionDurationSeconds:
