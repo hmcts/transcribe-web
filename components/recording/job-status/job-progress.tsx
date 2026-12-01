@@ -2,10 +2,11 @@
 
 import { Progress } from "@/components/recording/ui/progress";
 import {
-  audioDurationMessage,
   computeElapsedSeconds,
   computeProcessingProgress,
+  estimateStartedAt,
   formatDuration,
+  progressMessages,
 } from "@/lib/recording/progress";
 import type { TranscriptionJob } from "@/lib/recording/types";
 import { useNow } from "@/lib/recording/use-now";
@@ -27,6 +28,11 @@ export function JobProgress({ job, compact = false }: JobProgressProps) {
 
   const elapsedSeconds =
     now !== null ? computeElapsedSeconds(job.uploadedAt, now) : null;
+  // DIAAT-435: the estimate counts from when transcription started, while the
+  // elapsed readout stays the time since upload.
+  const estimateStart = estimateStartedAt(job.uploadedAt, job.progress);
+  const estimateElapsed =
+    now !== null ? computeElapsedSeconds(estimateStart, now) : null;
 
   // The bar and the countdown are BOTH derived from this single time-based
   // model (DIAAT-244), so they can never disagree. It needs the live clock, so
@@ -34,18 +40,19 @@ export function JobProgress({ job, compact = false }: JobProgressProps) {
   // — except COMPLETED, whose bar is a static 100% (elapsed is ignored by the
   // model) and can safely render on the server without a clock.
   const model =
-    elapsedSeconds !== null || job.status === "COMPLETED"
+    estimateElapsed !== null || job.status === "COMPLETED"
       ? computeProcessingProgress({
           status: job.status,
-          elapsedSeconds: elapsedSeconds ?? 0,
+          elapsedSeconds: estimateElapsed ?? 0,
           audioDurationSeconds: job.audioDurationSeconds,
+          progress: job.progress,
         })
       : null;
 
   const barPercent = model?.barPercent;
   const remainingSeconds = model?.remainingSeconds;
   const overrun = model?.overrun ?? false;
-  const durationMessage = audioDurationMessage(job.audioDurationSeconds);
+  const messages = progressMessages(job.audioDurationSeconds, job.progress);
 
   return (
     <div className={compact ? "space-y-1" : "space-y-2"}>
@@ -66,12 +73,17 @@ export function JobProgress({ job, compact = false }: JobProgressProps) {
       )}
       {/* Only render the paragraph once there's something to show — avoids an
           empty <p> (and its vertical spacing) during SSR / the first hydration
-          frame, when `now` is null and there may be no duration message. */}
-      {(durationMessage || elapsedSeconds !== null) && (
+          frame, when `now` is null and there may be no message. */}
+      {(messages.length > 0 || elapsedSeconds !== null) && (
         <p
           className={`text-muted-foreground ${compact ? "text-xs" : "text-sm"}`}
         >
-          {durationMessage && <span>{durationMessage}. </span>}
+          {messages.map((message) => (
+            <span key={message}>
+              {message}
+              {message.endsWith("…") ? " " : ". "}
+            </span>
+          ))}
           {elapsedSeconds !== null && (
             <span>Elapsed: {formatDuration(elapsedSeconds)}</span>
           )}

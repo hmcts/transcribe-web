@@ -127,6 +127,24 @@ export interface TranscriptAccuracy {
   baselineWordErrorRate?: number;
 }
 
+// DIAAT-435: how far the API says a job has got. partsTotal is 1 for a
+// recording transcribed in one piece, and unknown until the API has measured
+// it; submittedAt is when it went to Azure Speech.
+export type JobStage =
+  | "queued"
+  | "preparing"
+  | "transcribing"
+  | "assembling"
+  | "completed"
+  | "failed";
+
+export interface JobStageProgress {
+  stage: JobStage;
+  partsTotal?: number;
+  partsDone: number;
+  submittedAt?: string;
+}
+
 export interface TranscriptionJob {
   id: string;
   caseReference: string;
@@ -136,6 +154,8 @@ export interface TranscriptionJob {
   completedAt?: string;
   status: JobStatus;
   progressPercent?: number;
+  // Absent from an API before DIAAT-435.
+  progress?: JobStageProgress;
   errorMessage?: string;
   segments?: TranscriptSegment[];
   accuracy?: TranscriptAccuracy;
@@ -191,6 +211,7 @@ export interface HearingDaySummary {
   audioFileName: string;
   status: JobStatus;
   progressPercent: number;
+  progress?: JobStageProgress;
   uploadedAt: string;
   audioDurationSeconds?: number;
   transcriptionDurationSeconds?: number;

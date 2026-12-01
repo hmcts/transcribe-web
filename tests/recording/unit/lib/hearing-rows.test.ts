@@ -64,6 +64,21 @@ describe("hearingRow of a one-day hearing", () => {
     });
   });
 
+  it("carries the recording's progress (DIAAT-435)", () => {
+    const progress = {
+      stage: "transcribing" as const,
+      partsTotal: 3,
+      partsDone: 1,
+      submittedAt: "2026-11-10T09:20:00Z",
+    };
+    const row = hearingRow(
+      hearing([day({ status: "PROCESSING", progress })], {
+        status: "processing",
+      })
+    );
+    expect(row.progress).toEqual(progress);
+  });
+
   it("keeps a pending recording pending", () => {
     const row = hearingRow(
       hearing([day({ status: "PENDING", progressPercent: 0 })], {
@@ -101,6 +116,18 @@ describe("hearingRow of a hearing of several days", () => {
     // Day 2's length is not day 1's file's: only the progress has it.
     expect(row.audioDurationSeconds).toBeUndefined();
     expect(row.inFlightDay?.audioDurationSeconds).toBe(3600);
+  });
+
+  it("carries the progress of the day in progress, not its own", () => {
+    const progress = {
+      stage: "transcribing" as const,
+      partsTotal: 2,
+      partsDone: 1,
+    };
+    const running = { ...day2, status: "PROCESSING" as const, progress };
+    const row = hearingRow(hearing([day(), running], { status: "processing" }));
+    expect(row.progress).toBeUndefined();
+    expect(row.inFlightDay?.progress).toEqual(progress);
   });
 
   it("takes its progress from a day being transcribed before one still being prepared", () => {

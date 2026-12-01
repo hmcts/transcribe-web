@@ -132,4 +132,115 @@ describe("JobProgress", () => {
     expect(laterRemaining).not.toBe(earlyRemaining);
     expect(laterBar).not.toBe(earlyBar);
   });
+  describe("with the API's progress (DIAAT-435)", () => {
+    it("says a queued job is waiting, with no bar", () => {
+      render(
+        <JobProgress
+          job={makeJob({
+            status: "PENDING",
+            audioDurationSeconds: 9360,
+            progress: { stage: "queued", partsDone: 0 },
+          })}
+        />
+      );
+      expect(screen.getByText(/Waiting to start/)).toBeDefined();
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(screen.queryByText(/Estimated remaining:/)).toBeNull();
+      expect(screen.getByText(/Elapsed: 10m/)).toBeDefined();
+    });
+
+    it("says the audio is being prepared, with no bar", () => {
+      render(
+        <JobProgress
+          job={makeJob({
+            status: "PENDING",
+            audioDurationSeconds: 18000,
+            progress: { stage: "preparing", partsTotal: 3, partsDone: 0 },
+          })}
+        />
+      );
+      expect(screen.getByText(/Preparing audio…/)).toBeDefined();
+      expect(screen.queryByText(/Preparing audio…\./)).toBeNull();
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(screen.queryByText(/Taking longer than usual/)).toBeNull();
+    });
+
+    it("estimates from when the job was submitted, not uploaded", () => {
+      // Submitted 5 minutes ago: est = 1872s, elapsed 300s -> 16%, 26m left.
+      render(
+        <JobProgress
+          job={makeJob({
+            audioDurationSeconds: 9360,
+            progress: {
+              stage: "transcribing",
+              partsTotal: 1,
+              partsDone: 0,
+              submittedAt: "2026-07-15T09:05:00Z",
+            },
+          })}
+        />
+      );
+      expect(screen.getByText("16%")).toBeDefined();
+      expect(
+        screen.getByRole("progressbar").getAttribute("aria-valuenow")
+      ).toBe("16");
+      expect(screen.getByText(/Estimated remaining: 26m/)).toBeDefined();
+      expect(screen.getByText(/Elapsed: 10m/)).toBeDefined();
+      expect(screen.getByText(/Transcribing 2h 36m of audio/)).toBeDefined();
+    });
+
+    it("counts the parts of a split recording", () => {
+      // 3 parts of 6000s each, est 1200s apiece; 600s since submission:
+      // (1 + 2 * 0.5) / 3 = 67%.
+      render(
+        <JobProgress
+          job={makeJob({
+            audioDurationSeconds: 18000,
+            progress: {
+              stage: "transcribing",
+              partsTotal: 3,
+              partsDone: 1,
+              submittedAt: "2026-07-15T09:00:00Z",
+            },
+          })}
+        />
+      );
+      expect(screen.getByText(/1 of 3 parts transcribed/)).toBeDefined();
+      expect(screen.getByText(/Transcribing 5h of audio/)).toBeDefined();
+      expect(screen.getByText("67%")).toBeDefined();
+      expect(screen.getByText(/Estimated remaining: 10m/)).toBeDefined();
+    });
+
+    it("moves the bar on when a part completes", () => {
+      const job = (partsDone: number) =>
+        makeJob({
+          audioDurationSeconds: 18000,
+          progress: {
+            stage: "transcribing",
+            partsTotal: 3,
+            partsDone,
+            submittedAt: "2026-07-15T09:00:00Z",
+          },
+        });
+      const { rerender } = render(<JobProgress job={job(0)} />);
+      expect(screen.getByText("50%")).toBeDefined();
+      rerender(<JobProgress job={job(1)} />);
+      expect(screen.getByText("67%")).toBeDefined();
+    });
+
+    it("says it is finishing at 99% while the transcript is assembled", () => {
+      render(
+        <JobProgress
+          job={makeJob({
+            audioDurationSeconds: 18000,
+            progress: { stage: "assembling", partsTotal: 3, partsDone: 3 },
+          })}
+        />
+      );
+      expect(screen.getByText(/Finishing…/)).toBeDefined();
+      expect(screen.getByText("99%")).toBeDefined();
+      expect(screen.queryByText(/Taking longer than usual/)).toBeNull();
+      expect(screen.queryByText(/Estimated remaining:/)).toBeNull();
+    });
+  });
 });

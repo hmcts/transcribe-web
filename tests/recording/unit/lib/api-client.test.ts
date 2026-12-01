@@ -206,7 +206,10 @@ describe("rawBackendFetch header assembly", () => {
 
   it("passes on the tab's jurisdiction (DIAAT-334)", async () => {
     const fetchMock = mockFetchOnce(emptyList);
-    await listJobs(undefined, { bearerToken: "user-token", jurisdiction: "IAC" });
+    await listJobs(undefined, {
+      bearerToken: "user-token",
+      jurisdiction: "IAC",
+    });
 
     const [, init] = fetchMock.mock.calls[0];
     expect(init.headers["X-Jurisdiction"]).toBe("IAC");
@@ -312,6 +315,51 @@ describe("submitJob", () => {
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body);
     expect(body.audio_duration_seconds).toBe(9360);
+  });
+
+  it("maps the job's progress (DIAAT-435)", async () => {
+    mockFetchOnce({
+      ...BACKEND_JOB,
+      status: "running",
+      progress: {
+        stage: "transcribing",
+        parts_total: 3,
+        parts_done: 1,
+        submitted_at: "2026-07-15T09:20:00Z",
+      },
+    });
+    const job = await getJob(BACKEND_JOB.job_id, null);
+    expect(job?.progress).toEqual({
+      stage: "transcribing",
+      partsTotal: 3,
+      partsDone: 1,
+      submittedAt: "2026-07-15T09:20:00Z",
+    });
+  });
+
+  it("leaves out unknown parts and submission times", async () => {
+    mockFetchOnce({
+      ...BACKEND_JOB,
+      status: "pending",
+      progress: {
+        stage: "queued",
+        parts_total: null,
+        parts_done: 0,
+        submitted_at: null,
+      },
+    });
+    const job = await getJob(BACKEND_JOB.job_id, null);
+    expect(job?.progress).toEqual({ stage: "queued", partsDone: 0 });
+  });
+
+  it("has no progress from an API without it, or with a stage it does not know", async () => {
+    mockFetchOnce(BACKEND_JOB);
+    expect((await getJob(BACKEND_JOB.job_id, null))?.progress).toBeUndefined();
+    mockFetchOnce({
+      ...BACKEND_JOB,
+      progress: { stage: "uploading", parts_total: 1, parts_done: 0 },
+    });
+    expect((await getJob(BACKEND_JOB.job_id, null))?.progress).toBeUndefined();
   });
 
   it("maps audio_duration_seconds from the backend onto the job", async () => {
@@ -554,7 +602,9 @@ describe("mergeSegmentWithNext", () => {
       `/api/v1/jobs/${BACKEND_JOB.job_id}/segments/${SEGMENT_ID}/merge-next`
     );
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ next_segment_id: "seg_00000000000000000000000000000001" });
+    expect(JSON.parse(init.body)).toEqual({
+      next_segment_id: "seg_00000000000000000000000000000001",
+    });
     expect(job.segments).toHaveLength(1);
     expect(job.segments?.[0].text).toBe("Good morning. Please sit.");
     expect(job.segments?.[0].duration).toBe(6);

@@ -5,7 +5,7 @@
 // component that renders a job's progress (the job detail page, the jobs
 // table, etc).
 
-import type { JobStatus } from "./types";
+import type { JobStageProgress, JobStatus } from "./types";
 
 // Azure Speech Batch transcription processes audio at roughly 5x real time.
 // Microsoft's "Roughly estimate the latency" guidance defines a normalized
@@ -15,6 +15,10 @@ import type { JobStatus } from "./types";
 // single estimate, so they can never disagree (DIAAT-244).
 // https://learn.microsoft.com/en-us/azure/ai-services/speech-service/batch-transcription#roughly-estimate-the-latency
 const AZURE_REALTIME_FACTOR = 5;
+
+// How far parts still running are counted once past their estimate: below 1,
+// so each part that then completes still moves the bar on (DIAAT-435).
+const OVERRUN_PART_FRACTION = 0.95;
 
 /** Seconds elapsed between `submittedAt` (an ISO 8601 timestamp) and `now`. */
 export function computeElapsedSeconds(submittedAt: string, now: Date): number {
@@ -59,8 +63,11 @@ export function estimatedProcessingSeconds(
 
 export interface ProcessingProgressInput {
   status: JobStatus;
+  // Since estimateStartedAt.
   elapsedSeconds: number;
   audioDurationSeconds?: number;
+  // The API's stage and parts (DIAAT-435); absent from an API before it.
+  progress?: JobStageProgress;
 }
 
 export interface ProcessingProgress {
@@ -87,6 +94,7 @@ export function computeProcessingProgress({
   status,
   elapsedSeconds,
   audioDurationSeconds,
+  progress,
 }: ProcessingProgressInput): ProcessingProgress {
   if (status === "COMPLETED") {
     return { barPercent: 100, remainingSeconds: undefined, overrun: false };
@@ -101,6 +109,69 @@ export function computeProcessingProgress({
   }
 
   // PENDING or PROCESSING.
+  if (progress)
+    return stageProgress(progress, elapsedSeconds, audioDurationSeconds);
+  return timeProgress(elapsedSeconds, audioDurationSeconds);
+}
+
+const INDETERMINATE: ProcessingProgress = {
+  barPercent: undefined,
+  remainingSeconds: undefined,
+  overrun: false,
+};
+
+function stageProgress(
+  progress: JobStageProgress,
+  elapsedSeconds: number,
+  audioDurationSeconds?: number
+): ProcessingProgress {
+  switch (progress.stage) {
+    case "queued":
+    case "preparing":
+      // Nothing is being transcribed yet, so time says nothing about how far
+      // the job has got.
+      return INDETERMINATE;
+    case "assembling":
+      return { barPercent: 99, remainingSeconds: undefined, overrun: false };
+    case "transcribing":
+      return partsProgress(progress, elapsedSeconds, audioDurationSeconds);
+    default:
+      return timeProgress(elapsedSeconds, audioDurationSeconds);
+  }
+}
+
+// The parts of a split recording are transcribed in parallel, so each one
+// still running is estimated from one part's length, and the parts done count
+// in full.
+function partsProgress(
+  { partsTotal, partsDone }: JobStageProgress,
+  elapsedSeconds: number,
+  audioDurationSeconds?: number
+): ProcessingProgress {
+  if (partsTotal == null || partsTotal <= 1) {
+    return timeProgress(elapsedSeconds, audioDurationSeconds);
+  }
+  const done = Math.min(Math.max(0, partsDone), partsTotal);
+  const est = estimatedProcessingSeconds(audioDurationSeconds);
+  const perPart = est === undefined ? undefined : est / partsTotal;
+  const overrun = perPart !== undefined && elapsedSeconds >= perPart;
+  let fraction = 0;
+  if (perPart !== undefined) {
+    fraction = overrun ? OVERRUN_PART_FRACTION : elapsedSeconds / perPart;
+  }
+  const percent = ((done + (partsTotal - done) * fraction) / partsTotal) * 100;
+  return {
+    barPercent: Math.min(99, Math.round(percent)),
+    remainingSeconds:
+      perPart === undefined || overrun ? undefined : perPart - elapsedSeconds,
+    overrun,
+  };
+}
+
+function timeProgress(
+  elapsedSeconds: number,
+  audioDurationSeconds?: number
+): ProcessingProgress {
   const est = estimatedProcessingSeconds(audioDurationSeconds);
   if (est === undefined) {
     // Unknown duration -> indeterminate; the UI shows elapsed time only.
@@ -130,4 +201,46 @@ export function audioDurationMessage(
   if (audioDurationSeconds == null || audioDurationSeconds <= 0)
     return undefined;
   return `Transcribing ${formatDuration(audioDurationSeconds)} of audio`;
+}
+
+/**
+ * When the time-based estimate counts from: a job being transcribed from when
+ * it went to Azure Speech, as the time it spent queued and prepared is not
+ * transcription; otherwise (or for a job submitted before the API recorded
+ * it) from the upload.
+ */
+export function estimateStartedAt(
+  uploadedAt: string,
+  progress: JobStageProgress | undefined
+): string {
+  if (progress?.stage === "transcribing" && progress.submittedAt) {
+    return progress.submittedAt;
+  }
+  return uploadedAt;
+}
+
+/** The sentences saying what a job in progress is doing. */
+export function progressMessages(
+  audioDurationSeconds: number | undefined,
+  progress: JobStageProgress | undefined
+): string[] {
+  const duration = audioDurationMessage(audioDurationSeconds);
+  switch (progress?.stage) {
+    case "queued":
+      return ["Waiting to start"];
+    case "preparing":
+      return ["Preparing audio…"];
+    case "assembling":
+      return ["Finishing…"];
+    case "transcribing": {
+      const { partsTotal, partsDone } = progress;
+      if (partsTotal != null && partsTotal > 1) {
+        const parts = `${partsDone} of ${partsTotal} parts transcribed`;
+        return duration ? [duration, parts] : [parts];
+      }
+      return duration ? [duration] : [];
+    }
+    default:
+      return duration ? [duration] : [];
+  }
 }
