@@ -72,19 +72,29 @@ export function AppSidebar({
   documentContent,
   selection,
   onItemSelect,
+  frameworksOnly = false,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   documentContent: DocumentContent;
   selection: Selection | null;
   onItemSelect: (sel: Selection) => void;
+  /** DIAAT-415: a jurisdiction without the IAC decision template edits only its legal frameworks. */
+  frameworksOnly?: boolean;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const sections = useMemo(
+    () =>
+      frameworksOnly
+        ? SECTIONS.filter((section) => section.key === "legal-frameworks")
+        : SECTIONS,
+    [frameworksOnly]
+  );
 
   const searchResults = useMemo<SearchResult[]>(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return [];
 
-    return SECTIONS.flatMap((section) =>
+    return sections.flatMap((section) =>
       getItems(documentContent, section.key)
         .filter((item) => item.label.toLowerCase().includes(query))
         .map((item) => ({
@@ -93,7 +103,7 @@ export function AppSidebar({
           category: section.key,
         }))
     );
-  }, [documentContent, searchQuery]);
+  }, [documentContent, searchQuery, sections]);
 
   const resultsByCategory = useMemo(() => {
     const grouped: Record<Category, SearchResult[]> = {
@@ -138,7 +148,7 @@ export function AppSidebar({
           {searchQuery.trim() && (
             <CommandList className="max-h-56">
               <CommandEmpty>No matching section found.</CommandEmpty>
-              {SECTIONS.map((section) => {
+              {sections.map((section) => {
                 const sectionResults = resultsByCategory[section.key];
                 if (sectionResults.length === 0) return null;
                 return (
@@ -168,7 +178,7 @@ export function AppSidebar({
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            {SECTIONS.map((section) => {
+            {sections.map((section) => {
               const items = getItems(documentContent, section.key);
               const Icon = section.icon;
               const canAdd =

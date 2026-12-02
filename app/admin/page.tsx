@@ -68,13 +68,15 @@ import {
   updateHearingType,
   updateLegalFramework,
 } from "@/lib/admin-api";
-import { hasLegalWording } from "@/lib/editor-contracts";
+import { hasLegalWording, usesDecisionTemplate } from "@/lib/editor-contracts";
 import type { Permission } from "@/lib/access/types";
 import { useAccess } from "@/providers/access";
 import { useJurisdiction } from "@/providers/jurisdiction";
 
 function getDefaultSelection(content: DocumentContent): Selection | null {
-  const firstHearingType = content.hearing_types[0];
+  // DIAAT-415: without the decision template only legal frameworks are edited.
+  const decision = usesDecisionTemplate(content);
+  const firstHearingType = decision ? content.hearing_types[0] : undefined;
   if (firstHearingType) {
     return { category: "hearing-types", id: firstHearingType.id };
   }
@@ -84,7 +86,9 @@ function getDefaultSelection(content: DocumentContent): Selection | null {
     return { category: "legal-frameworks", id: firstLegalFramework.id };
   }
 
-  const firstAnonymityStatus = content.anonymity.statuses[0];
+  const firstAnonymityStatus = decision
+    ? content.anonymity.statuses[0]
+    : undefined;
   if (firstAnonymityStatus) {
     return { category: "anonymity", id: firstAnonymityStatus.id };
   }
@@ -361,6 +365,16 @@ function LegalWordingTab({
   const deletesLastFramework =
     deleteTarget?.category === "legal-frameworks" &&
     loaded.legal_frameworks.length === 1;
+  const decision = usesDecisionTemplate(loaded);
+  // What a jurisdiction without legal frameworks lacks: with the decision
+  // template, its legal issues step and sections; else, DIAAT-415, anything for
+  // its templates' legal issues questions and legal framework boxes.
+  const withoutFrameworks = decision
+    ? "Judges are not asked for legal issues, and their decisions leave out the Issues and Legal Framework sections. Add a legal framework to turn them on."
+    : 'Its templates\' legal issues questions have nothing to offer, and their legal framework boxes print only their "when left empty" text. Add a legal framework for them to use.';
+  const lastFrameworkWarning = decision
+    ? `This is the last legal framework of ${label}. Without one, judges are no longer asked for legal issues and their decisions leave out the Issues and Legal Framework sections.`
+    : `This is the last legal framework of ${label}. Without one, its templates' legal issues questions have nothing to offer, so it cannot be deleted while judges must answer one.`;
 
   return (
     <div className="flex h-full flex-col">
@@ -370,13 +384,18 @@ function LegalWordingTab({
           {loaded.jurisdiction && <> ({loaded.jurisdiction.code})</>}. Changes
           apply to this jurisdiction only.
         </p>
+        {!decision && (
+          <p className="mt-1 text-muted-foreground">
+            {label} uses its own templates, so only its legal frameworks are
+            edited here. Its templates offer them in their legal issues
+            questions and print their text in their legal framework boxes.
+          </p>
+        )}
         {!hasLegalWording(loaded) && (
           <p className="mt-1 flex items-start gap-1.5 text-muted-foreground">
             <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              {label} has no legal frameworks yet. Judges are not asked for
-              legal issues, and their decisions leave out the Issues and Legal
-              Framework sections. Add a legal framework to turn them on.
+              {label} has no legal frameworks yet. {withoutFrameworks}
             </span>
           </p>
         )}
@@ -398,6 +417,7 @@ function LegalWordingTab({
               />
               <AppSidebar
                 documentContent={loaded}
+                frameworksOnly={!decision}
                 selection={selection}
                 onItemSelect={setSelection}
               />
@@ -427,11 +447,7 @@ function LegalWordingTab({
       <DeleteConfirmDialog
         open={!!deleteTarget}
         name={deleteName}
-        warning={
-          deletesLastFramework
-            ? `This is the last legal framework of ${label}. Without one, judges are no longer asked for legal issues and their decisions leave out the Issues and Legal Framework sections.`
-            : undefined
-        }
+        warning={deletesLastFramework ? lastFrameworkWarning : undefined}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         onConfirm={async () => {
           if (!deleteTarget) return;

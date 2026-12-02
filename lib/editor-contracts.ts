@@ -176,6 +176,10 @@ export const documentContentSchema = z.object({
     .optional()
     .catch(undefined),
   has_legal_wording: z.boolean().optional().catch(undefined),
+  // DIAAT-415: whether the jurisdiction uses the IAC decision template, whose
+  // hearing types and anonymity text are editable only there. Missing (an older
+  // API, which served only such jurisdictions) means it does.
+  decision_template: z.boolean().optional().catch(undefined),
   hearing_types: z.array(hearingTypeSchema),
   legal_frameworks: z.array(legalFrameworkSchema),
   anonymity: z.object({
@@ -188,6 +192,15 @@ export type DocumentContent = z.infer<typeof documentContentSchema>;
 /** Whether the jurisdiction has legal wording (legal frameworks) to ask about. */
 export function hasLegalWording(content: DocumentContent): boolean {
   return content.has_legal_wording ?? true;
+}
+
+/**
+ * Whether the jurisdiction uses the IAC decision template (DIAAT-415): without
+ * it, only its legal frameworks are used (by its uploaded templates), so only
+ * they are edited.
+ */
+export function usesDecisionTemplate(content: DocumentContent): boolean {
+  return content.decision_template ?? true;
 }
 
 /**
