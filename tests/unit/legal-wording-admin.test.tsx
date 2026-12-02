@@ -150,6 +150,78 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     expect(within(dialog).queryByText(/last legal framework/)).toBeNull();
   });
 
+  // DIAAT-415: a jurisdiction on its own templates keeps only legal frameworks.
+  it("shows only the legal frameworks of a jurisdiction without the decision template", async () => {
+    respondWith(
+      wording({
+        decision_template: false,
+        anonymity: {
+          statuses: [
+            {
+              id: "granted",
+              title: "Granted",
+              content: "Granted text",
+              identifier: "",
+              header: "H",
+              order_header: "O",
+              order_text: "T",
+            },
+          ],
+        },
+      })
+    );
+    render(<AdminPage />);
+
+    expect(
+      await screen.findByText(
+        /uses its own templates, so only its legal frameworks/
+      )
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Credibility" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Add framework/ })).toBeTruthy();
+    for (const hidden of [
+      "Hearing Types",
+      "Face to face",
+      "Anonymity",
+      "Granted",
+    ]) {
+      expect(screen.queryByText(hidden)).toBeNull();
+    }
+    // It opens on its first framework, not on a hearing type it cannot change.
+    expect(await screen.findByText("Credibility text")).toBeTruthy();
+  });
+
+  it("says what a jurisdiction without the decision template loses with its last framework", async () => {
+    respondWith(wording({ decision_template: false }));
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Credibility" })
+    );
+    await user.click(await screen.findByRole("button", { name: /Delete/ }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(/legal issues questions have nothing to offer/)
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/no longer asked/)).toBeNull();
+
+    // While a template judges can choose must have one answered, the API keeps it.
+    const kept =
+      "This is the last legal framework, and judges must choose one in “ET judgment”.";
+    request.mockImplementation(
+      async (_endpoint: string, options?: RequestInit) =>
+        options?.method === "DELETE"
+          ? { error: kept, status: 409 }
+          : { data: wording({ decision_template: false }), status: 200 }
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(kept));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("saves to the same route as before", async () => {
     respondWith(wording());
     const user = userEvent.setup();
@@ -190,7 +262,11 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
       403,
       "Decision Tribunal is not the jurisdiction you are working in.",
     ],
-    ["no_jurisdiction", 403, "The role you are working as is not tied to one jurisdiction"],
+    [
+      "no_jurisdiction",
+      403,
+      "The role you are working as is not tied to one jurisdiction",
+    ],
     ["context_required", 403, "Choose where and as what you are working"],
   ])("explains %s, without offering a retry", async (code, status, text) => {
     request.mockResolvedValue({ error: "raw message", status, code });
