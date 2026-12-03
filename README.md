@@ -1,5 +1,8 @@
 # transcribe-web
 
+[![Unit test coverage](https://raw.githubusercontent.com/hmcts/transcribe-web/badges/unit-coverage.svg)](https://github.com/hmcts/transcribe-web/actions/workflows/unit-tests.yml?query=branch%3Amaster)
+[![Mutation score](https://raw.githubusercontent.com/hmcts/transcribe-web/badges/mutation-score.svg)](https://github.com/hmcts/transcribe-web/actions/workflows/mutation-tests.yml)
+
 The single HMCTS Transcribe frontend — one CNP component (`product: transcribe`,
 `component: web`) merging the two upstream Next.js applications.
 
@@ -141,11 +144,20 @@ yarn test:e2e        # playwright (tests/e2e)
 yarn type-check
 ```
 
+### Badges
+
+The badges at the top show master's figures: unit coverage (lines) from the "Unit tests" workflow on each push to
+master, and the mutation score from the nightly "Mutation tests" run. Each links to its workflow's runs. They are whole
+percentages, rounded down, green at or above the target (90% coverage, 70% mutation score) and amber below.
+`scripts/coverage-badges.mjs` draws them, and the workflows commit them to the `badges` branch, which holds nothing
+else. GitHub can show a badge up to about five minutes after it changes.
+
 ### Test coverage
 
 `yarn test:coverage` measures the app source: `app/`, `components/`, `hooks/`, `lib/` and `providers/`.
-It writes HTML, Istanbul JSON and lcov to `coverage/unit/`; Sonar reads the lcov, and the pipeline keeps the HTML
-report with each build.
+It writes HTML, Istanbul JSON, a JSON summary and lcov to `coverage/unit/`; Sonar reads the lcov, and the pipeline
+keeps the HTML report with each build. The "Unit tests" GitHub Actions workflow runs it too, on each pull request and
+push to master, for the badge.
 
 The thresholds in `vitest.config.ts` fail the build when coverage drops below them. They are set at the current
 level and raised as tests are added, until lines reach 90% (DIAAT-409).
