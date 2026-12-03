@@ -992,8 +992,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           {showModificationHistory && (
             <div className="mt-3 space-y-4">
               <p className="text-sm text-muted-foreground">
-                All correction, rollback and accept-all actions taken on this
-                transcript, newest first.
+                {everyTranscriptLoaded
+                  ? "All correction, rollback and accept-all actions taken on this transcript, newest first."
+                  : "Correction, rollback and accept-all actions taken on the days whose transcript is loaded, newest first. Show another day's transcript to include its actions."}
               </p>
               {withTranscripts.map((day) => (
                 <div key={day.id}>

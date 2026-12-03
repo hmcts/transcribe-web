@@ -109,6 +109,31 @@ describe("a hearing loaded without transcripts", () => {
     expect(screen.queryByText(/segments$/)).toBeNull();
   });
 
+  it("says the modification history covers only the days loaded", async () => {
+    jobs = { "day-1": job("day-1"), "day-2": job("day-2") };
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([unloaded("day-1"), unloaded("day-2")])}
+      />
+    );
+    await screen.findByText("Said on day-1.");
+
+    await user.click(
+      screen.getByRole("button", { name: /Modification history/ })
+    );
+    expect(
+      screen.getByText(/Show another day's transcript to include its actions/)
+    ).toBeDefined();
+
+    await user.click(
+      screen.getByRole("button", { name: "Show the transcript of day 2" })
+    );
+    expect(
+      await screen.findByText(/^All correction, rollback and accept-all/)
+    ).toBeDefined();
+  });
+
   it("loads another day's transcript when it is asked for", async () => {
     jobs = { "day-1": job("day-1"), "day-2": job("day-2") };
     const user = userEvent.setup();
