@@ -72,7 +72,9 @@ describe("TranscriptPage", () => {
   it("renders tribunal name", async () => {
     await renderPage();
     expect(
-      await screen.findByText("First-tier Tribunal — Immigration and Asylum Chamber")
+      await screen.findByText(
+        "First-tier Tribunal — Immigration and Asylum Chamber"
+      )
     ).toBeDefined();
   });
 
@@ -85,27 +87,45 @@ describe("TranscriptPage", () => {
     setTabContext({ jurisdiction: "IAC", role: "Judge" });
     await renderPage();
     await screen.findByText("PA/05217/2025");
-    expect(fetchMock.mock.calls[0][0]).toBe(`/api/hearings/${COMPLETED_JOB.id}`);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `/api/hearings/${COMPLETED_JOB.id}?transcripts=false`
+    );
     expect(fetchMock.mock.calls[0][1].headers["X-Jurisdiction"]).toBe("IAC");
   });
 
   it("shows not found for an unknown job, or one of another jurisdiction", async () => {
     serve(404);
     await renderPage("unknown");
-    expect(await screen.findByRole("heading", { name: "Transcript not found" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Transcript not found" })
+    ).toBeDefined();
     expect(screen.queryByText("PA/05217/2025")).toBeNull();
   });
 
   it("offers to try again when the job cannot be loaded", async () => {
     serve(502);
     await renderPage();
-    expect(await screen.findByRole("button", { name: "Try again" })).toBeDefined();
+    expect(
+      await screen.findByRole("button", { name: "Try again" })
+    ).toBeDefined();
   });
 
   it("shows a fallback message when a completed job has no transcript segments", async () => {
-    serve(200, { ...COMPLETED_JOB, segments: undefined });
+    const empty = { ...COMPLETED_JOB, segments: undefined };
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        url.startsWith("/api/jobs/")
+          ? { job: empty }
+          : { hearing: oneDayHearing(empty) },
+    }));
     await renderPage();
     expect(await screen.findByText(/no content to display/i)).toBeDefined();
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      `/api/hearings/${COMPLETED_JOB.id}?transcripts=false`,
+      `/api/jobs/${COMPLETED_JOB.id}`,
+    ]);
   });
 
   it("shows an in-progress message and does not 404 for a processing job", async () => {
@@ -141,10 +161,14 @@ describe("TranscriptPage", () => {
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ hearing: { ...oneDayHearing(COMPLETED_JOB), days: [] } }),
+      json: async () => ({
+        hearing: { ...oneDayHearing(COMPLETED_JOB), days: [] },
+      }),
     });
     await renderPage();
-    expect(await screen.findByRole("heading", { name: "Transcript not found" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Transcript not found" })
+    ).toBeDefined();
   });
 
   it("shows every day of a hearing of several days, each under its heading", async () => {

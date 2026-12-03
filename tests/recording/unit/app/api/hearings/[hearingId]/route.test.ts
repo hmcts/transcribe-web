@@ -29,8 +29,10 @@ vi.mock("@/lib/recording/api-client", () => ({
 
 const context = { params: Promise.resolve({ hearingId: "h-1" }) };
 
-function request(method = "GET") {
-  return new NextRequest("http://localhost/api/hearings/h-1", { method });
+function request(method = "GET", query = "") {
+  return new NextRequest(`http://localhost/api/hearings/h-1${query}`, {
+    method,
+  });
 }
 
 beforeEach(() => {
@@ -47,7 +49,24 @@ describe("GET /api/hearings/[hearingId]", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ hearing: { id: "h-1", days: [] } });
-    expect(mockGetHearing).toHaveBeenCalledWith("h-1", { bearerToken: null });
+    expect(mockGetHearing).toHaveBeenCalledWith(
+      "h-1",
+      { bearerToken: null },
+      { transcripts: true }
+    );
+  });
+
+  it("asks for the hearing without transcripts when the page does", async () => {
+    mockGetHearing.mockResolvedValue({ id: "h-1", days: [] });
+    const { GET } = await import("@/app/api/hearings/[hearingId]/route");
+
+    await GET(request("GET", "?transcripts=false"), context);
+
+    expect(mockGetHearing).toHaveBeenCalledWith(
+      "h-1",
+      { bearerToken: null },
+      { transcripts: false }
+    );
   });
 
   it("answers 404 for a hearing that is not there", async () => {

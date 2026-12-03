@@ -18,7 +18,8 @@ type LoadState =
  * own jurisdiction, so a hearing of another, even from a shared or bookmarked
  * link, is never shown. (The server, which has no tab, cannot know which to
  * ask in.) The id in the page's URL is the hearing's (DIAAT-428): for a
- * recording from before hearings, its own.
+ * recording from before hearings, its own. It is loaded without transcripts:
+ * the view loads the day it shows (DIAAT-457).
  */
 export function HearingPage({ hearingId }: { hearingId: string }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -27,7 +28,7 @@ export function HearingPage({ hearingId }: { hearingId: string }) {
     setState({ kind: "loading" });
     try {
       const response = await recordingFetch(
-        apiPath(`/api/hearings/${hearingId}`),
+        apiPath(`/api/hearings/${hearingId}?transcripts=false`),
         { cache: "no-store" }
       );
       if (response.status === 404) {
