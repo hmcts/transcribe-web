@@ -11,6 +11,7 @@ import { AudioPlayerBar } from "@/components/recording/transcript/audio-player-b
 import {
   ChangeHearingDate,
   DaySelector,
+  DayTranscriptNotLoaded,
   DayWithoutTranscript,
   dayTranscriptId,
   HearingDayHeader,
@@ -35,6 +36,7 @@ import {
   isInFlight,
   shownDayIds,
   withJob,
+  withLoadedTranscripts,
   withNewDay,
   withoutDay,
   withSummaryDates,
@@ -69,6 +71,10 @@ interface HearingDetailViewProps {
  * on its own. A one-day hearing looks as a recording did before hearings: no
  * day headings. One <audio> element plays one day at a time, the selected day
  * (activeDayId), and the accuracy sidebar is that day's.
+ *
+ * The hearing comes without transcripts (DIAAT-457): a day's transcript is
+ * loaded when the day is selected, as a hearing of several long days can be
+ * too big for one response.
  */
 export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const multiDayHearings = useMultiDayHearings();
@@ -79,24 +85,48 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     hearingRef.current = next;
     setHearing(next);
   }, []);
+  // Days read in full (each read of a job has its transcript): one of them
+  // without segments has an empty transcript, not one still to load.
+  const [loadedDayIds, setLoadedDayIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [failedDayIds, setFailedDayIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const applyJob = useCallback(
-    (job: TranscriptionJob) => applyHearing(withJob(hearingRef.current, job)),
+    (job: TranscriptionJob) => {
+      setLoadedDayIds((ids) =>
+        ids.has(job.id) ? ids : new Set(ids).add(job.id)
+      );
+      applyHearing(withJob(hearingRef.current, job));
+    },
     [applyHearing]
   );
+  const awaitingTranscript = (day: HearingDay) =>
+    day.status === "COMPLETED" &&
+    day.segments === undefined &&
+    !loadedDayIds.has(day.id);
+  const mayHaveTranscript = (day: HearingDay) =>
+    hasTranscript(day) || awaitingTranscript(day);
 
   const hearingId = hearing.id;
   const days = hearing.days;
   const severalDays = days.length > 1;
 
   const [activeDayId, setActiveDayId] = useState(
-    () => (initialHearing.days.find(hasTranscript) ?? initialHearing.days[0]).id
+    () =>
+      (
+        initialHearing.days.find(hasTranscript) ??
+        initialHearing.days.find((day) => day.status === "COMPLETED") ??
+        initialHearing.days[0]
+      ).id
   );
-  // The selected day while it has a transcript to play; else (deleted, or
-  // not transcribed yet) the first day that has one.
+  // The selected day while it has (or may have) a transcript to play; else
+  // (deleted, not transcribed yet, or empty) the first day that may have one.
   const selectedDay = days.find((day) => day.id === activeDayId);
   const activeDay: HearingDay =
-    (selectedDay && hasTranscript(selectedDay) ? selectedDay : undefined) ??
-    days.find(hasTranscript) ??
+    (selectedDay && mayHaveTranscript(selectedDay) ? selectedDay : undefined) ??
+    days.find(mayHaveTranscript) ??
     selectedDay ??
     days[0];
   const activeDayRef = useRef(activeDay.id);
@@ -109,6 +139,38 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       setActiveDayId(activeDay.id);
     }
   }, [activeDayPlayable, activeDay.id, activeDayId]);
+
+  const loadingDayIds = useRef(new Set<string>());
+  const loadTranscript = useCallback(
+    async (dayId: string) => {
+      if (loadingDayIds.current.has(dayId)) return;
+      loadingDayIds.current.add(dayId);
+      try {
+        const response = await recordingFetch(apiPath(`/api/jobs/${dayId}`), {
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error(`Transcript load failed: ${response.status}`);
+        }
+        const body = await response.json();
+        if (!body?.job) throw new Error("Transcript load failed: no job");
+        applyJob(body.job as TranscriptionJob);
+      } catch (err) {
+        console.error("Failed to load the transcript", err);
+        setFailedDayIds((ids) => new Set(ids).add(dayId));
+      } finally {
+        loadingDayIds.current.delete(dayId);
+      }
+    },
+    [applyJob]
+  );
+  const dayToLoad =
+    awaitingTranscript(activeDay) && !failedDayIds.has(activeDay.id)
+      ? activeDay.id
+      : null;
+  useEffect(() => {
+    if (dayToLoad) void loadTranscript(dayToLoad);
+  }, [dayToLoad, loadTranscript]);
 
   // An <audio> source cannot send the tab's jurisdiction as a header (DIAAT-334).
   const audioSrc = useMemo(
@@ -265,7 +327,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const chooseDays = (selection: DaySelection) => {
     setDaySelection(selection);
     const day = days.find((d) => d.id === selection);
-    if (day && hasTranscript(day)) selectDay(day.id);
+    if (day && mayHaveTranscript(day)) selectDay(day.id);
   };
 
   // A day put in the player while collapsed becomes the one day shown.
@@ -273,6 +335,18 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     if (shownDays.has(dayId)) return;
     // Rendered now, so the segment can be scrolled to straight after.
     flushSync(() => setDaySelection(dayId));
+  };
+
+  // Selecting a day loads its transcript, again after a failure.
+  const openDay = (dayId: string) => {
+    setFailedDayIds((ids) => {
+      if (!ids.has(dayId)) return ids;
+      const next = new Set(ids);
+      next.delete(dayId);
+      return next;
+    });
+    showDay(dayId);
+    selectDay(dayId);
   };
 
   // "Needs review" items live in a separate sidebar list — jumping to one
@@ -392,17 +466,18 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     applyJob(body.job as TranscriptionJob);
   };
 
-  // Only when the page cannot follow a change on its own: each read of the
-  // hearing that returns a transcript is audited as a view.
+  // Only when the page cannot follow a change on its own.
   const reloadHearing = async () => {
     const response = await recordingFetch(
-      apiPath(`/api/hearings/${hearingId}`),
+      apiPath(`/api/hearings/${hearingId}?transcripts=false`),
       { cache: "no-store" }
     );
     if (!response.ok)
       throw new Error(`Hearing reload failed: ${response.status}`);
     const body = await response.json();
-    applyHearing(body.hearing as Hearing);
+    applyHearing(
+      withLoadedTranscripts(body.hearing as Hearing, hearingRef.current)
+    );
   };
 
   // Queued: each answer reorders every day, so they must apply in order.
@@ -543,13 +618,26 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
             </div>
           )}
 
-          {job.status === "COMPLETED" && !job.segments && (
-            <div className="border border-border rounded-lg p-6">
-              <p className="text-muted-foreground">
-                This transcript has no content to display.
-              </p>
+          {awaitingTranscript(job) && (
+            <div className="border border-border rounded-lg">
+              <DayTranscriptNotLoaded
+                day={job}
+                loading={!failedDayIds.has(job.id)}
+                failed={failedDayIds.has(job.id)}
+                onLoad={() => openDay(job.id)}
+              />
             </div>
           )}
+
+          {job.status === "COMPLETED" &&
+            !job.segments &&
+            !awaitingTranscript(job) && (
+              <div className="border border-border rounded-lg p-6">
+                <p className="text-muted-foreground">
+                  This transcript has no content to display.
+                </p>
+              </div>
+            )}
 
           {addAudio}
         </div>
@@ -558,6 +646,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   }
 
   const withTranscripts = days.filter(hasTranscript);
+  // Totals over the whole hearing only once every day's transcript is here.
+  const everyTranscriptLoaded = !days.some(awaitingTranscript);
   const totalDuration = (activeDay.segments ?? []).reduce(
     (max, s) => Math.max(max, s.startTime + s.duration),
     0
@@ -737,9 +827,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between mb-1">
               <h2 className="text-lg font-semibold">Transcript</h2>
-              <p className="text-sm text-muted-foreground">
-                {segmentCount} segments
-              </p>
+              {everyTranscriptLoaded && (
+                <p className="text-sm text-muted-foreground">
+                  {segmentCount} segments
+                </p>
+              )}
             </div>
             {severalDays && (
               <DaySelector
@@ -782,11 +874,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                       day={day}
                       selected={day.id === activeDay.id}
                       onSelect={
-                        hasTranscript(day)
-                          ? () => {
-                              showDay(day.id);
-                              selectDay(day.id);
-                            }
+                        mayHaveTranscript(day)
+                          ? () => openDay(day.id)
                           : undefined
                       }
                       onChangeDate={
@@ -812,6 +901,13 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                       >
                         {renderSegments(day)}
                       </div>
+                    ) : awaitingTranscript(day) ? (
+                      <DayTranscriptNotLoaded
+                        day={day}
+                        loading={day.id === dayToLoad}
+                        failed={failedDayIds.has(day.id)}
+                        onLoad={() => openDay(day.id)}
+                      />
                     ) : (
                       <DayWithoutTranscript day={day} />
                     )}
@@ -872,9 +968,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           >
             <History className="size-5" />
             Modification history
-            <span className="text-sm font-normal text-muted-foreground">
-              ({modificationCount})
-            </span>
+            {everyTranscriptLoaded && (
+              <span className="text-sm font-normal text-muted-foreground">
+                ({modificationCount})
+              </span>
+            )}
             <ChevronDown
               className={cn(
                 "size-4 transition-transform",

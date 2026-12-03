@@ -304,3 +304,55 @@ export function DayWithoutTranscript({ day }: { day: HearingDay }) {
     </p>
   );
 }
+
+/**
+ * A transcribed day whose transcript this page has not loaded (DIAAT-457):
+ * only the day shown is loaded, as a whole hearing's together can be too big
+ * for one response.
+ */
+export function DayTranscriptNotLoaded({
+  day,
+  loading,
+  failed,
+  onLoad,
+}: {
+  day: HearingDay;
+  loading: boolean;
+  failed: boolean;
+  onLoad: () => void;
+}) {
+  if (failed) {
+    return (
+      <div className="space-y-2 p-4">
+        <p role="alert" className="text-sm text-destructive">
+          This transcript could not be loaded.
+        </p>
+        <button
+          type="button"
+          className="rounded-md border px-3 py-1 text-sm"
+          onClick={onLoad}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (loading) {
+    return (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        Loading the transcript...
+      </p>
+    );
+  }
+  return (
+    <div className="p-4">
+      <button
+        type="button"
+        className="rounded-md border px-3 py-1 text-sm"
+        onClick={onLoad}
+      >
+        Show the transcript of day {day.dayNumber}
+      </button>
+    </div>
+  );
+}

@@ -744,14 +744,18 @@ export async function listHearings(
   };
 }
 
-/** The hearing with every day's transcript, or null if there is none to see (as getJob). */
+/**
+ * The hearing with every day's transcript (with `transcripts: false`, none),
+ * or null if there is none to see (as getJob).
+ */
 export async function getHearing(
   hearingId: string,
-  auth: BackendAuthContext | null
+  auth: BackendAuthContext | null,
+  { transcripts = true }: { transcripts?: boolean } = {}
 ): Promise<Hearing | null> {
   try {
     const response = await backendFetch(
-      `/api/v1/hearings/${encodeURIComponent(hearingId)}`,
+      `/api/v1/hearings/${encodeURIComponent(hearingId)}${transcripts ? "" : "?transcripts=false"}`,
       undefined,
       auth
     );

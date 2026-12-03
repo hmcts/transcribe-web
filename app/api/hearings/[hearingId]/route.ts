@@ -13,12 +13,17 @@ interface RouteContext {
 
 const NOT_FOUND = { error: "Hearing not found" };
 
-/** The hearing and every day of it, each with its transcript (DIAAT-428). */
+/**
+ * The hearing and every day of it, each with its transcript (DIAAT-428), or
+ * with `?transcripts=false` none: the page then loads the day it shows.
+ */
 export async function GET(request: NextRequest, { params }: RouteContext) {
   const { hearingId } = await params;
   const auth = await getBackendAuthContext(request);
+  const transcripts =
+    request.nextUrl.searchParams.get("transcripts") !== "false";
   try {
-    const hearing = await getHearing(hearingId, auth);
+    const hearing = await getHearing(hearingId, auth, { transcripts });
     if (!hearing) return NextResponse.json(NOT_FOUND, { status: 404 });
     return NextResponse.json({ hearing });
   } catch (err) {

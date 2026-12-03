@@ -126,6 +126,29 @@ describe("getHearing", () => {
     expect(hearing?.days[1].hearingId).toBe(HEARING_ID);
   });
 
+  it("asks for the hearing without transcripts when told to", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        ...BACKEND_HEARING,
+        days: BACKEND_HEARING.days.map((day) => ({
+          ...day,
+          dialogue_entries: null,
+          accuracy: null,
+          needs_review: null,
+        })),
+      })
+    );
+    const hearing = await getHearing(HEARING_ID, null, { transcripts: false });
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${BACKEND}/api/v1/hearings/${HEARING_ID}?transcripts=false`
+    );
+    expect(hearing?.days.map((d) => [d.status, d.segments])).toEqual([
+      ["COMPLETED", undefined],
+      ["PROCESSING", undefined],
+    ]);
+  });
+
   it("takes the case reference and tribunal from the first day when the hearing has none", async () => {
     mockFetch(
       jsonResponse({ ...BACKEND_HEARING, case_reference: null, tribunal: null })

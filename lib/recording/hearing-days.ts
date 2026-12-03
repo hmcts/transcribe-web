@@ -54,6 +54,29 @@ export function withJob(hearing: Hearing, job: TranscriptionJob): Hearing {
   };
 }
 
+/**
+ * The hearing as read again without transcripts (DIAAT-457), each day keeping
+ * the transcript this page has already loaded for it.
+ */
+export function withLoadedTranscripts(next: Hearing, loaded: Hearing): Hearing {
+  const before = new Map(loaded.days.map((day) => [day.id, day]));
+  return {
+    ...next,
+    days: next.days.map((day) => {
+      const previous = before.get(day.id);
+      if (day.segments !== undefined || !previous || !hasTranscript(previous)) {
+        return day;
+      }
+      return {
+        ...day,
+        segments: previous.segments,
+        accuracy: previous.accuracy,
+        lowConfidenceSegments: previous.lowConfidenceSegments,
+      };
+    }),
+  };
+}
+
 /** The hearing with a day just added to it, in its place. */
 export function withNewDay(hearing: Hearing, job: TranscriptionJob): Hearing {
   const day: HearingDay = {

@@ -7,6 +7,7 @@ import {
   NO_DAYS,
   shownDayIds,
   withJob,
+  withLoadedTranscripts,
   withNewDay,
   withoutDay,
   withSummaryDates,
@@ -76,6 +77,67 @@ describe("withJob", () => {
     });
     expect(order(next)).toEqual(order(HEARING));
     expect(next.days[1].status).toBe("FAILED");
+  });
+});
+
+describe("withLoadedTranscripts", () => {
+  const segment = {
+    id: "s1",
+    speaker: "Judge",
+    speakerColor: "#000000",
+    text: "Said on a.",
+    startTime: 0,
+    duration: 1,
+  };
+  const accuracy = {
+    confidenceScore: 90,
+    wordsTranscribed: 3,
+    lowConfidenceCount: 0,
+    confidenceThreshold: 85,
+    hasCorrections: false,
+    hasBaseline: false,
+  };
+
+  it("keeps the transcript each day already had, in the order read again", () => {
+    const loaded: Hearing = {
+      ...HEARING,
+      days: [
+        { ...day("a", 1, "2026-11-10"), segments: [segment], accuracy },
+        { ...day("b", 2, "2026-11-12"), segments: undefined },
+      ],
+    };
+    const readAgain: Hearing = {
+      ...HEARING,
+      days: [
+        { ...day("b", 1, "2026-11-01"), segments: undefined },
+        { ...day("a", 2, "2026-11-10"), segments: undefined },
+        { ...day("c", 3, "2026-11-20"), segments: undefined },
+      ],
+    };
+
+    const next = withLoadedTranscripts(readAgain, loaded);
+
+    expect(next.days.map((d) => [d.id, d.dayNumber, d.segments])).toEqual([
+      ["b", 1, undefined],
+      ["a", 2, [segment]],
+      ["c", 3, undefined],
+    ]);
+    expect(next.days[1].accuracy).toEqual(accuracy);
+  });
+
+  it("prefers a transcript that came with the hearing", () => {
+    const fresh = { ...segment, text: "Corrected." };
+    const next = withLoadedTranscripts(
+      {
+        ...HEARING,
+        days: [{ ...day("a", 1, "2026-11-10"), segments: [fresh] }],
+      },
+      {
+        ...HEARING,
+        days: [{ ...day("a", 1, "2026-11-10"), segments: [segment] }],
+      }
+    );
+    expect(next.days[0].segments).toEqual([fresh]);
   });
 });
 
