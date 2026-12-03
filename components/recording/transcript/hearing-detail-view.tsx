@@ -95,9 +95,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   );
   const applyJob = useCallback(
     (job: TranscriptionJob) => {
-      setLoadedDayIds((ids) =>
-        ids.has(job.id) ? ids : new Set(ids).add(job.id)
-      );
+      if (job.status === "COMPLETED") {
+        setLoadedDayIds((ids) =>
+          ids.has(job.id) ? ids : new Set(ids).add(job.id)
+        );
+      }
       applyHearing(withJob(hearingRef.current, job));
     },
     [applyHearing]
@@ -122,11 +124,12 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       ).id
   );
   // The selected day while it has (or may have) a transcript to play; else
-  // (deleted, not transcribed yet, or empty) the first day that may have one.
+  // (deleted, not transcribed yet, or empty) the first day with one already
+  // loaded: another day's transcript is only loaded when it is selected.
   const selectedDay = days.find((day) => day.id === activeDayId);
   const activeDay: HearingDay =
     (selectedDay && mayHaveTranscript(selectedDay) ? selectedDay : undefined) ??
-    days.find(mayHaveTranscript) ??
+    days.find(hasTranscript) ??
     selectedDay ??
     days[0];
   const activeDayRef = useRef(activeDay.id);
@@ -324,10 +327,22 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     ? shownDayIds(days, daySelection)
     : new Set(days.map((day) => day.id));
 
+  // Selecting a day loads its transcript, again after a failure.
+  const retryTranscript = (dayId: string) =>
+    setFailedDayIds((ids) => {
+      if (!ids.has(dayId)) return ids;
+      const next = new Set(ids);
+      next.delete(dayId);
+      return next;
+    });
+
   const chooseDays = (selection: DaySelection) => {
     setDaySelection(selection);
     const day = days.find((d) => d.id === selection);
-    if (day && mayHaveTranscript(day)) selectDay(day.id);
+    if (day && mayHaveTranscript(day)) {
+      retryTranscript(day.id);
+      selectDay(day.id);
+    }
   };
 
   // A day put in the player while collapsed becomes the one day shown.
@@ -337,14 +352,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     flushSync(() => setDaySelection(dayId));
   };
 
-  // Selecting a day loads its transcript, again after a failure.
   const openDay = (dayId: string) => {
-    setFailedDayIds((ids) => {
-      if (!ids.has(dayId)) return ids;
-      const next = new Set(ids);
-      next.delete(dayId);
-      return next;
-    });
+    retryTranscript(dayId);
     showDay(dayId);
     selectDay(dayId);
   };

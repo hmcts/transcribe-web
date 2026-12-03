@@ -179,6 +179,56 @@ describe("a hearing loaded without transcripts", () => {
     await waitFor(() => expect(jobReads()).toEqual(["/api/jobs/day-1"]));
   });
 
+  it("loads no other day when the selected day's transcript is empty", async () => {
+    jobs = { "day-1": unloaded("day-1"), "day-2": job("day-2") };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([unloaded("day-1"), unloaded("day-2")])}
+      />
+    );
+
+    expect(
+      await within(daySection(1)).findByText(/no content to display/i)
+    ).toBeDefined();
+    expect(
+      within(daySection(2)).getByRole("button", {
+        name: "Show the transcript of day 2",
+      })
+    ).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(jobReads()).toEqual(["/api/jobs/day-1"]);
+  });
+
+  it("tries a failed day again when it is chosen in the day selector", async () => {
+    jobs = { "day-1": job("day-1"), "day-2": 502 };
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([unloaded("day-1"), unloaded("day-2")])}
+      />
+    );
+    await screen.findByText("Said on day-1.");
+    await user.click(
+      screen.getByRole("button", { name: "Show the transcript of day 2" })
+    );
+    expect(
+      await screen.findByText("This transcript could not be loaded.")
+    ).toBeDefined();
+
+    jobs["day-2"] = job("day-2");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Show" }),
+      "day-2"
+    );
+
+    expect(await screen.findByText("Said on day-2.")).toBeDefined();
+    expect(jobReads()).toEqual([
+      "/api/jobs/day-1",
+      "/api/jobs/day-2",
+      "/api/jobs/day-2",
+    ]);
+  });
+
   it("asks for nothing more when the hearing came with its transcripts", async () => {
     render(
       <HearingDetailView
