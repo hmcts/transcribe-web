@@ -1,4 +1,14 @@
 // @ts-check
+import { MUTATION_SHARDS, MUTATION_SOURCES } from "./scripts/mutation-shards.mjs";
+
+// The nightly workflow runs one share per job (MUTATION_SHARD), and its score job
+// applies the floor to them all together, so a run here has no break threshold.
+const shard = process.env.MUTATION_SHARD;
+if (shard && !(shard in MUTATION_SHARDS)) {
+  throw new Error(`MUTATION_SHARD must be one of: ${Object.keys(MUTATION_SHARDS).join(", ")}`);
+}
+const name = shard ?? "all";
+
 /** @type {import("@stryker-mutator/api/core").PartialStrykerOptions} */
 const config = {
   testRunner: "vitest",
@@ -6,22 +16,14 @@ const config = {
     "@stryker-mutator/vitest-runner",
     "./scripts/stryker-style-ignorer.mjs",
   ],
-  mutate: [
-    "app/**/*.{ts,tsx}",
-    "components/**/*.{ts,tsx}",
-    "hooks/**/*.{ts,tsx}",
-    "lib/**/*.{ts,tsx}",
-    "providers/**/*.{ts,tsx}",
-  ],
+  mutate: shard ? MUTATION_SHARDS[shard] : MUTATION_SOURCES,
   coverageAnalysis: "perTest",
   ignoreStatic: true,
   ignorers: ["style-only"],
-  // DIAAT-409: today's floor, raised as tests are added, up to break: 70.
-  thresholds: { high: 80, low: 70, break: 55 },
+  thresholds: { high: 80, low: 70, break: null },
   reporters: ["clear-text", "progress", "html", "json"],
-  // The nightly pipeline's mutation stage archives functional-output/.
-  htmlReporter: { fileName: "functional-output/mutation/index.html" },
-  jsonReporter: { fileName: "functional-output/mutation/mutation.json" },
+  htmlReporter: { fileName: `reports/mutation/${name}.html` },
+  jsonReporter: { fileName: `reports/mutation/${name}.json` },
   tempDirName: ".stryker-tmp",
 };
 

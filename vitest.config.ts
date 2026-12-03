@@ -18,6 +18,8 @@ export default defineConfig({
       "**/dist/**",
       "**/e2e/**",
       "**/.claude/**",
+      // Stryker's sandbox, a copy of the whole repo, stays behind when a run fails.
+      "**/.stryker-tmp/**",
       // Run against a deployed app (vitest.deployed.config.ts).
       "tests/deployed/**",
     ],
