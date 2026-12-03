@@ -1,15 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import { openRecording } from "../../e2e/support/recordings";
 
-// E2E coverage for the -10s / +10s audio skip controls (DIAAT-238).
-//
-// There's no fixed job id and no mock data, so this test discovers a
-// COMPLETED job from the dashboard and drives its transcript player. When
-// the environment has no completed job available (e.g. the backend-less
-// `yarn start` used by the E2E Tests workflow), it skips rather than
-// failing — matching the opt-in pattern the other specs use.
-//
-// Run with: yarn test:e2e (app must already be running; see
-// playwright.config.ts — there is no webServer).
+// E2E coverage for the -10s / +10s audio skip controls (DIAAT-238), on a
+// recording the setup uploaded: 30 seconds of audio.
 
 const SEEK_STEP = 10;
 // Playback keeps advancing between a click and the position read, so exact
@@ -42,26 +36,7 @@ test.describe("Audio skip controls (-10s / +10s)", () => {
   test("skips back and forward by 10s, clamps at bounds, and keeps playing", async ({
     page,
   }) => {
-    await page.goto("/recording");
-
-    // The dashboard fetches jobs client-side, so wait for the list to
-    // settle before deciding whether a completed job exists. Skip cleanly
-    // if none is available in this environment (nothing to seek through) —
-    // e.g. the backend-less `yarn start` used by the E2E workflow.
-    const viewLink = page
-      .getByRole("link", { name: /view transcript/i })
-      .first();
-    const hasCompletedJob = await viewLink
-      .waitFor({ state: "visible", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    test.skip(
-      !hasCompletedJob,
-      "No completed transcription job available to exercise the audio player"
-    );
-
-    await viewLink.click();
-    await expect(page).toHaveURL(/\/recording\/jobs\//);
+    await openRecording(page, "audio-skip-controls");
 
     const back = page.getByRole("button", { name: /skip back 10 seconds/i });
     const forward = page.getByRole("button", {

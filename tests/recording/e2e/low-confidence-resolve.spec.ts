@@ -1,51 +1,41 @@
-import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import { openRecording } from "../../e2e/support/recordings";
 
-// Exercises the DIAAT-234 click-to-resolve menu against a running backend.
-// Like the other real-job specs (low-confidence-hover.spec.ts,
-// segment-accept.spec.ts) it depends on a real COMPLETED job, so it is opt-in.
-//
-// - E2E_RESOLVE_JOB_ID: a job with at least one low-confidence
-//   (orange-highlighted) word/phrase that HAS Azure alternatives, so clicking
-//   it opens the resolve menu with a "Suggested" list. This test PICKS a
-//   suggested alternative, which mutates the job (adds a word-range
-//   correction), so point it at a disposable/re-seedable job.
-// - E2E_RESOLVE_NO_ALT_JOB_ID (optional): a job whose first low-confidence
-//   word has NO alternatives, to verify the menu is skipped and Edit opens
-//   directly.
-//
-// The backend must be reachable by the frontend (BACKEND_INTERNAL_URL) and the
-// jobs must belong to the caller the frontend authenticates as.
-const JOB_ID = process.env.E2E_RESOLVE_JOB_ID;
-const NO_ALT_JOB_ID = process.env.E2E_RESOLVE_NO_ALT_JOB_ID;
+// Exercises the DIAAT-234 click-to-resolve menu, on a recording the setup uploaded.
+// Each test needs one kind of low-confidence word, with Azure alternatives or
+// without, and skips on the other. A preview's Speech gives none the page offers
+// (the API's mock gives the whole phrase back, the Speech stub nothing), so the two
+// that need alternatives wait for a transcript with some. Picking a suggested
+// alternative mutates the job, so the tests run in order.
+
+/** Clicks the open recording's low-confidence word: true if that offered the resolve menu. */
+async function clickLowConfidenceWord(page: Page): Promise<boolean> {
+  const lowConfidenceWord = page.locator("p span.bg-orange-100").first();
+  await expect(lowConfidenceWord).toBeVisible();
+  await lowConfidenceWord.click();
+  const menu = page.getByRole("menu", { name: /resolve/i });
+  await expect(menu.or(page.getByRole("textbox"))).toBeVisible();
+  return menu.isVisible();
+}
+
+const NO_ALTERNATIVES =
+  "This preview's Speech gave the low-confidence word no alternatives to offer";
+const ALTERNATIVES =
+  "This preview's Speech gave the low-confidence word alternatives";
 
 test.describe("Low-confidence click-to-resolve menu", () => {
-  // Skip the whole suite only when neither job is configured; each test then
-  // skips itself based on the specific job it needs, so setting just one env
-  // var still runs the test that uses it.
-  test.skip(
-    !JOB_ID && !NO_ALT_JOB_ID,
-    "Set E2E_RESOLVE_JOB_ID and/or E2E_RESOLVE_NO_ALT_JOB_ID to run these tests"
-  );
+  test.describe.configure({ mode: "serial" });
 
   test("clicking a low-confidence word with alternatives opens a menu offering Edit and Suggested", async ({
     page,
   }) => {
-    test.skip(
-      !JOB_ID,
-      "Set E2E_RESOLVE_JOB_ID to a job with a low-confidence word that has alternatives"
-    );
-    await page.goto(`/recording/jobs/${JOB_ID}`);
-    await expect(
-      page.getByRole("heading", { name: "Transcript", exact: true })
-    ).toBeVisible();
-
-    const lowConfidenceWord = page.locator("p span.bg-orange-100").first();
-    await expect(lowConfidenceWord).toBeVisible();
+    await openRecording(page, "low-confidence-resolve");
 
     // No menu until the clerk clicks (hover is informational only — DIAAT-233).
     await expect(page.getByRole("menu", { name: /resolve/i })).toHaveCount(0);
 
-    await lowConfidenceWord.click();
+    test.skip(!(await clickLowConfidenceWord(page)), NO_ALTERNATIVES);
 
     const menu = page.getByRole("menu", { name: /resolve/i });
     await expect(menu).toBeVisible();
@@ -65,18 +55,8 @@ test.describe("Low-confidence click-to-resolve menu", () => {
   test("picking a suggested alternative applies it as a correction that persists in history", async ({
     page,
   }) => {
-    test.skip(
-      !JOB_ID,
-      "Set E2E_RESOLVE_JOB_ID to a job with a low-confidence word that has alternatives"
-    );
-    await page.goto(`/recording/jobs/${JOB_ID}`);
-    await expect(
-      page.getByRole("heading", { name: "Transcript", exact: true })
-    ).toBeVisible();
-
-    const lowConfidenceWord = page.locator("p span.bg-orange-100").first();
-    await expect(lowConfidenceWord).toBeVisible();
-    await lowConfidenceWord.click();
+    await openRecording(page, "low-confidence-resolve");
+    test.skip(!(await clickLowConfidenceWord(page)), NO_ALTERNATIVES);
 
     await page.getByRole("menuitem", { name: /suggested/i }).click();
     const suggestions = page.getByRole("menu", {
@@ -118,18 +98,8 @@ test.describe("Low-confidence click-to-resolve menu", () => {
   test("a low-confidence word without alternatives skips the menu and opens Edit directly", async ({
     page,
   }) => {
-    test.skip(
-      !NO_ALT_JOB_ID,
-      "Set E2E_RESOLVE_NO_ALT_JOB_ID to a job whose first low-confidence word has no alternatives"
-    );
-    await page.goto(`/recording/jobs/${NO_ALT_JOB_ID}`);
-    await expect(
-      page.getByRole("heading", { name: "Transcript", exact: true })
-    ).toBeVisible();
-
-    const lowConfidenceWord = page.locator("p span.bg-orange-100").first();
-    await expect(lowConfidenceWord).toBeVisible();
-    await lowConfidenceWord.click();
+    await openRecording(page, "low-confidence-resolve");
+    test.skip(await clickLowConfidenceWord(page), ALTERNATIVES);
 
     // No resolve menu — straight to the inline editor, preserving today's
     // behaviour. Scoped by name so unrelated menus elsewhere on the page

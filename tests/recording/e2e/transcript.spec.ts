@@ -1,41 +1,39 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import {
+  FIRST_SEGMENT_START,
+  openRecording,
+  SECOND_SEGMENT,
+} from "../../e2e/support/recordings";
 
-// These E2E tests require a running server with a real backend.
-// Run with: yarn test:e2e (not included in yarn test:unit)
-// Set PLAYWRIGHT_BASE_URL env var to target a deployed environment.
-//
-// Tests that navigate to a specific job require E2E_JOB_ID to be set to an
-// existing job id in that environment. Without it the suite is skipped rather
-// than failing with a 404 or brittle hardcoded fixtures.
-const JOB_ID = process.env.E2E_JOB_ID;
-const JOB_AVAILABLE = !!JOB_ID;
-
+// Against a recording the setup uploaded (tests/e2e/setup/recordings.setup.ts), which a
+// preview transcribes to its fixed two-segment transcript.
 test.describe("Transcript page — known job", () => {
-  test.skip(
-    !JOB_AVAILABLE,
-    "Set E2E_JOB_ID to a real job id to run these tests"
-  );
-
   test.beforeEach(async ({ page }) => {
-    await page.goto(`/recording/jobs/${JOB_ID}`);
+    await openRecording(page, "transcript");
   });
 
   test("shows a heading with the job's case reference", async ({ page }) => {
-    await expect(page.getByRole("heading")).toBeVisible();
-  });
-
-  test("shows transcript segments", async ({ page }) => {
     await expect(
-      page.locator("[data-testid='transcript-segment']").first()
+      page.getByRole("heading", { level: 1, name: "e2e-transcript" })
     ).toBeVisible();
   });
 
-  test("shows accuracy sidebar", async ({ page }) => {
-    await expect(page.getByText("Transcript accuracy")).toBeVisible();
+  test("shows transcript segments", async ({ page }) => {
+    await expect(page.getByText("2 segments")).toBeVisible();
+    await expect(page.getByText(FIRST_SEGMENT_START)).toBeVisible();
+    await expect(page.getByText(SECOND_SEGMENT)).toBeVisible();
   });
 
-  test("shows needs review panel", async ({ page }) => {
-    await expect(page.getByText("Needs review")).toBeVisible();
+  test("shows the confidence sidebar", async ({ page }) => {
+    await expect(
+      page.getByRole("heading", { name: "Transcript confidence" })
+    ).toBeVisible();
+  });
+
+  test("asks for the low-confidence words to be reviewed", async ({ page }) => {
+    await expect(
+      page.getByText(/highlighted words had lower recognition confidence/i)
+    ).toBeVisible();
   });
 
   test("back link returns to dashboard", async ({ page }) => {

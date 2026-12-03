@@ -140,7 +140,7 @@ first). Both are off by default and the web behaves as before. What the web does
 ```bash
 yarn test:unit       # vitest
 yarn test:coverage   # vitest with coverage, as the pipeline runs it
-yarn test:e2e        # playwright (tests/e2e)
+yarn test:e2e        # playwright: every browser journey
 yarn type-check
 ```
 
@@ -194,6 +194,30 @@ A surviving mutant that no test can kill, because it changes nothing a user or c
 with the reason: `// Stryker disable next-line <mutator>: <reason>`.
 
 There is no Stryker dashboard reporter: reports stay with the workflow run.
+
+### Browser journeys
+
+The Playwright journeys in `tests/e2e` and `tests/recording/e2e` run in the pipeline against
+each PR's preview, after every deploy, signed in as the API's preview user (`/auth/preview-login`):
+
+- `yarn test:smoke`, in the smoke stage: `tests/e2e/smoke.spec.ts`, read-only and quick.
+- `yarn test:functional`, in the functional stage: every journey. A failed journey fails the build.
+
+Both install Playwright's Chromium first, and write JUnit and an HTML report to `smoke-output/` or
+`functional-output/`, which the pipeline keeps with the build. They test `TEST_URL`, which the
+pipeline sets (`PLAYWRIGHT_BASE_URL` wins if set; `http://localhost:3000` otherwise).
+
+Before the journeys, two set-up steps (`tests/e2e/setup`) sign the preview user in, working as a
+judge, and upload a 30-second recording for each spec that needs one, then wait for the
+transcripts. A preview transcribes every recording to the same fixed transcript, so the specs know
+what to expect. Where the preview user's sign-in is not offered (AAT signs in through Entra only),
+the journeys that need it skip themselves.
+
+From your machine, against a PR preview (HMCTS VPN needed):
+
+```bash
+TEST_URL=https://transcribe-web-pr-<n>.preview.platform.hmcts.net yarn test:functional
+```
 
 ## Outstanding
 

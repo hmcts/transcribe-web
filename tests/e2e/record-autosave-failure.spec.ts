@@ -1,4 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/preview-user";
+import {
+  fakeSpeechToken,
+  SPEECH_SDK_OPTIONS,
+  silentSpeechService,
+} from "./support/speech";
 
 /**
  * DIAAT-296 acceptance criteria, in a real browser:
@@ -10,10 +15,9 @@ import { expect, test } from "@playwright/test";
  *  - "A restore lookup that fails for network or auth reasons is reported to
  *    the user as a failure, not as an absence of a draft."
  *
- * Requires a running server with a real backend behind it (docker-compose, or
- * `pnpm dev` + the transcription_svc API). Run with: pnpm run test:e2e
- *
- * Set PLAYWRIGHT_BASE_URL to target a deployed environment.
+ * Against a PR preview's own API, whose live-draft endpoint the tests break and
+ * restore. A preview has no Speech service, so a silent one stands in for it
+ * (support/speech.ts), leaving only the warnings each test causes.
  */
 
 const LIVE_DRAFT = "**/api/live-draft";
@@ -65,6 +69,13 @@ async function seedTranscriptAndRecord(page: import("@playwright/test").Page) {
 async function pause(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Pause recording" }).click();
 }
+
+test.use(SPEECH_SDK_OPTIONS);
+
+test.beforeEach(async ({ page, baseURL }) => {
+  await fakeSpeechToken(page, baseURL as string);
+  await silentSpeechService(page);
+});
 
 test.describe("Record page with live-draft saving broken", () => {
   test("warns persistently when saves start failing, then clears on recovery", async ({

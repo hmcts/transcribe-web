@@ -163,7 +163,8 @@
       "!public",
       "!*.min.js",
       "!*.d.ts",
-      "!**/.claude"
+      "!**/.claude",
+      "!tests/e2e/.state"
     ]
   }
 }
