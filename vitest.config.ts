@@ -30,7 +30,7 @@ export default defineConfig({
       provider: "v8",
       reportsDirectory: "coverage/unit",
       // lcov is what Sonar reads (sonar-project.properties).
-      reporter: ["text", "json", "html", "lcov"],
+      reporter: ["text", "json", "json-summary", "html", "lcov"],
       include: [
         "app/**/*.{ts,tsx}",
         "components/**/*.{ts,tsx}",

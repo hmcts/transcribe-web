@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { MUTATION_SHARDS, shardsByFile } from "./mutation-shards.mjs";
@@ -23,11 +23,17 @@ const percent = ({ caught, survived, noCoverage }) => {
 };
 
 const { values } = parseArgs({
-  options: { floor: { type: "string" }, reports: { type: "string" } },
+  options: {
+    floor: { type: "string" },
+    reports: { type: "string" },
+    out: { type: "string" },
+  },
 });
 const floor = Number(values.floor);
 if (!Number.isFinite(floor) || !values.reports) {
-  console.error("usage: node scripts/mutation-score.mjs --floor <percent> --reports <folder>");
+  console.error(
+    "usage: node scripts/mutation-score.mjs --floor <percent> --reports <folder> [--out <mutation-score.json>]"
+  );
   process.exit(2);
 }
 
@@ -40,10 +46,12 @@ for (const [file, shards] of shardsByFile()) {
 
 const rows = ["| Job | Mutants | Caught | Survived | No coverage | Score |", "|---|---|---|---|---|---|"];
 const total = { caught: 0, survived: 0, noCoverage: 0 };
+let missing = 0;
 for (const shard of Object.keys(MUTATION_SHARDS)) {
   const path = join(values.reports, `${shard}.json`);
   if (!existsSync(path)) {
     problems.push(`no report from the ${shard} job`);
+    missing += 1;
     continue;
   }
   const counts = tally(JSON.parse(readFileSync(path, "utf8")));
@@ -59,4 +67,8 @@ if (score < floor) problems.push(`the score, ${score.toFixed(2)}%, is below the 
 const summary = [...rows, "", `The floor is ${floor}%.`, ...problems.map((problem) => `- ${problem}`)].join("\n");
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+// For the badge (scripts/coverage-badges.mjs): only a score from every job's report.
+if (values.out && !missing) {
+  writeFileSync(values.out, `${JSON.stringify({ score, mutants, ...total }, null, 2)}\n`);
+}
 process.exit(problems.length ? 1 : 0);
