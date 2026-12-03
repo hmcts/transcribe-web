@@ -157,11 +157,17 @@ Not measured:
 ### Mutation testing
 
 `yarn test:mutation` runs StrykerJS over the same source. It changes the code in small ways (mutants) and checks that
-a unit test fails for each one; the score is the share of mutants the tests catch. The nightly pipeline
-(`Jenkinsfile_nightly`) runs it on master and fails when the score is below `thresholds.break` in `stryker.config.mjs`,
-which is raised as tests are added, up to 70% (DIAAT-409). The HTML and JSON reports go to `functional-output/mutation/`.
+a unit test fails for each one; the score is the share of mutants the tests catch. The HTML and JSON reports go to
+`reports/mutation/`.
 
-A full run takes about three hours. To try a few files: `yarn test:mutation --mutate lib/utils.ts`.
+The "Mutation tests" GitHub Actions workflow runs it on weekday nights, or by hand. A full run takes about three hours
+on a fast laptop, so six jobs share the source (`scripts/mutation-shards.mjs`), and a last job adds them up
+(`scripts/mutation-score.mjs`). The workflow fails when the score is below `MUTATION_SCORE_FLOOR` in the workflow, or
+when a job's report is missing. The floor is raised as tests are added, up to 70% (DIAAT-409). The job summary shows
+each job's score, and each job keeps its report.
+
+To run one job's share: `MUTATION_SHARD=app yarn test:mutation`. To try a few files:
+`yarn test:mutation --mutate lib/utils.ts`. A unit test checks that every source file is in exactly one share.
 
 Not mutated:
 - Static mutants (`ignoreStatic`): code that runs when a module loads. Each one reruns the whole suite, so together
@@ -175,7 +181,7 @@ against instrumented copies of the source.
 A surviving mutant that no test can kill, because it changes nothing a user or caller could see, is marked where it is,
 with the reason: `// Stryker disable next-line <mutator>: <reason>`.
 
-There is no Stryker dashboard reporter: reports stay with the build.
+There is no Stryker dashboard reporter: reports stay with the workflow run.
 
 ## Outstanding
 

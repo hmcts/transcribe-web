@@ -158,6 +158,8 @@
       "!dist",
       "!build",
       "!coverage",
+      "!reports",
+      "!.stryker-tmp",
       "!public",
       "!*.min.js",
       "!*.d.ts",
