@@ -63,14 +63,16 @@ function respond(body: unknown, status = 200) {
 let fetchMock: ReturnType<typeof vi.fn>;
 let jobs: Record<string, TranscriptionJob | number>;
 
+async function serveJobs(url: string) {
+  const id = url.match(/^\/api\/jobs\/([^/?]+)$/)?.[1];
+  const found = id ? jobs[id] : undefined;
+  if (typeof found === "number") return respond({}, found);
+  return found ? respond({ job: found }) : respond({}, 404);
+}
+
 beforeEach(() => {
   jobs = {};
-  fetchMock = vi.fn(async (url: string) => {
-    const id = url.match(/^\/api\/jobs\/([^/?]+)$/)?.[1];
-    const found = id ? jobs[id] : undefined;
-    if (typeof found === "number") return respond({}, found);
-    return found ? respond({ job: found }) : respond({}, 404);
-  });
+  fetchMock = vi.fn(serveJobs);
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -131,6 +133,46 @@ describe("a hearing loaded without transcripts", () => {
     );
     expect(
       await screen.findByText(/^All correction, rollback and accept-all/)
+    ).toBeDefined();
+  });
+
+  it("keeps saying a day is loading while another day is chosen", async () => {
+    jobs = { "day-1": job("day-1"), "day-3": job("day-3") };
+    const { promise: day2Read, resolve: finishDay2 } =
+      Promise.withResolvers<unknown>();
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/jobs/day-2") {
+        await day2Read;
+        return respond({ job: job("day-2") });
+      }
+      return serveJobs(url);
+    });
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          unloaded("day-1"),
+          unloaded("day-2"),
+          unloaded("day-3"),
+        ])}
+      />
+    );
+    await screen.findByText("Said on day-1.");
+
+    await user.click(
+      screen.getByRole("button", { name: "Show the transcript of day 2" })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Show the transcript of day 3" })
+    );
+    await screen.findByText("Said on day-3.");
+
+    expect(within(daySection(2)).getByRole("status").textContent).toBe(
+      "Loading the transcript..."
+    );
+    finishDay2(undefined);
+    expect(
+      await within(daySection(2)).findByText("Said on day-2.")
     ).toBeDefined();
   });
 

@@ -144,10 +144,14 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   }, [activeDayPlayable, activeDay.id, activeDayId]);
 
   const loadingDayIds = useRef(new Set<string>());
+  const [loadingShown, setLoadingShown] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const loadTranscript = useCallback(
     async (dayId: string) => {
       if (loadingDayIds.current.has(dayId)) return;
       loadingDayIds.current.add(dayId);
+      setLoadingShown(new Set(loadingDayIds.current));
       try {
         const response = await recordingFetch(apiPath(`/api/jobs/${dayId}`), {
           cache: "no-store",
@@ -163,6 +167,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         setFailedDayIds((ids) => new Set(ids).add(dayId));
       } finally {
         loadingDayIds.current.delete(dayId);
+        setLoadingShown(new Set(loadingDayIds.current));
       }
     },
     [applyJob]
@@ -913,7 +918,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                     ) : awaitingTranscript(day) ? (
                       <DayTranscriptNotLoaded
                         day={day}
-                        loading={day.id === dayToLoad}
+                        loading={
+                          day.id === dayToLoad || loadingShown.has(day.id)
+                        }
                         failed={failedDayIds.has(day.id)}
                         onLoad={() => openDay(day.id)}
                       />
