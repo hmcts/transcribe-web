@@ -1,22 +1,17 @@
-import { expect, type Page, test } from "@playwright/test";
-
-// Renames speakers against a running backend, like segment-accept.spec.ts, so
-// it's opt-in: set E2E_RENAME_JOB_ID to a COMPLETED job whose four segments
-// are spoken by "Speaker 0", "Speaker 1", "Speaker 0", "Speaker 1" (the
-// needs_review job from transcribe-api's scripts-seed-demo-data.py). It
-// persists the new names, so re-seed the job before re-running.
-const JOB_ID = process.env.E2E_RENAME_JOB_ID;
+import type { Page } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import { openRecording } from "../../e2e/support/recordings";
 
 async function rename(
   page: Page,
-  section: number,
+  nth: number,
   from: string,
   to: string,
   choice: "Replace one" | "Replace all"
 ) {
   await page
     .getByRole("button", { name: `Rename speaker ${from}` })
-    .nth(section)
+    .nth(nth)
     .click();
   await page.getByLabel(`New name for ${from}`).fill(to);
   await page.getByRole("button", { name: choice, exact: true }).click();
@@ -34,29 +29,27 @@ async function speakers(page: Page) {
 }
 
 test.describe("Speaker rename", () => {
-  test.skip(
-    !JOB_ID,
-    "Set E2E_RENAME_JOB_ID to a seeded two-speaker job id to run this test"
-  );
-
+  // The transcript has two sections, one per speaker. Giving the second section the
+  // first speaker's name makes a speaker who speaks twice, to rename in one place or both.
   test("replace one renames a section, replace all renames the speaker everywhere", async ({
     page,
   }) => {
-    await page.goto(`/recording/jobs/${JOB_ID}`);
-    await expect(
-      page.getByRole("heading", { name: "Transcript", exact: true })
-    ).toBeVisible();
+    await openRecording(page, "speaker-rename");
+    const [first, second] = await speakers(page);
+    expect(first).not.toEqual(second);
 
-    await rename(page, 0, "Speaker 0", "Judge Patel", "Replace one");
+    await rename(page, 0, second as string, first as string, "Replace one");
+    await page.reload();
+    await expect.poll(() => speakers(page)).toEqual([first, first]);
+
+    await rename(page, 0, first as string, "Appellant", "Replace all");
+    await page.reload();
+    await expect.poll(() => speakers(page)).toEqual(["Appellant", "Appellant"]);
+
+    await rename(page, 0, "Appellant", "Judge Patel", "Replace one");
     await page.reload();
     await expect
       .poll(() => speakers(page))
-      .toEqual(["Judge Patel", "Speaker 1", "Speaker 0", "Speaker 1"]);
-
-    await rename(page, 1, "Speaker 1", "Appellant", "Replace all");
-    await page.reload();
-    await expect
-      .poll(() => speakers(page))
-      .toEqual(["Judge Patel", "Appellant", "Speaker 0", "Appellant"]);
+      .toEqual(["Judge Patel", "Appellant"]);
   });
 });

@@ -1,35 +1,40 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/preview-user";
+import {
+  fakeSpeechToken,
+  SPEECH_SDK_OPTIONS,
+  SPEECH_SOCKET_PATTERNS,
+} from "./support/speech";
 
 /**
  * DIAAT-297 acceptance criterion, in a real browser:
  * "With the speech WebSocket path blocked or failing, the record page shows a
  * persistent error state and does not present as recording normally."
  *
- * Requires a running server with a real backend behind it (docker-compose, or
- * `pnpm dev` + the transcription_svc API), because the record page needs
- * `GET /api/get-speech-token` to succeed â€” the point of the test is that the
- * token call works and the *socket* does not, which is exactly what happened in
- * production. Run with: pnpm run test:e2e
- *
- * Set PLAYWRIGHT_BASE_URL to target a deployed environment.
+ * Against a PR preview's own API. A preview has no Speech service, so the test
+ * answers `GET /api/get-speech-token` itself (support/speech.ts): the point of the
+ * test is that the token call works and the *socket* does not, which is exactly
+ * what happened in production.
  */
 
-// Caddy proxies these to $AZURE_SPEECH_ENDPOINT, bypassing Next.js entirely.
-const SPEECH_SOCKET_PATTERNS = [
-  "**/cognitiveservices/**",
-  "**/speech/**",
-  "**/stt/**",
-];
-
-// The chromium project in playwright.config.ts supplies a fake microphone, so
+// The journeys project in playwright.config.ts supplies a fake microphone, so
 // getUserMedia succeeds and the page goes on to open the speech socket.
+
+test.use(SPEECH_SDK_OPTIONS);
 
 test.describe("Record page with a broken speech WebSocket path", () => {
   /** Speech connections the page attempted and we blocked. */
   let blockedSpeechConnections = 0;
 
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, baseURL }) => {
     blockedSpeechConnections = 0;
+    await fakeSpeechToken(page, baseURL as string);
+    // No draft to restore (the preview user's real one may be another test's), so
+    // Start recording starts straight away.
+    await page.route("**/api/live-draft", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 404, body: "" })
+        : route.continue()
+    );
 
     // Kill the speech socket while leaving every /api/* call healthy.
     for (const pattern of SPEECH_SOCKET_PATTERNS) {
