@@ -51,21 +51,37 @@ export interface HeardLine extends AnnouncementLine {
 }
 
 export function heardLines(segments: TranscriptSegment[]): HeardLine[] {
-  return segments.flatMap((segment) => {
-    const repeats = segment.repeats ?? [
-      {
-        text: segment.correctedText ?? segment.text,
-        startTime: segment.startTime,
-        endTime: segment.startTime + segment.duration,
-        known: true,
-      },
-    ];
-    return repeats.map((line, index) => ({
-      ...line,
-      segmentId: segment.id,
-      phraseIndex: repeats.length > 1 ? index : undefined,
-    }));
-  });
+  return (
+    segments
+      .flatMap((segment) => {
+        const repeats = segment.repeats ?? [
+          {
+            text: segment.correctedText ?? segment.text,
+            startTime: segment.startTime,
+            endTime: segment.startTime + segment.duration,
+            known: true,
+          },
+        ];
+        return repeats.map((line, index) => ({
+          ...line,
+          segmentId: segment.id,
+          phraseIndex: repeats.length > 1 ? index : undefined,
+        }));
+      })
+      // In time order, which the sections' order is not when two overlap.
+      .sort((a, b) => a.startTime - b.startTime)
+  );
+}
+
+/** The id of the row a section is shown in: its own, or that of the run it is folded into. */
+export function rowIdOf(
+  segments: TranscriptSegment[],
+  segment: TranscriptSegment
+): string {
+  const run = transcriptRows(segments).find(
+    (row) => "announcements" in row && row.announcements.includes(segment)
+  );
+  return run && "announcements" in run ? run.announcements[0].id : segment.id;
 }
 
 export function timesHeard(segments: TranscriptSegment[]): number {

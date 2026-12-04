@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatLength,
   heardLines,
+  rowIdOf,
   runEnd,
   spokenLength,
   timesHeard,
@@ -101,6 +102,41 @@ describe("heardLines", () => {
       endTime: 23,
       known: true,
     });
+  });
+});
+
+describe("heardLines of sections that overlap", () => {
+  it("lists the times in time order, each still naming its own section and place", () => {
+    const lines = heardLines([
+      announcements("outlasting", 5, 3),
+      announcements("within", 20, 1),
+    ]);
+
+    expect(
+      lines.map((line) => [line.segmentId, line.phraseIndex, line.startTime])
+    ).toEqual([
+      ["outlasting", 0, 5],
+      ["outlasting", 1, 20],
+      ["within", undefined, 20],
+      ["outlasting", 2, 35],
+    ]);
+  });
+});
+
+describe("rowIdOf", () => {
+  it("is the run's first section for an announcement, and a section's own id otherwise", () => {
+    const [first, second, judge, third] = [
+      announcements("first", 5, 2),
+      announcements("second", 50, 1),
+      speech("judge", 90),
+      announcements("third", 100, 1),
+    ];
+    const segments = [first, second, judge, third];
+
+    expect(rowIdOf(segments, first)).toBe("first");
+    expect(rowIdOf(segments, second)).toBe("first");
+    expect(rowIdOf(segments, judge)).toBe("judge");
+    expect(rowIdOf(segments, third)).toBe("third");
   });
 });
 

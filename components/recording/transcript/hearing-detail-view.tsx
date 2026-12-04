@@ -27,6 +27,7 @@ import { probeForRefusal } from "@/lib/access/refusals";
 import {
   type HeardLine,
   isAnnouncement,
+  rowIdOf,
   runEnd,
   transcriptRows,
 } from "@/lib/recording/announcements";
@@ -389,9 +390,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     );
     if (segment) {
       // Within the day's own list: segment ids are only unique within a job.
+      // An announcement is in its run's row (DIAAT-458).
+      const rowId = rowIdOf(day.segments ?? [], segment);
       const list = document.querySelector(`[data-day-id="${day.id}"]`);
       const element = Array.from(list?.querySelectorAll("[id]") ?? []).find(
-        (el) => el.id === segment.id
+        (el) => el.id === rowId
       );
       element?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -485,6 +488,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const [marking, setMarking] = useState(false);
   const whileMarking = async (mark: () => Promise<void>) => {
     setMarking(true);
+    // Cleared first, so that the same words as last time are read out again.
+    setActionStatus("");
     try {
       await mark();
     } finally {

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AnnouncementRow } from "@/components/recording/transcript/announcement-row";
@@ -251,6 +251,95 @@ describe("a run of announcements, opened", () => {
     await userEvent.click(first);
 
     expect((first as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("counts every time heard in Mark all, as the line itself does, when a section comes as one line", async () => {
+    render(
+      <AnnouncementRow
+        segments={[
+          announcements("with-lines", 5, 3),
+          announcements("without", 50, 5, { repeats: undefined }),
+        ]}
+        onMarkSpeech={vi.fn()}
+        onMarkAllSpeech={vi.fn()}
+      />
+    );
+
+    expect(toggle().textContent).toContain("8 times");
+    const list = await open();
+
+    expect(list.getAllByRole("listitem")).toHaveLength(4);
+    expect(
+      screen.getByRole("button", { name: "Mark all 8 as speech" })
+    ).toBeDefined();
+  });
+
+  describe("when a mark fails", () => {
+    // A browser takes focus off a control as it is disabled. jsdom does not,
+    // and will not blur a disabled control either: go by way of another one.
+    const dropFocus = () => {
+      const elsewhere = screen.getByRole("button", { name: "Hide" });
+      elsewhere.focus();
+      elsewhere.blur();
+    };
+    const failing = () => {
+      let fail: (reason: Error) => void = () => undefined;
+      const send = vi.fn(
+        () =>
+          new Promise<void>((_, reject) => {
+            fail = reject;
+          })
+      );
+      return { send, fail: () => fail(new Error("refused")) };
+    };
+
+    it("gives focus back to the control that was pressed", async () => {
+      const { send, fail } = failing();
+      render(
+        <AnnouncementRow
+          segments={[announcements("run", 12, 2)]}
+          onMarkSpeech={send}
+          onMarkAllSpeech={send}
+        />
+      );
+      const list = await open();
+
+      for (const control of [
+        list.getAllByRole("button", { name: /^Mark as speech/ })[1],
+        screen.getByRole("button", { name: "Mark all 2 as speech" }),
+      ]) {
+        await userEvent.click(control);
+        dropFocus();
+        expect(document.activeElement).toBe(document.body);
+
+        fail();
+
+        await waitFor(() => expect(document.activeElement).toBe(control));
+        expect((control as HTMLButtonElement).disabled).toBe(false);
+      }
+    });
+
+    it("leaves focus where the person has moved it meanwhile", async () => {
+      const { send, fail } = failing();
+      render(
+        <AnnouncementRow
+          segments={[announcements("run", 12, 2)]}
+          onMarkSpeech={send}
+        />
+      );
+      const list = await open();
+      const [control] = list.getAllByRole("button", { name: /^Mark as speech/ });
+      const hide = screen.getByRole("button", { name: "Hide" });
+
+      await userEvent.click(control);
+      hide.focus();
+      fail();
+
+      await waitFor(() =>
+        expect((control as HTMLButtonElement).disabled).toBe(false)
+      );
+      expect(document.activeElement).toBe(hide);
+    });
   });
 
   it("offers no mark while one is being saved elsewhere on the page", async () => {

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   type ComponentPropsWithRef,
+  type MouseEvent,
   useEffect,
   useId,
   useMemo,
@@ -29,6 +30,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useFocusBackAfterFailure } from "@/hooks/use-focus-back-after-failure";
 import { diagnoseLowConfidenceWord } from "@/lib/recording/alternatives";
 import { confidencePercent, formatTime } from "@/lib/recording/mock-data";
 import { historyKindLabel } from "@/lib/recording/modification-history";
@@ -1123,12 +1125,15 @@ export function TranscriptSegment({
     }
   };
 
-  const markAnnouncement = async () => {
+  const focusBack = useFocusBackAfterFailure(marking || markPending);
+  const markAnnouncement = async (event: MouseEvent<HTMLButtonElement>) => {
+    const control = event.currentTarget;
     setMarking(true);
     try {
       await onMarkAnnouncement?.();
     } catch {
       // The page reports the failure.
+      focusBack(control);
     } finally {
       setMarking(false);
     }

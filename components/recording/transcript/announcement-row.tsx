@@ -2,6 +2,7 @@
 
 import { ChevronDown, Megaphone } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { useFocusBackAfterFailure } from "@/hooks/use-focus-back-after-failure";
 import {
   formatLength,
   type HeardLine,
@@ -77,12 +78,17 @@ export function AnnouncementRow({
       ? -1
       : lines.findLastIndex((line) => line.startTime <= activeTime);
 
-  const mark = async (send: () => Promise<void> | void) => {
+  const focusBack = useFocusBackAfterFailure(pending);
+  const mark = async (
+    send: () => Promise<void> | void,
+    control: HTMLButtonElement
+  ) => {
     setSaving(true);
     try {
       await send();
     } catch {
       // The page reports the failure.
+      focusBack(control);
     } finally {
       setSaving(false);
     }
@@ -194,7 +200,9 @@ export function AnnouncementRow({
                       // Always shown, so the action can be found; plain until
                       // pointed at, so a long column of them stays quiet.
                       className="ml-auto min-h-6 shrink-0 text-xs hover:text-foreground hover:underline focus-visible:underline disabled:opacity-50"
-                      onClick={() => mark(() => onMarkSpeech(line))}
+                      onClick={(event) =>
+                        mark(() => onMarkSpeech(line), event.currentTarget)
+                      }
                     >
                       Mark as speech
                     </button>
@@ -215,9 +223,9 @@ export function AnnouncementRow({
                   type="button"
                   disabled={pending}
                   className="ml-auto min-h-6 underline hover:text-foreground disabled:opacity-50"
-                  onClick={() => mark(onMarkAllSpeech)}
+                  onClick={(event) => mark(onMarkAllSpeech, event.currentTarget)}
                 >
-                  Mark all {lines.length} as speech
+                  Mark all {times} as speech
                 </button>
               )}
             </div>

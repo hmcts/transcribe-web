@@ -472,6 +472,113 @@ describe("with transcript_announcements on", () => {
     expect(after.some((button) => button.disabled)).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("clears the status when a mark starts, so that the same words are read out again", async () => {
+    const folded = () => job([announcements("run", 5, 1), judge()]);
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([
+            speech("run", 5, { kind: "speech", text: WORDING }),
+            judge(),
+          ]),
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+    show(folded());
+    const status = () => screen.getByRole("status").textContent;
+
+    const list = await openRow();
+    await userEvent.click(
+      list.getByRole("button", { name: /^Mark as speech/ })
+    );
+    await waitFor(() =>
+      expect(status()).toBe("Marked as speech: the announcement at 0:05.")
+    );
+
+    await userEvent.click(
+      within(section("run")).getByRole("button", {
+        name: "Mark as announcement",
+      })
+    );
+
+    expect(status()).toBe("");
+    finish(ok({ job: folded() }));
+    await waitFor(() =>
+      expect(status()).toBe("Marked as an announcement: the section at 0:05.")
+    );
+  });
+
+  it("gives focus back to a section's own button when marking it fails", async () => {
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    show(job([judge(), clerk()]));
+    const megaphone = within(section("judge")).getByRole("button", {
+      name: "Mark as announcement",
+    });
+
+    await userEvent.click(megaphone);
+    // A browser takes focus off a control as it is disabled. jsdom does not,
+    // and will not blur a disabled control either: go by way of another one.
+    const elsewhere = within(section("clerk")).getByRole("button", {
+      name: "Edit section",
+    });
+    elsewhere.focus();
+    elsewhere.blur();
+    expect(document.activeElement).toBe(document.body);
+    finish({ ok: false, status: 500, json: () => Promise.resolve({}) });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "That change could not be saved. Try again."
+    );
+    await waitFor(() => expect(document.activeElement).toBe(megaphone));
+  });
+});
+
+describe("the modification history", () => {
+  it("scrolls to the run's row for a section folded into it", async () => {
+    const scrolledTo: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.id);
+    };
+    try {
+      show(
+        job([
+          announcements("first", 5, 2),
+          announcements("second", 50, 1, {
+            correctionHistory: [
+              {
+                timestamp: "2026-11-10T09:30:00Z",
+                kind: "segment",
+                previousText: "Wading for the host.",
+                newText: WORDING,
+              },
+            ],
+          }),
+          judge(),
+        ])
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: /Modification history/ })
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Segment 2" }));
+
+      expect(scrolledTo).toEqual(["first"]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });
 
 describe("a section marked as speech, with the flag off", () => {
