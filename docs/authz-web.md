@@ -336,7 +336,7 @@ outcome, 20 a page, and no transcript text (the API sends none).
 ## Local development: dev login and the dev proxy
 
 Caddy is not run locally, and there is no Entra. With the API running with
-`ENVIRONMENT=local` and its personas seeded (`scripts-seed-personas.py`), the web
+`ENVIRONMENT=local` and its personas seeded (`tests/data/seed_local.py`), the web
 can sign in as a persona:
 
 ```bash
@@ -403,7 +403,7 @@ docker exec transcribe-postgres-hostnet psql -U transcribe -p 5433 -d postgres -
 cd /home/oleg/code_repos/transcribe-api            # branch feat/DIAAT-373-authorisation
 set -a; . ./.env; set +a                          # alembic reads the environment, not .env
 .venv/bin/alembic upgrade head
-.venv/bin/python scripts-seed-personas.py          # idempotent: adds what is missing, deletes nothing
+.venv/bin/python tests/data/seed_local.py           # safe to run again: adds the personas that are missing
 ./run-local.sh                                     # http://127.0.0.1:8000, takes ~20 s to start
 # a role change reaches people at their next token; to see that in a minute, not five:
 #   APP_JWT_TTL_SECONDS=75 ./run-local.sh
@@ -511,7 +511,7 @@ a deactivated persona (do that in Admin, Users, as someone who may). For a clean
 docker exec transcribe-postgres-hostnet psql -U transcribe -p 5433 -d postgres \
   -c 'DROP DATABASE transcribe WITH (FORCE)' -c 'CREATE DATABASE transcribe'
 cd /home/oleg/code_repos/transcribe-api && set -a; . ./.env; set +a
-.venv/bin/alembic upgrade head && .venv/bin/python scripts-seed-personas.py
+.venv/bin/alembic upgrade head && .venv/bin/python tests/data/seed_local.py
 # then restart ./run-local.sh (its connections are gone) and `yarn dev` (its sessions name deleted users)
 ```
 
