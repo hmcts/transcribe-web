@@ -658,6 +658,54 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     expect(leave()).toBe(true);
   });
 
+  it("does not ask before leaving once the hearing is submitted (DIAAT-441)", async () => {
+    const user = userEvent.setup();
+    await renderPage([JUDGMENT]);
+    await screen.findByText("Hearing details");
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await user.type(screen.getByLabelText(/Case number/), "1234/2026");
+    await user.click(
+      screen.getByRole("combobox", { name: /First party is the/ })
+    );
+    await user.click(await screen.findByRole("option", { name: "Claimant" }));
+    expect(leave()).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /submit hearing/i }));
+
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/decisions"));
+    expect(leave()).toBe(false);
+  });
+
+  it("still asks before leaving when the submission fails (DIAAT-441)", async () => {
+    const user = userEvent.setup();
+    await renderPage([JUDGMENT]);
+    await screen.findByText("Hearing details");
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Down" }), { status: 503 })
+    );
+    await user.type(screen.getByLabelText(/Case number/), "1234/2026");
+    await user.click(
+      screen.getByRole("combobox", { name: /First party is the/ })
+    );
+    await user.click(await screen.findByRole("option", { name: "Claimant" }));
+    await user.click(screen.getByRole("button", { name: /submit hearing/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /submit hearing/i })
+      ).toHaveProperty("disabled", false)
+    );
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(mockRouterPush).not.toHaveBeenCalled();
+  });
+
   it("says when the templates could not be loaded, and tries again", async () => {
     const user = userEvent.setup();
     mockFetchTemplates.mockRejectedValueOnce(

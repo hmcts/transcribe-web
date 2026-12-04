@@ -384,6 +384,8 @@ export default function RecordPage() {
     templateValues,
   ]);
   const pageHasWork = hasWork(work);
+  // DIAAT-441: the hearing was submitted, so leaving the page loses nothing.
+  const submittedRef = useRef(false);
   const workRef = useRef(work);
   const prevIsRecordingRef = useRef(false);
   const isDirtyRef = useRef(false);
@@ -877,8 +879,9 @@ export default function RecordPage() {
   useEffect(() => {
     if (!pageHasWork) return;
     const handler = (e: BeforeUnloadEvent) => {
-      // Switching jurisdiction (DIAAT-332) saved the draft first: nothing is lost.
-      if (isLeavingForJurisdictionSwitch()) return;
+      // Switching jurisdiction (DIAAT-332) saved the draft first, and a submitted
+      // hearing is saved (DIAAT-441): nothing is lost.
+      if (isLeavingForJurisdictionSwitch() || submittedRef.current) return;
       e.preventDefault();
       e.returnValue = "";
     };
@@ -1165,6 +1168,8 @@ export default function RecordPage() {
           sessionId: dictationSessionId,
         });
         submissionReported = true;
+        // Saved: going on to Decisions must not ask "Leave site?" (DIAAT-441).
+        submittedRef.current = true;
         dictationSessionTelemetry.sessionEnded("submitted");
         setIsRecordingActive(false);
         // Stop autosave for good first: a pending retry or the flush on leaving
