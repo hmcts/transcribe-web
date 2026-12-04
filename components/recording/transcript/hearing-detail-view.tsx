@@ -7,6 +7,7 @@ import { flushSync } from "react-dom";
 import { JobProgress } from "@/components/recording/job-status/job-progress";
 import { JobStatusBadge } from "@/components/recording/job-status/job-status-badge";
 import { AddAudioPanel } from "@/components/recording/transcript/add-audio-panel";
+import { AnnouncementRow } from "@/components/recording/transcript/announcement-row";
 import { AudioPlayerBar } from "@/components/recording/transcript/audio-player-bar";
 import {
   ChangeHearingDate,
@@ -23,6 +24,12 @@ import { TranscriptAccuracy } from "@/components/recording/transcript/transcript
 import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { probeForRefusal } from "@/lib/access/refusals";
+import {
+  type HeardLine,
+  isAnnouncement,
+  runEnd,
+  transcriptRows,
+} from "@/lib/recording/announcements";
 import { apiPath } from "@/lib/recording/base-path";
 import {
   recordingFetch,
@@ -41,22 +48,29 @@ import {
   withoutDay,
   withSummaryDates,
 } from "@/lib/recording/hearing-days";
+import { formatTime } from "@/lib/recording/mock-data";
 import { RECORDING_HOME } from "@/lib/recording/routes";
 import type {
   Hearing,
   HearingDay,
   HearingSummary,
+  TranscriptSegment as Segment,
   TranscriptionJob,
 } from "@/lib/recording/types";
 import { rawUploadHeaders } from "@/lib/recording/upload-contract";
 import { cn } from "@/lib/recording/utils";
-import { useMultiDayHearings } from "@/providers/runtime-flags";
+import {
+  useMultiDayHearings,
+  useTranscriptAnnouncements,
+} from "@/providers/runtime-flags";
 
 const POLL_INTERVAL_MS = 5000;
 
 const SECTION_GONE =
   "This section has changed since the transcript was loaded: it may have been combined with another, for example in another tab. Reload the page to see the latest transcript.";
 const ACTION_FAILED = "That change could not be saved. Try again.";
+const PART_MARKED =
+  "Only some of the announcements were marked as speech: the rest could not be saved. Try again.";
 
 // Persists the reader's audio/transcript sync-highlight preference (DIAAT-246)
 // across visits and page reloads.
@@ -78,6 +92,7 @@ interface HearingDetailViewProps {
  */
 export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const multiDayHearings = useMultiDayHearings();
+  const transcriptAnnouncements = useTranscriptAnnouncements();
   const [hearing, setHearing] = useState(initialHearing);
   const hearingRef = useRef(hearing);
   hearingRef.current = hearing;
@@ -439,6 +454,129 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       .finally(() => setCombining(false));
   };
 
+  // DIAAT-458: marking a section as speech or as an announcement replaces the
+  // control that was used, so the keyboard is moved to what took its place and
+  // a screen reader is told what happened.
+  const [actionStatus, setActionStatus] = useState("");
+  const afterRender = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const run = afterRender.current;
+    afterRender.current = null;
+    run?.();
+  });
+
+  const focusIn = (
+    dayId: string,
+    segmentId: string | undefined,
+    control: string
+  ) => {
+    const list = document.querySelector(`[data-day-id="${dayId}"]`);
+    const row = Array.from(list?.querySelectorAll("[id]") ?? []).find(
+      (el) => el.id === segmentId
+    );
+    row?.querySelector<HTMLElement>(control)?.focus();
+  };
+
+  const segmentsOf = (dayId: string): Segment[] =>
+    hearingRef.current.days.find((day) => day.id === dayId)?.segments ?? [];
+
+  // One mark at a time over the whole page: marking a run replaces the row it
+  // was started from, and the row that takes its place has to wait as well.
+  const [marking, setMarking] = useState(false);
+  const whileMarking = async (mark: () => Promise<void>) => {
+    setMarking(true);
+    try {
+      await mark();
+    } finally {
+      setMarking(false);
+    }
+  };
+
+  const markSpeech = (dayId: string, line: HeardLine) =>
+    whileMarking(async () => {
+      await segmentAction(
+        dayId,
+        line.segmentId,
+        "/kind",
+        patchJson({ kind: "speech", phraseIndex: line.phraseIndex })
+      );
+      afterRender.current = () => {
+        // The section it became keeps the id when it is all, or the start, of
+        // what was marked; otherwise it is the new speech section at that time.
+        const sections = segmentsOf(dayId).filter((s) => !isAnnouncement(s));
+        const section =
+          sections.find((s) => s.id === line.segmentId) ??
+          sections.find(
+            (s) =>
+              s.kind === "speech" &&
+              Math.abs(s.startTime - line.startTime) < 0.5
+          );
+        focusIn(dayId, section?.id, "button, [role='button']");
+      };
+      setActionStatus(
+        `Marked as speech: the announcement at ${formatTime(line.startTime)}.`
+      );
+    });
+
+  // Each section of the run in turn: a run can span sections, and each is
+  // marked through its own request.
+  const markAllSpeech = (dayId: string, run: Segment[]) =>
+    whileMarking(async () => {
+      let marked = 0;
+      try {
+        for (const segment of run) {
+          await segmentAction(
+            dayId,
+            segment.id,
+            "/kind",
+            patchJson({ kind: "speech" })
+          );
+          marked += 1;
+        }
+      } catch (err) {
+        if (marked > 0) {
+          // The sections before this one are speech now, and the row the
+          // button was in went with them: say so, at what is left of the run.
+          setActionError((current) =>
+            current === SECTION_GONE ? current : PART_MARKED
+          );
+          afterRender.current = () =>
+            focusIn(dayId, run[marked].id, "button[aria-expanded]");
+        }
+        throw err;
+      }
+      afterRender.current = () =>
+        focusIn(dayId, run[0].id, "button, [role='button']");
+      setActionStatus(
+        `Marked as speech: the announcements from ${formatTime(run[0].startTime)}.`
+      );
+    });
+
+  const markAnnouncement = (dayId: string, segment: Segment) =>
+    whileMarking(async () => {
+      await segmentAction(
+        dayId,
+        segment.id,
+        "/kind",
+        patchJson({ kind: "announcement" })
+      );
+      afterRender.current = () => {
+        const row = transcriptRows(segmentsOf(dayId)).find(
+          (r) =>
+            "announcements" in r &&
+            r.announcements.some((s) => s.id === segment.id)
+        );
+        focusIn(
+          dayId,
+          row && "announcements" in row ? row.announcements[0].id : undefined,
+          "button[aria-expanded]"
+        );
+      };
+      setActionStatus(
+        `Marked as an announcement: the section at ${formatTime(segment.startTime)}.`
+      );
+    });
+
   // DIAAT-332: a switch reloads the tab, which would cancel the upload.
   const [uploadingBaseline, setUploadingBaseline] = useState(false);
   const [addingAudio, setAddingAudio] = useState(false);
@@ -666,8 +804,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     (max, s) => Math.max(max, s.startTime + s.duration),
     0
   );
+  // An announcement is not a segment of the hearing (DIAAT-458).
   const segmentCount = withTranscripts.reduce(
-    (n, day) => n + day.segments.length,
+    (n, day) => n + day.segments.filter((s) => !isAnnouncement(s)).length,
     0
   );
   // Cheap count — just sum the per-segment history lengths. Avoids the
@@ -711,12 +850,38 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     day: HearingDay & { segments: NonNullable<HearingDay["segments"]> }
   ) => {
     const canSeek = audioAvailable || day.id !== activeDay.id;
-    return day.segments.map((segment, index, segments) => {
-      const isActive =
-        playing &&
-        day.id === activeDay.id &&
-        position >= segment.startTime &&
-        position < segment.startTime + segment.duration;
+    const playingAt = (start: number, end: number) =>
+      playing && day.id === activeDay.id && position >= start && position < end;
+    return transcriptRows(day.segments).map((row) => {
+      if ("announcements" in row) {
+        const run = row.announcements;
+        return (
+          <AnnouncementRow
+            key={run[0].id}
+            segments={run}
+            onSeek={canSeek ? (time) => selectDay(day.id, time) : undefined}
+            onMarkSpeech={
+              transcriptAnnouncements
+                ? (line) => markSpeech(day.id, line)
+                : undefined
+            }
+            onMarkAllSpeech={
+              transcriptAnnouncements
+                ? () => markAllSpeech(day.id, run)
+                : undefined
+            }
+            markPending={marking}
+            activeTime={
+              playingAt(run[0].startTime, runEnd(run)) ? position : undefined
+            }
+          />
+        );
+      }
+      const { segment, previous, next } = row;
+      const isActive = playingAt(
+        segment.startTime,
+        segment.startTime + segment.duration
+      );
       return (
         <TranscriptSegment
           key={segment.id}
@@ -757,15 +922,19 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
             segmentAction(day.id, segment.id, "/accept", { method: "POST" })
           }
           onCombinePrevious={
-            index > 0
-              ? () => combine(day.id, segments[index - 1].id, segment.id)
+            previous
+              ? () => combine(day.id, previous.id, segment.id)
               : undefined
           }
           onCombineNext={
-            index < segments.length - 1
-              ? () => combine(day.id, segment.id, segments[index + 1].id)
+            next ? () => combine(day.id, segment.id, next.id) : undefined
+          }
+          onMarkAnnouncement={
+            transcriptAnnouncements
+              ? () => markAnnouncement(day.id, segment)
               : undefined
           }
+          markPending={marking}
           combinePending={combining}
           needsReview={day.lowConfidenceSegments?.some(
             (item) =>
@@ -871,6 +1040,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                 {actionError}
               </p>
             )}
+            <p role="status" className="sr-only">
+              {actionStatus}
+            </p>
             {/* One keyed list for one day or several, so adding or deleting a
                 day keeps the other days' segments (and any unsaved edits)
                 mounted; only the day headings come and go. */}
