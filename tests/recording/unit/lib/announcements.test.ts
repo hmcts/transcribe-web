@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatLength,
   heardLines,
+  runEnd,
   spokenLength,
   timesHeard,
   transcriptRows,
@@ -115,6 +116,16 @@ describe("timesHeard", () => {
         }),
       ])
     ).toBe(44);
+  });
+});
+
+describe("runEnd", () => {
+  it("is the latest end in the run, which need not be its last section's", () => {
+    const outlasting = announcements("outlasting", 5, 3);
+    const within = announcements("within", 20, 1);
+
+    expect(runEnd([outlasting, within])).toBe(38);
+    expect(runEnd([within])).toBe(23);
   });
 });
 

@@ -80,6 +80,9 @@ describe("a run of announcements, closed", () => {
     );
 
     expect(row.className).toContain("border-l-primary");
+    // It keeps its own background, where its grey text has enough contrast.
+    expect(row.className).toContain("bg-muted/40");
+    expect(row.className).not.toContain("bg-primary");
   });
 });
 
@@ -248,6 +251,28 @@ describe("a run of announcements, opened", () => {
     await userEvent.click(first);
 
     expect((first as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("offers no mark while one is being saved elsewhere on the page", async () => {
+    const onMarkSpeech = vi.fn();
+    render(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 2)]}
+        onMarkSpeech={onMarkSpeech}
+        onMarkAllSpeech={vi.fn()}
+        markPending
+      />
+    );
+
+    await open();
+    const marks = screen.getAllByRole("button", {
+      name: /^Mark (as|all)/,
+    }) as HTMLButtonElement[];
+
+    expect(marks).toHaveLength(3);
+    expect(marks.every((button) => button.disabled)).toBe(true);
+    await userEvent.click(marks[0]);
+    expect(onMarkSpeech).not.toHaveBeenCalled();
   });
 });
 

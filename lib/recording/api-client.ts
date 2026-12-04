@@ -1066,7 +1066,7 @@ export async function setSegmentKind(
   auth: BackendAuthContext | null
 ): Promise<TranscriptionJob> {
   const response = await backendFetch(
-    `/api/v1/jobs/${jobId}/segments/${encodeURIComponent(segmentId)}/kind`,
+    `/api/v1/jobs/${encodeURIComponent(jobId)}/segments/${encodeURIComponent(segmentId)}/kind`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

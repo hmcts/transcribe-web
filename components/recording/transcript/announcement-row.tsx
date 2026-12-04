@@ -6,6 +6,7 @@ import {
   formatLength,
   type HeardLine,
   heardLines,
+  runEnd,
   spokenLength,
   timesHeard,
 } from "@/lib/recording/announcements";
@@ -23,6 +24,9 @@ interface AnnouncementRowProps {
   // Says the whole run is speech: the way out when the service is wrong about
   // all of it, without marking each time in turn.
   onMarkAllSpeech?: () => Promise<void> | void;
+  // A mark is being saved somewhere on the page, perhaps one started from a
+  // row this one has since replaced: none can be started until it is done.
+  markPending?: boolean;
   // The audio position while it is playing inside this row.
   activeTime?: number;
 }
@@ -38,21 +42,19 @@ export function AnnouncementRow({
   onSeek,
   onMarkSpeech,
   onMarkAllSpeech,
+  markPending = false,
   activeTime,
 }: AnnouncementRowProps) {
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const pending = saving || markPending;
   const listId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
 
   const first = segments[0];
   const lines = heardLines(segments);
   const times = timesHeard(segments);
-  const end = segments.reduce(
-    (latest, segment) => Math.max(latest, segment.startTime + segment.duration),
-    first.startTime
-  );
-  const length = end - first.startTime;
+  const length = runEnd(segments) - first.startTime;
   const byHand = lines.filter((line) => !line.known).length;
   const allByHand = byHand === lines.length;
   const wording = (lines.find((line) => line.known) ?? lines[0]).text;
@@ -76,13 +78,13 @@ export function AnnouncementRow({
       : lines.findLastIndex((line) => line.startTime <= activeTime);
 
   const mark = async (send: () => Promise<void> | void) => {
-    setPending(true);
+    setSaving(true);
     try {
       await send();
     } catch {
       // The page reports the failure.
     } finally {
-      setPending(false);
+      setSaving(false);
     }
   };
 
@@ -96,8 +98,9 @@ export function AnnouncementRow({
       id={first.id}
       className={cn(
         "flex gap-4 py-2 bg-muted/40 border-b border-border last:border-b-0 transition-colors scroll-mt-20",
-        activeTime !== undefined &&
-          "bg-primary/5 border-l-2 border-l-primary -ml-0.5 pl-0.5"
+        // The edge alone says it is playing: on the tint a section gets, the
+        // grey text here would fall under 4.5:1 in the light theme.
+        activeTime !== undefined && "border-l-2 border-l-primary -ml-0.5 pl-0.5"
       )}
     >
       <div className="w-14 shrink-0 text-right">

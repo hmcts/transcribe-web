@@ -76,6 +76,14 @@ export function timesHeard(segments: TranscriptSegment[]): number {
   );
 }
 
+/** When a run of announcement sections ends: the latest end of any of them. */
+export function runEnd(segments: TranscriptSegment[]): number {
+  return segments.reduce(
+    (latest, segment) => Math.max(latest, segment.startTime + segment.duration),
+    segments[0].startTime
+  );
+}
+
 /** "45s", "9m 47s": the length of a run of announcements, as the time column shows it. */
 export function formatLength(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));

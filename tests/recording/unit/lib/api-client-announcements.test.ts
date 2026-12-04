@@ -132,4 +132,20 @@ describe("setSegmentKind", () => {
       phrase_index: null,
     });
   });
+
+  it("keeps URL syntax in a job id inside its own part of the path", async () => {
+    const fetchMock = mockFetchOnce(BACKEND_JOB);
+
+    await setSegmentKind(
+      "x/../../health?a=1#b",
+      RUN_ID,
+      "speech",
+      undefined,
+      null
+    );
+
+    expect(fetchMock.mock.calls[0][0]).toContain(
+      `/api/v1/jobs/x%2F..%2F..%2Fhealth%3Fa%3D1%23b/segments/${RUN_ID}/kind`
+    );
+  });
 });

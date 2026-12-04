@@ -917,6 +917,8 @@ interface TranscriptSegmentProps {
   // DIAAT-458: says this section is an automated announcement the service did
   // not recognise, or one that was marked as speech and is one after all.
   onMarkAnnouncement?: () => Promise<void> | void;
+  // A mark is being saved somewhere on the page: none can be started.
+  markPending?: boolean;
   // The backend still lists this segment under "needs review".
   needsReview?: boolean;
   onRenameSpeaker?: (
@@ -966,6 +968,7 @@ export function TranscriptSegment({
   onCombineNext,
   combinePending = false,
   onMarkAnnouncement,
+  markPending = false,
   needsReview = false,
   onRenameSpeaker,
   isActive,
@@ -1238,13 +1241,13 @@ export function TranscriptSegment({
               <button
                 type="button"
                 onClick={markAnnouncement}
-                disabled={marking}
+                disabled={marking || markPending}
                 className="text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50"
               >
                 Mark as announcement
               </button>
             )}
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
               {hasHistory && (
                 <IconButton
                   onClick={() => setShowHistory((v) => !v)}
@@ -1299,7 +1302,7 @@ export function TranscriptSegment({
               {onMarkAnnouncement && !markedAsSpeech && !editing && (
                 <IconButton
                   onClick={markAnnouncement}
-                  disabled={marking}
+                  disabled={marking || markPending}
                   label="Mark as announcement"
                   className="text-muted-foreground hover:text-foreground disabled:opacity-50"
                 >

@@ -27,6 +27,7 @@ import { probeForRefusal } from "@/lib/access/refusals";
 import {
   type HeardLine,
   isAnnouncement,
+  runEnd,
   transcriptRows,
 } from "@/lib/recording/announcements";
 import { apiPath } from "@/lib/recording/base-path";
@@ -68,6 +69,8 @@ const POLL_INTERVAL_MS = 5000;
 const SECTION_GONE =
   "This section has changed since the transcript was loaded: it may have been combined with another, for example in another tab. Reload the page to see the latest transcript.";
 const ACTION_FAILED = "That change could not be saved. Try again.";
+const PART_MARKED =
+  "Only some of the announcements were marked as speech: the rest could not be saved. Try again.";
 
 // Persists the reader's audio/transcript sync-highlight preference (DIAAT-246)
 // across visits and page reloads.
@@ -477,71 +480,102 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const segmentsOf = (dayId: string): Segment[] =>
     hearingRef.current.days.find((day) => day.id === dayId)?.segments ?? [];
 
-  const markSpeech = async (dayId: string, line: HeardLine) => {
-    await segmentAction(
-      dayId,
-      line.segmentId,
-      "/kind",
-      patchJson({ kind: "speech", phraseIndex: line.phraseIndex })
-    );
-    afterRender.current = () => {
-      // The section it became keeps the id when it is all, or the start, of
-      // what was marked; otherwise it is the new speech section at that time.
-      const sections = segmentsOf(dayId).filter((s) => !isAnnouncement(s));
-      const section =
-        sections.find((s) => s.id === line.segmentId) ??
-        sections.find(
-          (s) =>
-            s.kind === "speech" && Math.abs(s.startTime - line.startTime) < 0.5
-        );
-      focusIn(dayId, section?.id, "button, [role='button']");
-    };
-    setActionStatus(
-      `Marked as speech: the announcement at ${formatTime(line.startTime)}.`
-    );
+  // One mark at a time over the whole page: marking a run replaces the row it
+  // was started from, and the row that takes its place has to wait as well.
+  const [marking, setMarking] = useState(false);
+  const whileMarking = async (mark: () => Promise<void>) => {
+    setMarking(true);
+    try {
+      await mark();
+    } finally {
+      setMarking(false);
+    }
   };
+
+  const markSpeech = (dayId: string, line: HeardLine) =>
+    whileMarking(async () => {
+      await segmentAction(
+        dayId,
+        line.segmentId,
+        "/kind",
+        patchJson({ kind: "speech", phraseIndex: line.phraseIndex })
+      );
+      afterRender.current = () => {
+        // The section it became keeps the id when it is all, or the start, of
+        // what was marked; otherwise it is the new speech section at that time.
+        const sections = segmentsOf(dayId).filter((s) => !isAnnouncement(s));
+        const section =
+          sections.find((s) => s.id === line.segmentId) ??
+          sections.find(
+            (s) =>
+              s.kind === "speech" &&
+              Math.abs(s.startTime - line.startTime) < 0.5
+          );
+        focusIn(dayId, section?.id, "button, [role='button']");
+      };
+      setActionStatus(
+        `Marked as speech: the announcement at ${formatTime(line.startTime)}.`
+      );
+    });
 
   // Each section of the run in turn: a run can span sections, and each is
   // marked through its own request.
-  const markAllSpeech = async (dayId: string, run: Segment[]) => {
-    for (const segment of run) {
+  const markAllSpeech = (dayId: string, run: Segment[]) =>
+    whileMarking(async () => {
+      let marked = 0;
+      try {
+        for (const segment of run) {
+          await segmentAction(
+            dayId,
+            segment.id,
+            "/kind",
+            patchJson({ kind: "speech" })
+          );
+          marked += 1;
+        }
+      } catch (err) {
+        if (marked > 0) {
+          // The sections before this one are speech now, and the row the
+          // button was in went with them: say so, at what is left of the run.
+          setActionError((current) =>
+            current === SECTION_GONE ? current : PART_MARKED
+          );
+          afterRender.current = () =>
+            focusIn(dayId, run[marked].id, "button[aria-expanded]");
+        }
+        throw err;
+      }
+      afterRender.current = () =>
+        focusIn(dayId, run[0].id, "button, [role='button']");
+      setActionStatus(
+        `Marked as speech: the announcements from ${formatTime(run[0].startTime)}.`
+      );
+    });
+
+  const markAnnouncement = (dayId: string, segment: Segment) =>
+    whileMarking(async () => {
       await segmentAction(
         dayId,
         segment.id,
         "/kind",
-        patchJson({ kind: "speech" })
+        patchJson({ kind: "announcement" })
       );
-    }
-    afterRender.current = () =>
-      focusIn(dayId, run[0].id, "button, [role='button']");
-    setActionStatus(
-      `Marked as speech: the announcements from ${formatTime(run[0].startTime)}.`
-    );
-  };
-
-  const markAnnouncement = async (dayId: string, segment: Segment) => {
-    await segmentAction(
-      dayId,
-      segment.id,
-      "/kind",
-      patchJson({ kind: "announcement" })
-    );
-    afterRender.current = () => {
-      const row = transcriptRows(segmentsOf(dayId)).find(
-        (r) =>
-          "announcements" in r &&
-          r.announcements.some((s) => s.id === segment.id)
+      afterRender.current = () => {
+        const row = transcriptRows(segmentsOf(dayId)).find(
+          (r) =>
+            "announcements" in r &&
+            r.announcements.some((s) => s.id === segment.id)
+        );
+        focusIn(
+          dayId,
+          row && "announcements" in row ? row.announcements[0].id : undefined,
+          "button[aria-expanded]"
+        );
+      };
+      setActionStatus(
+        `Marked as an announcement: the section at ${formatTime(segment.startTime)}.`
       );
-      focusIn(
-        dayId,
-        row && "announcements" in row ? row.announcements[0].id : undefined,
-        "button[aria-expanded]"
-      );
-    };
-    setActionStatus(
-      `Marked as an announcement: the section at ${formatTime(segment.startTime)}.`
-    );
-  };
+    });
 
   // DIAAT-332: a switch reloads the tab, which would cancel the upload.
   const [uploadingBaseline, setUploadingBaseline] = useState(false);
@@ -821,7 +855,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     return transcriptRows(day.segments).map((row) => {
       if ("announcements" in row) {
         const run = row.announcements;
-        const last = run[run.length - 1];
         return (
           <AnnouncementRow
             key={run[0].id}
@@ -837,10 +870,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                 ? () => markAllSpeech(day.id, run)
                 : undefined
             }
+            markPending={marking}
             activeTime={
-              playingAt(run[0].startTime, last.startTime + last.duration)
-                ? position
-                : undefined
+              playingAt(run[0].startTime, runEnd(run)) ? position : undefined
             }
           />
         );
@@ -902,6 +934,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               ? () => markAnnouncement(day.id, segment)
               : undefined
           }
+          markPending={marking}
           combinePending={combining}
           needsReview={day.lowConfidenceSegments?.some(
             (item) =>

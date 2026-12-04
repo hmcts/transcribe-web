@@ -371,6 +371,107 @@ describe("with transcript_announcements on", () => {
     expect(list.getAllByRole("listitem")).toHaveLength(5);
     expect(screen.getByRole("status").textContent).toBe("");
   });
+
+  it("says that part was saved when marking a whole run fails part-way, and moves to what is left", async () => {
+    const first = speech("part-1", 5, { kind: "speech", text: WORDING });
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([first, announcements("part-2", 50, 2), judge(), clerk()]),
+        })
+      )
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: () => Promise.resolve({}),
+      });
+    show(waitingRoom());
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Only some of the announcements were marked as speech: the rest could not be saved. Try again."
+    );
+    expect(section("part-1").textContent).toContain("Marked as speech");
+    expect(row().textContent).toContain("2 times");
+    await waitFor(() => expect(document.activeElement).toBe(row()));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("says the section has gone, not that part was saved, when that is why it stopped", async () => {
+    const first = speech("part-1", 5, { kind: "speech", text: WORDING });
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([first, announcements("part-2", 50, 2), judge(), clerk()]),
+        })
+      )
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: () => Promise.resolve({}),
+      });
+    show(waitingRoom());
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Reload the page to see the latest transcript."
+    );
+  });
+
+  it("offers no other mark while a whole run is being marked", async () => {
+    const first = speech("part-1", 5, { kind: "speech", text: WORDING });
+    const second = speech("part-2", 50, { kind: "speech", text: WORDING });
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([first, announcements("part-2", 50, 2), judge(), clerk()]),
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+    show(waitingRoom());
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+    // The first section is speech, and a new row holds the rest of the run.
+    await waitFor(() => expect(row().textContent).toContain("2 times"));
+    const list = await openRow();
+
+    const marks = () =>
+      [
+        ...list.getAllByRole("button", { name: /^Mark as speech/ }),
+        screen.getByRole("button", { name: "Mark all 2 as speech" }),
+        ...screen.getAllByRole("button", { name: "Mark as announcement" }),
+      ] as HTMLButtonElement[];
+    expect(marks()).toHaveLength(6);
+    expect(marks().every((button) => button.disabled)).toBe(true);
+
+    finish(ok({ job: job([first, second, judge(), clerk()]) }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: ROW })).toBeNull()
+    );
+    const after = screen.getAllByRole("button", {
+      name: "Mark as announcement",
+    }) as HTMLButtonElement[];
+    expect(after).toHaveLength(4);
+    expect(after.some((button) => button.disabled)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("a section marked as speech, with the flag off", () => {
