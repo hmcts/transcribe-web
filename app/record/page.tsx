@@ -384,8 +384,9 @@ export default function RecordPage() {
     templateValues,
   ]);
   const pageHasWork = hasWork(work);
-  // DIAAT-441: the hearing was submitted, so leaving the page loses nothing.
-  const submittedRef = useRef(false);
+  // DIAAT-441: the work as submitted, once the API saved it. Leaving loses nothing
+  // while the page still holds just that, not edits made during the submission.
+  const submittedWorkRef = useRef<string | null>(null);
   const workRef = useRef(work);
   const prevIsRecordingRef = useRef(false);
   const isDirtyRef = useRef(false);
@@ -881,7 +882,8 @@ export default function RecordPage() {
     const handler = (e: BeforeUnloadEvent) => {
       // Switching jurisdiction (DIAAT-332) saved the draft first, and a submitted
       // hearing is saved (DIAAT-441): nothing is lost.
-      if (isLeavingForJurisdictionSwitch() || submittedRef.current) return;
+      if (isLeavingForJurisdictionSwitch()) return;
+      if (submittedWorkRef.current === JSON.stringify(workRef.current)) return;
       e.preventDefault();
       e.returnValue = "";
     };
@@ -1004,6 +1006,8 @@ export default function RecordPage() {
   }, [fittedTranscript, editorContent]);
 
   const handleSubmitHearing = useCallback(async () => {
+    // What this submission sends: the page's work as of this render (DIAAT-441).
+    const submittingWork = JSON.stringify(work);
     let buildBody: () => string;
     if (!hasDecisionTemplate) {
       // DIAAT-344: the chosen template, filled with the judge's values. Not while
@@ -1169,7 +1173,7 @@ export default function RecordPage() {
         });
         submissionReported = true;
         // Saved: going on to Decisions must not ask "Leave site?" (DIAAT-441).
-        submittedRef.current = true;
+        submittedWorkRef.current = submittingWork;
         dictationSessionTelemetry.sessionEnded("submitted");
         setIsRecordingActive(false);
         // Stop autosave for good first: a pending retry or the flush on leaving
@@ -1218,6 +1222,7 @@ export default function RecordPage() {
     templateValues,
     judgeName,
     startedPending,
+    work,
   ]);
 
   // Only "healthy" counts as recording. `isRecordingActive` is intent; a

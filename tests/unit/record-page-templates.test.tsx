@@ -680,6 +680,46 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     expect(leave()).toBe(false);
   });
 
+  it("still asks before leaving for what was typed while the hearing was being submitted (DIAAT-441)", async () => {
+    const user = userEvent.setup();
+    await renderPage([JUDGMENT]);
+    await screen.findByText("Hearing details");
+    // The submission answers only once the judge has typed more.
+    let respond: () => void = () => undefined;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          respond = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                blob_path: "b",
+                document_blob_path: "d",
+                document_download_url: "u",
+                transcription_id: "t",
+                message: "ok",
+              }),
+            });
+        })
+    );
+    await user.type(screen.getByLabelText(/Case number/), "1234/2026");
+    await user.click(
+      screen.getByRole("combobox", { name: /First party is the/ })
+    );
+    await user.click(await screen.findByRole("option", { name: "Claimant" }));
+    await user.click(screen.getByRole("button", { name: /submit hearing/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    await user.type(screen.getByLabelText(/Case number/), "-late");
+    respond();
+
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/decisions"));
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it("still asks before leaving when the submission fails (DIAAT-441)", async () => {
     const user = userEvent.setup();
     await renderPage([JUDGMENT]);
