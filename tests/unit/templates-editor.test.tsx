@@ -488,7 +488,7 @@ describe("TemplatesEditor", () => {
 
     await user.click(
       within(fields).getByRole("checkbox", {
-        name: "Hide the title of Reference on Hearing Details",
+        name: "Hide title on Hearing Details for Reference",
       })
     );
     await user.click(within(fields).getByRole("button", { name: "Save" }));
@@ -498,7 +498,7 @@ describe("TemplatesEditor", () => {
     // The judge is not asked for the dictated text: there is no title to hide.
     expect(
       within(fields).queryByRole("checkbox", {
-        name: "Hide the title of Judgment text on Hearing Details",
+        name: "Hide title on Hearing Details for Judgment text",
       })
     ).toBeNull();
   });
@@ -517,7 +517,7 @@ describe("TemplatesEditor", () => {
     const fields = await open(user);
 
     const hide = within(fields).getByRole("checkbox", {
-      name: "Hide the title of Reference on Hearing Details",
+      name: "Hide title on Hearing Details for Reference",
     });
     expect(hide.getAttribute("aria-checked")).toBe("true");
     await user.click(hide);

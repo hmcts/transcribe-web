@@ -1215,7 +1215,7 @@ function HideTitle({
       <Checkbox
         id={id}
         checked={hidden}
-        aria-label={`Hide the title of ${name} on Hearing Details`}
+        aria-label={`Hide title on Hearing Details for ${name}`}
         onCheckedChange={(value) => onHidden(value === true)}
       />
       <Label htmlFor={id} className="text-xs font-normal">
