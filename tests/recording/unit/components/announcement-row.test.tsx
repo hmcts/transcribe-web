@@ -1,0 +1,296 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { AnnouncementRow } from "@/components/recording/transcript/announcement-row";
+import { announcements, WORDING } from "../announcement-fixtures";
+
+// DIAAT-458: a run of automated announcements as one line of the transcript.
+
+const toggle = () => screen.getByRole("button", { expanded: false });
+const open = async () => {
+  await userEvent.click(toggle());
+  return within(screen.getByRole("list", { name: "Each time it was heard" }));
+};
+
+describe("a run of announcements, closed", () => {
+  it("is one line saying what it is, how many times and for how long, with the wording once", () => {
+    render(<AnnouncementRow segments={[announcements("run", 12, 40)]} />);
+
+    const row = toggle();
+    expect(row.textContent).toBe(
+      `Automated announcement· 40 times“${WORDING}”`
+    );
+    expect(row.getAttribute("aria-label")).toBe(
+      `Automated announcement, 40 times, for 9 minutes 48 seconds: “${WORDING}”`
+    );
+    expect(screen.getAllByText(WORDING, { exact: false })).toHaveLength(1);
+    expect(screen.getByText("0:12")).toBeDefined();
+    expect(screen.getByText("9m 48s")).toBeDefined();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("gives no count for an announcement heard once", () => {
+    render(<AnnouncementRow segments={[announcements("one", 642, 1)]} />);
+
+    expect(toggle().textContent).not.toContain("times");
+  });
+
+  it("counts a run that spans two sections as one", () => {
+    render(
+      <AnnouncementRow
+        segments={[
+          announcements("part-1", 5, 3, { speaker: "Part 1 · Speaker 4" }),
+          announcements("part-2", 50, 2, { speaker: "Part 2 · Speaker 0" }),
+        ]}
+      />
+    );
+
+    expect(toggle().textContent).toContain("5 times");
+    expect(screen.queryByText(/Speaker/)).toBeNull();
+  });
+
+  it("plays from its start when its time is clicked", async () => {
+    const onSeek = vi.fn();
+    render(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 3)]}
+        onSeek={onSeek}
+      />
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Play from 0:12" })
+    );
+
+    expect(onSeek).toHaveBeenCalledWith(12);
+  });
+
+  it("is highlighted while the audio is inside it", () => {
+    const { rerender } = render(
+      <AnnouncementRow segments={[announcements("run", 12, 3)]} />
+    );
+    const row = document.getElementById("run") as HTMLElement;
+    expect(row.className).not.toContain("border-l-primary");
+
+    rerender(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 3)]}
+        activeTime={30}
+      />
+    );
+
+    expect(row.className).toContain("border-l-primary");
+  });
+});
+
+describe("a run of announcements, opened", () => {
+  it("lists each time it was heard with its time, and closes again", async () => {
+    render(<AnnouncementRow segments={[announcements("run", 12, 3)]} />);
+
+    const list = await open();
+
+    expect(
+      list.getAllByRole("listitem").map((item) => item.textContent)
+    ).toEqual([`0:12${WORDING}`, `0:27${WORDING}`, `0:42${WORDING}`]);
+    const opened = screen.getByRole("button", { expanded: true });
+
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(document.activeElement).toBe(opened);
+  });
+
+  it("plays from a line when its time is clicked", async () => {
+    const onSeek = vi.fn();
+    render(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 3)]}
+        onSeek={onSeek}
+      />
+    );
+
+    const list = await open();
+    await userEvent.click(list.getByRole("button", { name: "Play from 0:27" }));
+
+    expect(onSeek).toHaveBeenCalledWith(27);
+  });
+
+  it("marks the line the audio is on", async () => {
+    render(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 3)]}
+        activeTime={30}
+      />
+    );
+
+    const list = await open();
+
+    expect(
+      list
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("aria-current"))
+    ).toEqual([null, "true", null]);
+  });
+
+  it("offers nothing to mark where the transcript cannot be changed", async () => {
+    render(<AnnouncementRow segments={[announcements("run", 12, 3)]} />);
+
+    const list = await open();
+
+    expect(list.queryByRole("button", { name: /Mark as speech/ })).toBeNull();
+  });
+
+  it("shows Mark as speech on every line, without the line having to be pointed at", async () => {
+    render(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 3)]}
+        onMarkSpeech={vi.fn()}
+      />
+    );
+
+    const list = await open();
+    const buttons = list.getAllByRole("button", { name: /Mark as speech/ });
+
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      expect(button.className).not.toMatch(/opacity-0|invisible|hidden/);
+    }
+  });
+
+  it("marks one line as speech, naming its section and its place in it", async () => {
+    const onMarkSpeech = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AnnouncementRow
+        segments={[announcements("one", 12, 2), announcements("two", 60, 2)]}
+        onMarkSpeech={onMarkSpeech}
+      />
+    );
+
+    const list = await open();
+    await userEvent.click(
+      list.getByRole("button", {
+        name: "Mark as speech: the announcement at 1:15",
+      })
+    );
+
+    expect(onMarkSpeech).toHaveBeenCalledTimes(1);
+    expect(onMarkSpeech.mock.calls[0][0]).toMatchObject({
+      segmentId: "two",
+      phraseIndex: 1,
+      startTime: 75,
+    });
+  });
+
+  it("offers to mark the whole run as speech, beside Hide", async () => {
+    const onMarkAllSpeech = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AnnouncementRow
+        segments={[announcements("one", 12, 2), announcements("two", 60, 1)]}
+        onMarkSpeech={vi.fn()}
+        onMarkAllSpeech={onMarkAllSpeech}
+      />
+    );
+
+    await open();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 3 as speech" })
+    );
+
+    expect(onMarkAllSpeech).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer it for a single line, where marking the line is the same thing", async () => {
+    render(
+      <AnnouncementRow
+        segments={[announcements("one", 642, 1)]}
+        onMarkSpeech={vi.fn()}
+        onMarkAllSpeech={vi.fn()}
+      />
+    );
+
+    await open();
+
+    expect(screen.queryByRole("button", { name: /Mark all/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Mark as speech/ })
+    ).toBeDefined();
+  });
+
+  it("marks a section heard once as a whole", async () => {
+    const onMarkSpeech = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AnnouncementRow
+        segments={[announcements("one", 642, 1)]}
+        onMarkSpeech={onMarkSpeech}
+      />
+    );
+
+    const list = await open();
+    await userEvent.click(list.getByRole("button", { name: /Mark as speech/ }));
+
+    expect(onMarkSpeech.mock.calls[0][0]).toMatchObject({
+      segmentId: "one",
+      phraseIndex: undefined,
+    });
+  });
+
+  it("stays usable when marking fails: the page reports it", async () => {
+    const onMarkSpeech = vi.fn().mockRejectedValue(new Error("refused"));
+    render(
+      <AnnouncementRow
+        segments={[announcements("run", 12, 2)]}
+        onMarkSpeech={onMarkSpeech}
+      />
+    );
+
+    const list = await open();
+    const [first] = list.getAllByRole("button", { name: /Mark as speech/ });
+    await userEvent.click(first);
+
+    expect((first as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("announcements marked by hand", () => {
+  const garbled = "Waiting for the conference toast to join.";
+  const byHand = (id: string, startTime: number) =>
+    announcements(id, startTime, 1, {
+      text: garbled,
+      repeats: [
+        { text: garbled, startTime, endTime: startTime + 3, known: false },
+      ],
+    });
+
+  it("says so, and quotes its own words, when all of it was marked by hand", () => {
+    render(<AnnouncementRow segments={[byHand("hand", 30)]} />);
+
+    expect(toggle().textContent).toContain("Marked as an announcement");
+    expect(toggle().textContent).toContain(`“${garbled}”`);
+    expect(toggle().textContent).not.toContain("Automated announcement");
+  });
+
+  it("says how many were marked by hand in a run, and which", async () => {
+    render(
+      <AnnouncementRow
+        segments={[
+          announcements("before", 0, 2),
+          byHand("hand", 30),
+          announcements("after", 45, 1),
+        ]}
+      />
+    );
+
+    expect(toggle().textContent).toBe(
+      `Automated announcement· 4 times· 1 marked by hand“${WORDING}”`
+    );
+    expect(toggle().getAttribute("aria-label")).toBe(
+      `Automated announcement, 4 times, 1 marked by hand, for 48 seconds: “${WORDING}”`
+    );
+
+    const list = await open();
+
+    expect(list.getAllByRole("listitem")[2].textContent).toBe(
+      `0:30${garbled}Marked by hand`
+    );
+  });
+});

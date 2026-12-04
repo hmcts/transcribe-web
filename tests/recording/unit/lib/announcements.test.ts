@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatLength,
+  heardLines,
+  spokenLength,
+  timesHeard,
+  transcriptRows,
+} from "@/lib/recording/announcements";
+import { announcements, speech, WORDING } from "../announcement-fixtures";
+
+// DIAAT-458: how a transcript's sections become its rows.
+
+describe("transcriptRows", () => {
+  it("leaves a transcript without announcements as it is, each section beside its neighbours", () => {
+    const [a, b, c] = [speech("a", 0), speech("b", 5), speech("c", 10)];
+
+    expect(transcriptRows([a, b, c])).toEqual([
+      { segment: a, previous: undefined, next: b },
+      { segment: b, previous: a, next: c },
+      { segment: c, previous: b, next: undefined },
+    ]);
+  });
+
+  it("folds consecutive announcement sections into one row, whoever the speaker was", () => {
+    const first = announcements("part-1", 5, 3, {
+      speaker: "Part 1 · Speaker 4",
+    });
+    const second = announcements("part-2", 50, 2, {
+      speaker: "Part 2 · Speaker 0",
+    });
+    const judge = speech("judge", 90);
+
+    expect(transcriptRows([first, second, judge])).toEqual([
+      { announcements: [first, second] },
+      { segment: judge, previous: undefined, next: undefined },
+    ]);
+  });
+
+  it("keeps runs apart when speech comes between them, and combines nothing across a run", () => {
+    const [before, after] = [speech("before", 0), speech("after", 60)];
+    const [one, two] = [
+      announcements("one", 5, 2),
+      announcements("two", 70, 1),
+    ];
+
+    expect(transcriptRows([before, one, after, two])).toEqual([
+      { segment: before, previous: undefined, next: undefined },
+      { announcements: [one] },
+      { segment: after, previous: undefined, next: undefined },
+      { announcements: [two] },
+    ]);
+  });
+
+  it("treats a section marked as speech as speech", () => {
+    const marked = speech("marked", 20, { kind: "speech", text: WORDING });
+    const rows = transcriptRows([
+      announcements("one", 5, 1),
+      marked,
+      announcements("two", 35, 1),
+    ]);
+
+    expect(rows.map((row) => Object.keys(row)[0])).toEqual([
+      "announcements",
+      "segment",
+      "announcements",
+    ]);
+  });
+});
+
+describe("heardLines", () => {
+  it("lists each time a run was heard with its section and its place in it", () => {
+    const lines = heardLines([
+      announcements("one", 5, 2),
+      announcements("two", 50, 1),
+    ]);
+
+    expect(
+      lines.map((line) => [line.segmentId, line.phraseIndex, line.startTime])
+    ).toEqual([
+      ["one", 0, 5],
+      ["one", 1, 20],
+      // A section heard once is marked as a whole.
+      ["two", undefined, 50],
+    ]);
+  });
+
+  it("gives a section that came without its lines one line of its own text", () => {
+    const [line] = heardLines([
+      announcements("old", 5, 2, {
+        repeats: undefined,
+        correctedText: "Hold music.",
+      }),
+    ]);
+
+    expect(line).toEqual({
+      segmentId: "old",
+      phraseIndex: undefined,
+      text: "Hold music.",
+      startTime: 5,
+      endTime: 23,
+      known: true,
+    });
+  });
+});
+
+describe("timesHeard", () => {
+  it("adds up the sections' counts, falling back to their lines, then to one", () => {
+    expect(
+      timesHeard([
+        announcements("a", 0, 40),
+        announcements("b", 700, 3, { repeatCount: undefined }),
+        announcements("c", 800, 2, {
+          repeatCount: undefined,
+          repeats: undefined,
+        }),
+      ])
+    ).toBe(44);
+  });
+});
+
+describe("lengths", () => {
+  it.each([
+    [0, "0s", "0 seconds"],
+    [1, "1s", "1 second"],
+    [45.4, "45s", "45 seconds"],
+    [60, "1m 0s", "1 minute"],
+    [61, "1m 1s", "1 minute 1 second"],
+    [587, "9m 47s", "9 minutes 47 seconds"],
+  ])("%d seconds reads as %s and is spoken as %s", (seconds, shown, spoken) => {
+    expect(formatLength(seconds)).toBe(shown);
+    expect(spokenLength(seconds)).toBe(spoken);
+  });
+});

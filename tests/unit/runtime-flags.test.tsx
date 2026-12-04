@@ -7,6 +7,7 @@ import {
   RuntimeFlagsProvider,
   useDictationEnabled,
   useMultiDayHearings,
+  useTranscriptAnnouncements,
 } from "@/providers/runtime-flags";
 import { ME } from "../access-helpers";
 
@@ -219,5 +220,52 @@ describe("the multi_day_hearings flag", () => {
   it("is off where there is no provider", () => {
     render(<MultiDayProbe />);
     expect(screen.getByText("multi-day off")).toBeTruthy();
+  });
+});
+
+// DIAAT-458: whether a transcript section can be marked as an automated
+// announcement. Off unless the API says it is on.
+describe("the transcript_announcements flag", () => {
+  function AnnouncementsProbe() {
+    return (
+      <p>
+        {useTranscriptAnnouncements() ? "announcements on" : "announcements off"}
+      </p>
+    );
+  }
+
+  it("is read when the API sends it, and false when it does not or sends something else", () => {
+    expect(
+      parseRuntimeFlags({
+        dictation_enabled: true,
+        transcript_announcements: true,
+      })
+    ).toEqual({ dictation_enabled: true, transcript_announcements: true });
+    for (const value of [undefined, "true", 1, null]) {
+      expect(
+        parseRuntimeFlags({
+          dictation_enabled: true,
+          transcript_announcements: value,
+        })?.transcript_announcements
+      ).toBeUndefined();
+    }
+  });
+
+  it("is off until the flags load, then follows them", async () => {
+    request.mockResolvedValue({
+      data: { dictation_enabled: true, transcript_announcements: true },
+    });
+    render(
+      <RuntimeFlagsProvider>
+        <AnnouncementsProbe />
+      </RuntimeFlagsProvider>
+    );
+    expect(screen.getByText("announcements off")).toBeTruthy();
+    expect(await screen.findByText("announcements on")).toBeTruthy();
+  });
+
+  it("is off where there is no provider", () => {
+    render(<AnnouncementsProbe />);
+    expect(screen.getByText("announcements off")).toBeTruthy();
   });
 });

@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   History,
+  Megaphone,
   Pencil,
   RotateCcw,
   UserPen,
@@ -913,6 +914,9 @@ interface TranscriptSegmentProps {
   onCombinePrevious?: () => Promise<void> | void;
   onCombineNext?: () => Promise<void> | void;
   combinePending?: boolean;
+  // DIAAT-458: says this section is an automated announcement the service did
+  // not recognise, or one that was marked as speech and is one after all.
+  onMarkAnnouncement?: () => Promise<void> | void;
   // The backend still lists this segment under "needs review".
   needsReview?: boolean;
   onRenameSpeaker?: (
@@ -961,6 +965,7 @@ export function TranscriptSegment({
   onCombinePrevious,
   onCombineNext,
   combinePending = false,
+  onMarkAnnouncement,
   needsReview = false,
   onRenameSpeaker,
   isActive,
@@ -972,6 +977,7 @@ export function TranscriptSegment({
   const [draft, setDraft] = useState(segment.correctedText ?? segment.text);
   const [saving, setSaving] = useState(false);
   const [accepting, setAccepting] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [renamingSpeaker, setRenamingSpeaker] = useState(false);
   const [speakerDraft, setSpeakerDraft] = useState(segment.speaker);
@@ -1012,6 +1018,7 @@ export function TranscriptSegment({
     (segment.wordCorrections?.length ?? 0) > 0;
   const hasHistory = (segment.correctionHistory?.length ?? 0) > 0;
   const accepted = segment.accepted ?? false;
+  const markedAsSpeech = segment.kind === "speech";
   // Whether the segment still shows at least one *un-reviewed* orange
   // highlight left to clear. Derived from the SAME pipeline the Words
   // component renders with — alignWordsToDisplayTokens() + buildRuns() — so
@@ -1113,6 +1120,17 @@ export function TranscriptSegment({
     }
   };
 
+  const markAnnouncement = async () => {
+    setMarking(true);
+    try {
+      await onMarkAnnouncement?.();
+    } catch {
+      // The page reports the failure.
+    } finally {
+      setMarking(false);
+    }
+  };
+
   const save = async () => {
     const trimmed = draft.trim();
     if (!trimmed || trimmed === displayText) {
@@ -1171,7 +1189,7 @@ export function TranscriptSegment({
       <div className="flex-1 min-w-0">
         {/* Speaker + confidence */}
         <TooltipProvider delayDuration={200}>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
             <span
               className="inline-block w-3 h-3 rounded-sm shrink-0"
               style={{ backgroundColor: segment.speakerColor }}
@@ -1210,6 +1228,21 @@ export function TranscriptSegment({
                 <Check className="size-3" />
                 Accepted
               </span>
+            )}
+            {markedAsSpeech && (
+              <span className="text-xs font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                Marked as speech
+              </span>
+            )}
+            {markedAsSpeech && onMarkAnnouncement && !editing && (
+              <button
+                type="button"
+                onClick={markAnnouncement}
+                disabled={marking}
+                className="text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50"
+              >
+                Mark as announcement
+              </button>
             )}
             <div className="ml-auto flex items-center gap-2">
               {hasHistory && (
@@ -1261,6 +1294,16 @@ export function TranscriptSegment({
                   className="text-muted-foreground hover:text-foreground"
                 >
                   <Pencil className="size-3.5" />
+                </IconButton>
+              )}
+              {onMarkAnnouncement && !markedAsSpeech && !editing && (
+                <IconButton
+                  onClick={markAnnouncement}
+                  disabled={marking}
+                  label="Mark as announcement"
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  <Megaphone className="size-3.5" />
                 </IconButton>
               )}
             </div>
