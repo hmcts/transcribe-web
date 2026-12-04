@@ -452,14 +452,21 @@ describe("TemplatesEditor", () => {
     });
   });
 
-  it("starts a text field with the judge's name, and sends it only for a text field (DIAAT-340)", async () => {
+  it("offers the judge's name as a type, saved as text starting with it (DIAAT-438)", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
     const fields = await open(user);
 
+    // No separate tick box any more: it is a type.
+    expect(
+      within(fields).queryByRole("checkbox", { name: /judge's name/ })
+    ).toBeNull();
     await user.click(
-      within(fields).getByRole("checkbox", {
-        name: "Fill in the judge's name in Reference",
+      within(fields).getByRole("combobox", { name: "Type of Reference" })
+    );
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Signed-in judge's name (they can change it)",
       })
     );
     within(fields).getByText(
@@ -467,17 +474,59 @@ describe("TemplatesEditor", () => {
     );
     await user.click(within(fields).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0].fields[0]).toMatchObject({ prefill: "judge_name" });
-    // Not a choice for a list, nor sent for one.
+    expect(puts()[0].fields[0]).toMatchObject({
+      type: "text",
+      prefill: "judge_name",
+    });
     expect(puts()[0].fields[1]).not.toHaveProperty("prefill");
+  });
+
+  it("hides a question's title on Hearing Details, and sends it only when hidden (DIAAT-438)", async () => {
+    serve([UPLOADED]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    await user.click(
+      within(fields).getByRole("checkbox", {
+        name: "Hide title on Hearing Details for Reference",
+      })
+    );
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0]).toMatchObject({ hide_label: true });
+    expect(puts()[0].fields[1]).not.toHaveProperty("hide_label");
+    // The judge is not asked for the dictated text: there is no title to hide.
     expect(
       within(fields).queryByRole("checkbox", {
-        name: "Fill in the judge's name in Party1Title",
+        name: "Hide title on Hearing Details for Judgment text",
       })
     ).toBeNull();
   });
 
-  it("sends no judge's name for a field that is no longer text", async () => {
+  it("shows a hidden title again when the box is unticked (DIAAT-438)", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          field("Reference", { hide_label: true }),
+          ...UPLOADED.fields.slice(1),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    const hide = within(fields).getByRole("checkbox", {
+      name: "Hide title on Hearing Details for Reference",
+    });
+    expect(hide.getAttribute("aria-checked")).toBe("true");
+    await user.click(hide);
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0]).not.toHaveProperty("hide_label");
+  });
+
+  it("shows a field saved with the judge's name as that type, and drops it for another (DIAAT-438)", async () => {
     serve([
       {
         ...UPLOADED,
@@ -490,16 +539,15 @@ describe("TemplatesEditor", () => {
     const user = userEvent.setup();
     const fields = await open(user);
 
-    const name = within(fields).getByRole("checkbox", {
-      name: "Fill in the judge's name in Reference",
+    const type = within(fields).getByRole("combobox", {
+      name: "Type of Reference",
     });
-    expect(name.getAttribute("aria-checked")).toBe("true");
-    await user.click(
-      within(fields).getByRole("combobox", { name: "Type of Reference" })
-    );
-    await user.click(await screen.findByRole("option", { name: "Number" }));
+    expect(type.textContent).toBe("Signed-in judge's name (they can change it)");
+    await user.click(type);
+    await user.click(await screen.findByRole("option", { name: "Text" }));
     await user.click(within(fields).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0]).toMatchObject({ type: "text" });
     expect(puts()[0].fields[0]).not.toHaveProperty("prefill");
   });
 

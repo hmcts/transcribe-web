@@ -38,8 +38,13 @@ export type BenchNotesSource =
 export type TemplatePrefill = "judge_name";
 
 /** The admin's field types, in the order the field list offers them. */
-export const FIELD_TYPES: { value: TemplateFieldType; label: string }[] = [
+/** A choice of the field list's Type: a field type, or "judge_name" (DIAAT-438), a
+ * text field the judge's form starts with their name in (DIAAT-340). */
+export type FieldTypeChoice = TemplateFieldType | "judge_name";
+
+export const FIELD_TYPES: { value: FieldTypeChoice; label: string }[] = [
   { value: "text", label: "Text" },
+  { value: "judge_name", label: "Signed-in judge's name (they can change it)" },
   { value: "date", label: "Date" },
   { value: "dropdown", label: "Dropdown" },
   { value: "multi_select", label: "Select / list (several)" },
@@ -84,6 +89,23 @@ export const LIST_TYPES: TemplateFieldType[] = ["dropdown", "multi_select"];
 export const isAsked = (type: TemplateFieldType): boolean =>
   type !== "benchnotes" && type !== "dictated";
 
+/** The Type a field shows as: "judge_name" for a text field starting with the judge's
+ * name, as it is stored (DIAAT-438). */
+export function typeChoice(field: TemplateField): FieldTypeChoice {
+  return field.type === "text" && field.prefill === "judge_name"
+    ? "judge_name"
+    : field.type;
+}
+
+/** The field settings a Type sets: "judge_name" is stored as text with that prefill. */
+export function typeChange(
+  choice: FieldTypeChoice
+): Pick<TemplateField, "type" | "prefill"> {
+  return choice === "judge_name"
+    ? { type: "text", prefill: "judge_name" }
+    : { type: choice, prefill: undefined };
+}
+
 /** A box in the uploaded file: every content control with this key. */
 export interface TemplateBox {
   key: string;
@@ -107,6 +129,9 @@ export interface TemplateField {
   prefill?: TemplatePrefill;
   /** A "text depending on an answer" box's rules, in the order printed (DIAAT-411). */
   rules?: AnswerRule[] | null;
+  /** DIAAT-438: the judge's form shows the question without its title. Sent only
+   * when set, so a field without it is saved as before. */
+  hide_label?: boolean;
 }
 
 export interface AdminTemplate {
@@ -282,6 +307,9 @@ export interface TemplateFormField {
   options: TemplateOption[];
   /** DIAAT-340: the form starts with the signed-in judge's name; they can change it. */
   prefill?: TemplatePrefill | null;
+  /** DIAAT-438: shown without its title (screen readers still read it). Absent from
+   * an API from before it. */
+  hide_label?: boolean;
 }
 
 /** A dictation section (DIAAT-416): a box the judge's dictation goes in. */

@@ -54,6 +54,7 @@ import {
   type BenchNotesSource,
   deleteTemplate,
   FIELD_TYPES,
+  type FieldTypeChoice,
   fetchSharedTemplates,
   isAsked,
   fetchTemplates,
@@ -66,10 +67,11 @@ import {
   TEMPLATE_STAGES,
   type TemplateField,
   type TemplateFieldType,
-  type TemplatePrefill,
   TemplateRefusedError,
   type TemplateStage,
   type TemplateValues,
+  typeChange,
+  typeChoice,
   uploadTemplate,
 } from "@/lib/templates-api";
 
@@ -528,6 +530,7 @@ function TemplateFieldsEditor({
             : [],
           source: f.type === "benchnotes" ? f.source : null,
           prefill: f.type === "text" ? f.prefill : undefined,
+          hide_label: isAsked(f.type) && f.hide_label ? true : undefined,
           rules:
             f.type === "benchnotes" && f.source === "answer_text"
               ? (f.rules ?? [])
@@ -736,12 +739,21 @@ function TemplateFieldsEditor({
                       Box {f.tag}
                       {box && box.count > 1 ? `, ${box.count} places` : ""}
                     </span>
+                    {asked && (
+                      <HideTitle
+                        name={f.label || f.tag}
+                        hidden={f.hide_label === true}
+                        onHidden={(hidden) =>
+                          update(f.tag, { hide_label: hidden || undefined })
+                        }
+                      />
+                    )}
                   </TableCell>
                   <TableCell className="align-top">
                     <Select
-                      value={f.type}
+                      value={typeChoice(f)}
                       onValueChange={(v) =>
-                        update(f.tag, { type: v as TemplateFieldType })
+                        update(f.tag, typeChange(v as FieldTypeChoice))
                       }
                     >
                       <SelectTrigger aria-label={`Type of ${f.label || f.tag}`}>
@@ -820,9 +832,6 @@ function TemplateFieldsEditor({
                       answerable={answerable}
                       onEmptyText={(text) =>
                         update(f.tag, { empty_text: text || null })
-                      }
-                      onPrefill={(prefill) =>
-                        update(f.tag, { prefill: prefill ?? undefined })
                       }
                     />
                   </TableCell>
@@ -1081,7 +1090,6 @@ function FieldConfiguration({
   onOptions,
   onSource,
   onEmptyText,
-  onPrefill,
   questions,
   onRules,
   answerable,
@@ -1091,7 +1099,6 @@ function FieldConfiguration({
   onOptions: (text: string) => void;
   onSource: (source: BenchNotesSource) => void;
   onEmptyText: (text: string) => void;
-  onPrefill: (prefill: TemplatePrefill | null) => void;
   questions: Question[];
   onRules: (rules: AnswerRule[]) => void;
   /** The questions the judge answers, whose answers a rule's text can print. */
@@ -1181,31 +1188,41 @@ function FieldConfiguration({
       </span>
     );
   }
-  if (field.type === "text") {
+  if (typeChoice(field) === "judge_name") {
     // DIAAT-340: as the IAC's form does for its first judge.
     return (
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id={`${hintId}-judge`}
-            checked={field.prefill === "judge_name"}
-            aria-label={`Fill in the judge's name in ${name}`}
-            aria-describedby={hintId}
-            onCheckedChange={(value) =>
-              onPrefill(value === true ? "judge_name" : null)
-            }
-          />
-          <Label htmlFor={`${hintId}-judge`} className="font-normal">
-            Fill in the judge's name
-          </Label>
-        </div>
-        <span id={hintId} className="block text-xs text-muted-foreground">
-          The form starts with the signed-in judge's name. They can change it.
-        </span>
-      </div>
+      <span className="text-sm">
+        The form starts with the signed-in judge's name. They can change it.
+      </span>
     );
   }
   return <span className="text-sm text-muted-foreground">No list needed</span>;
+}
+
+/** DIAAT-438: the question stays on the judge's form, without its title. */
+function HideTitle({
+  name,
+  hidden,
+  onHidden,
+}: {
+  name: string;
+  hidden: boolean;
+  onHidden: (hidden: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <Checkbox
+        id={id}
+        checked={hidden}
+        aria-label={`Hide title on Hearing Details for ${name}`}
+        onCheckedChange={(value) => onHidden(value === true)}
+      />
+      <Label htmlFor={id} className="text-xs font-normal">
+        Hide title on Hearing Details
+      </Label>
+    </div>
+  );
 }
 
 /**

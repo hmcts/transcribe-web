@@ -160,8 +160,10 @@ function TemplateFieldInput({
     "aria-invalid": error ? true : undefined,
     "aria-required": field.required ? true : undefined,
   } as const;
+  // DIAAT-438: a hidden title is still the field's name for screen readers.
+  const titleClass = field.hide_label ? "sr-only" : undefined;
   const label = (
-    <Label id={labelId} htmlFor={id}>
+    <Label id={labelId} htmlFor={id} className={titleClass}>
       {field.label}
       {field.required && <RequiredIndicator />}
     </Label>
@@ -184,7 +186,7 @@ function TemplateFieldInput({
         aria-invalid={error ? true : undefined}
         className="space-y-3"
       >
-        <legend id={labelId} className="text-sm font-medium">
+        <legend id={labelId} className={titleClass ?? "text-sm font-medium"}>
           {field.label}
           {field.required && <RequiredIndicator />}
         </legend>
@@ -217,7 +219,7 @@ function TemplateFieldInput({
   if (field.type === "yes_no") {
     return (
       <fieldset aria-labelledby={labelId} className="space-y-2">
-        <legend id={labelId} className="text-sm font-medium">
+        <legend id={labelId} className={titleClass ?? "text-sm font-medium"}>
           {field.label}
           {field.required && <RequiredIndicator />}
         </legend>
