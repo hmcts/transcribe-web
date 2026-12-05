@@ -25,6 +25,7 @@ docker-compose*.yml
 
 # Tests and local-only assets
 tests
+playwright.config.ts
 playwright-report
 test-results
 coverage
