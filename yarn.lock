@@ -6794,9 +6794,9 @@ __metadata:
   linkType: hard
 
 "jose@npm:^6.2.12, jose@npm:^6.2.3":
-  version: 6.2.15
-  resolution: "jose@npm:6.2.15"
-  checksum: 10/57ea834a3aae6612b603dc04e5e068dabf1582934ffc759f004a0c654632bec06e6184aee73246157d03fb56179d50ac4e5c56ad02cf939086ef888ae8d8ebec
+  version: 6.2.19
+  resolution: "jose@npm:6.2.19"
+  checksum: 10/b6a669da4a09c50d3253a6489be48a83bd2438c360b14592d018dcbf4434f7a70c1c316aebd4508b9e7b8889cc12c62e07564af82e0c241b96ef2c40b27ef221
   languageName: node
   linkType: hard
 
