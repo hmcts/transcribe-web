@@ -13,7 +13,7 @@ export default function UploadPage() {
 
   return (
     <div className="w-full">
-      <AudioUploader initialRecordingMode="upload" onClose={handleClose} />
+      <AudioUploader onClose={handleClose} />
     </div>
   );
 }

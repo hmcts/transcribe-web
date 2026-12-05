@@ -1,0 +1,124 @@
+import { readFileSync } from "node:fs";
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { STATE_DIR } from "./preview-user";
+
+export const RECORDINGS_FILE = `${STATE_DIR}/recordings.json`;
+
+/** A recording of its own for each spec that needs one, so no spec sees another's edits. */
+export const RECORDINGS = [
+  "audio-skip-controls",
+  "baseline-wer",
+  "dashboard",
+  "low-confidence-hover",
+  "low-confidence-resolve",
+  "modification-history",
+  "review-panel",
+  "segment-accept",
+  "segment-edit",
+  "speaker-rename",
+  "sync-highlight-toggle",
+  "transcript",
+] as const;
+
+export type RecordingName = (typeof RECORDINGS)[number];
+
+export const RECORDING_SECONDS = 30;
+
+// A preview transcribes every recording to the same two segments, whatever the audio:
+// the API's Speech mock and the Speech stub both end with this sentence, each from its
+// own speaker, and both flag one word of the first segment as low confidence.
+export const FIRST_SEGMENT_START = "Good morning, this is a";
+export const SECOND_SEGMENT =
+  "No real audio was sent to Azure Speech for this job.";
+
+export function recordingFileName(name: RecordingName): string {
+  return `e2e-${name}.wav`;
+}
+
+export function recordingId(name: RecordingName): string {
+  const ids = JSON.parse(readFileSync(RECORDINGS_FILE, "utf8")) as Partial<
+    Record<RecordingName, string>
+  >;
+  const id = ids[name];
+  if (!id) {
+    throw new Error(`No recording "${name}" in ${RECORDINGS_FILE}`);
+  }
+  return id;
+}
+
+/** Silence, as a 16-bit mono WAV file: Speech is never sent it in a preview. */
+export function silentWav(seconds: number): Buffer {
+  const sampleRate = 8000;
+  const dataBytes = sampleRate * seconds * 2;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + dataBytes, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(dataBytes, 40);
+  return Buffer.concat([header, Buffer.alloc(dataBytes)]);
+}
+
+/** Uploads a recording as the recording page does (app/api/upload/route.ts), as a new hearing. */
+export async function uploadRecording(
+  request: APIRequestContext,
+  fileName: string,
+  seconds = RECORDING_SECONDS
+): Promise<string> {
+  const audio = silentWav(seconds);
+  const response = await request.post("/api/upload", {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-Upload-Filename": fileName,
+      "X-Upload-Size": String(audio.length),
+      "X-Upload-Content-Type": "audio/wav",
+      "X-Audio-Duration-Seconds": String(seconds),
+    },
+    data: audio,
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  const { job } = (await response.json()) as { job: { id: string } };
+  return job.id;
+}
+
+export async function waitForTranscript(
+  request: APIRequestContext,
+  jobId: string
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`/api/jobs/${jobId}`);
+        expect(response.status(), await response.text()).toBe(200);
+        const { job } = (await response.json()) as { job: { status: string } };
+        if (job.status === "FAILED") {
+          throw new Error(`Recording ${jobId} failed to transcribe`);
+        }
+        return job.status;
+      },
+      {
+        message: `the transcript of recording ${jobId}`,
+        timeout: 180_000,
+        intervals: [2_000, 5_000],
+      }
+    )
+    .toBe("COMPLETED");
+}
+
+/** Opens a recording's transcript page, once its transcript has rendered. */
+export async function openRecording(
+  page: Page,
+  name: RecordingName
+): Promise<void> {
+  await page.goto(`/recording/jobs/${recordingId(name)}`);
+  await expect(
+    page.getByRole("heading", { name: "Transcript", exact: true })
+  ).toBeVisible();
+}

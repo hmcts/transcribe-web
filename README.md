@@ -1,5 +1,8 @@
 # transcribe-web
 
+[![Unit test coverage](https://raw.githubusercontent.com/hmcts/transcribe-web/badges/unit-coverage.svg)](https://github.com/hmcts/transcribe-web/actions/workflows/unit-tests.yml?query=branch%3Amaster)
+[![Mutation score](https://raw.githubusercontent.com/hmcts/transcribe-web/badges/mutation-score.svg)](https://github.com/hmcts/transcribe-web/actions/workflows/mutation-tests.yml)
+
 The single HMCTS Transcribe frontend — one CNP component (`product: transcribe`,
 `component: web`) merging the two upstream Next.js applications.
 
@@ -135,9 +138,85 @@ first). Both are off by default and the web behaves as before. What the web does
 ## Tests
 
 ```bash
-yarn test:unit    # vitest
-yarn test:e2e     # playwright (recording e2e specs)
+yarn test:unit       # vitest
+yarn test:coverage   # vitest with coverage, as the pipeline runs it
+yarn test:e2e        # playwright: every browser journey
 yarn type-check
+```
+
+### Badges
+
+The badges at the top show master's figures: unit coverage (lines) from the "Unit tests" workflow on each push to
+master, and the mutation score from the nightly "Mutation tests" run. Each links to its workflow's runs. They are whole
+percentages, rounded down, green at or above the target (90% coverage, 70% mutation score) and amber below.
+`scripts/coverage-badges.mjs` draws them, and the workflows commit them to the `badges` branch, which holds nothing
+else. GitHub can show a badge up to about five minutes after it changes.
+
+### Test coverage
+
+`yarn test:coverage` measures the app source: `app/`, `components/`, `hooks/`, `lib/` and `providers/`.
+It writes HTML, Istanbul JSON, a JSON summary and lcov to `coverage/unit/`; Sonar reads the lcov, and the pipeline
+keeps the HTML report with each build. The "Unit tests" GitHub Actions workflow runs it too, on each pull request and
+push to master, for the badge.
+
+The thresholds in `vitest.config.ts` fail the build when coverage drops below them. They are set at the current
+level and raised as tests are added, until lines reach 90% (DIAAT-409).
+
+Not measured:
+- `src/api/generated/`: the API client generated from transcribe-api's OpenAPI document (`yarn generate-api`).
+- The tests themselves.
+
+### Mutation testing
+
+`yarn test:mutation` runs StrykerJS over the same source. It changes the code in small ways (mutants) and checks that
+a unit test fails for each one; the score is the share of mutants the tests catch. The HTML and JSON reports go to
+`reports/mutation/`.
+
+The "Mutation tests" GitHub Actions workflow runs it on weekday nights, or by hand. A full run takes about three hours
+on a fast laptop, so six jobs share the source (`scripts/mutation-shards.mjs`), and a last job adds them up
+(`scripts/mutation-score.mjs`). The workflow fails when the score is below `MUTATION_SCORE_FLOOR` in the workflow, or
+when a job's report is missing. The floor is raised as tests are added, up to 70% (DIAAT-409). The job summary shows
+each job's score, and each job keeps its report.
+
+To run one job's share: `MUTATION_SHARD=app yarn test:mutation`. To try a few files:
+`yarn test:mutation --mutate lib/utils.ts`. A unit test checks that every source file is in exactly one share.
+
+Not mutated:
+- Static mutants (`ignoreStatic`): code that runs when a module loads. Each one reruns the whole suite, so together
+  they would take most of the run time.
+- Tailwind classes (`scripts/stryker-style-ignorer.mjs`): `className` values and the arguments of `cn()`, `cva()`,
+  `clsx()`, `classNames()` and `twMerge()`. Unit tests do not assert styling.
+
+Tests that read source files as text skip themselves under Stryker (`tests/mutation-testing.ts`), which runs them
+against instrumented copies of the source.
+
+A surviving mutant that no test can kill, because it changes nothing a user or caller could see, is marked where it is,
+with the reason: `// Stryker disable next-line <mutator>: <reason>`.
+
+There is no Stryker dashboard reporter: reports stay with the workflow run.
+
+### Browser journeys
+
+The Playwright journeys in `tests/e2e` and `tests/recording/e2e` run in the pipeline against
+each PR's preview, after every deploy, signed in as the API's preview user (`/auth/preview-login`):
+
+- `yarn test:smoke`, in the smoke stage: `tests/e2e/smoke.spec.ts`, read-only and quick.
+- `yarn test:functional`, in the functional stage: every journey. A failed journey fails the build.
+
+Both install Playwright's Chromium first, and write JUnit and an HTML report to `smoke-output/` or
+`functional-output/`, which the pipeline keeps with the build. They test `TEST_URL`, which the
+pipeline sets (`PLAYWRIGHT_BASE_URL` wins if set; `http://localhost:3000` otherwise).
+
+Before the journeys, two set-up steps (`tests/e2e/setup`) sign the preview user in, working as a
+judge, and upload a 30-second recording for each spec that needs one, then wait for the
+transcripts. A preview transcribes every recording to the same fixed transcript, so the specs know
+what to expect. Where the preview user's sign-in is not offered (AAT signs in through Entra only),
+the journeys that need it skip themselves.
+
+From your machine, against a PR preview (HMCTS VPN needed):
+
+```bash
+TEST_URL=https://transcribe-web-pr-<n>.preview.platform.hmcts.net yarn test:functional
 ```
 
 ## Outstanding
