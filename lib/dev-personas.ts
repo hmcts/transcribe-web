@@ -1,6 +1,6 @@
 /**
  * Local development only (see isDevLoginMode): the personas transcribe-api
- * seeds when it runs with ENVIRONMENT=local (scripts-seed-personas.py). They
+ * seeds when it runs with ENVIRONMENT=local (tests/data/seed_local.py). They
  * are test accounts at @localhost.test. The descriptions are for the person
  * picking one; the app decides nothing from them.
  */
