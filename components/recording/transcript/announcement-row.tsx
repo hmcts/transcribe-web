@@ -7,7 +7,9 @@ import {
   formatLength,
   type HeardLine,
   heardLines,
+  opening,
   runEnd,
+  runStart,
   spokenLength,
   timesHeard,
 } from "@/lib/recording/announcements";
@@ -24,8 +26,8 @@ interface AnnouncementRowProps {
   // The way out when the service is wrong about a whole run, without marking
   // each time in turn.
   onMarkAllSpeech?: () => Promise<void> | void;
-  // A mark is being saved somewhere on the page, perhaps one started from a
-  // row this one has since replaced: none can be started until it is done.
+  // A change is being saved somewhere on the page, perhaps a mark started from
+  // a row this one has since replaced: no mark can start until it is done.
   markPending?: boolean;
   // The audio position while it is playing inside this row.
   activeTime?: number;
@@ -47,9 +49,10 @@ export function AnnouncementRow({
   const toggleRef = useRef<HTMLButtonElement>(null);
 
   const first = segments[0];
+  const start = runStart(segments);
   const lines = heardLines(segments);
   const times = timesHeard(segments);
-  const length = runEnd(segments) - first.startTime;
+  const length = runEnd(segments) - start;
   const byHand = lines.filter((line) => !line.known).length;
   const allByHand = byHand === lines.length;
   const wording = (lines.find((line) => line.known) ?? lines[0]).text;
@@ -107,15 +110,15 @@ export function AnnouncementRow({
         {onSeek ? (
           <button
             type="button"
-            aria-label={`Play from ${formatTime(first.startTime)}`}
+            aria-label={`Play from ${formatTime(start)}`}
             className="min-h-6 text-xs font-mono text-primary hover:underline"
-            onClick={() => onSeek(first.startTime)}
+            onClick={() => onSeek(start)}
           >
-            {formatTime(first.startTime)}
+            {formatTime(start)}
           </button>
         ) : (
           <span className="text-xs font-mono text-primary">
-            {formatTime(first.startTime)}
+            {formatTime(start)}
           </span>
         )}
         <div className="text-xs text-muted-foreground" aria-hidden="true">
@@ -132,7 +135,7 @@ export function AnnouncementRow({
           type="button"
           aria-expanded={open}
           aria-controls={listId}
-          aria-label={`${spoken}: “${wording}”`}
+          aria-label={`${spoken}: “${opening(wording)}”`}
           onClick={() => setOpen((value) => !value)}
           className="flex min-h-7 w-full flex-wrap items-center gap-x-2 text-left text-sm text-muted-foreground hover:text-foreground @md:flex-nowrap"
         >

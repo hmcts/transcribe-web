@@ -65,6 +65,49 @@ describe("a run of announcements, closed", () => {
     expect(onSeek).toHaveBeenCalledWith(12);
   });
 
+  it("starts at the earliest of its sections, which need not be its first", async () => {
+    const onSeek = vi.fn();
+    render(
+      <AnnouncementRow
+        segments={[
+          announcements("later", 30, 1),
+          announcements("earlier", 20, 1),
+        ]}
+        onSeek={onSeek}
+      />
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Play from 0:20" })
+    );
+
+    expect(onSeek).toHaveBeenCalledWith(20);
+    expect(screen.getByText("13s")).toBeDefined();
+    expect(toggle().getAttribute("aria-label")).toContain("for 13 seconds");
+  });
+
+  it("is named with only the start of a long passage marked by hand, though it shows all of it", () => {
+    const words = Array.from({ length: 40 }, (_, i) => `word${i + 1}`);
+    const passage = words.join(" ");
+    render(
+      <AnnouncementRow
+        segments={[
+          announcements("by-hand", 5, 1, {
+            text: passage,
+            repeats: [
+              { text: passage, startTime: 5, endTime: 8, known: false },
+            ],
+          }),
+        ]}
+      />
+    );
+
+    expect(toggle().getAttribute("aria-label")).toBe(
+      `Marked as an announcement, for 3 seconds: “${words.slice(0, 12).join(" ")}…”`
+    );
+    expect(toggle().textContent).toContain(passage);
+  });
+
   it("is highlighted while the audio is inside it", () => {
     const { rerender } = render(
       <AnnouncementRow segments={[announcements("run", 12, 3)]} />

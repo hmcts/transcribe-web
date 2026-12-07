@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   formatLength,
   heardLines,
+  opening,
   rowIdOf,
   runEnd,
+  runStart,
   spokenLength,
   timesHeard,
   transcriptRows,
@@ -162,6 +164,28 @@ describe("runEnd", () => {
 
     expect(runEnd([outlasting, within])).toBe(38);
     expect(runEnd([within])).toBe(23);
+  });
+});
+
+describe("runStart", () => {
+  it("is the earliest start in the run, which need not be its first section's", () => {
+    const later = announcements("later", 30, 1);
+    const earlier = announcements("earlier", 20, 1);
+
+    expect(runStart([later, earlier])).toBe(20);
+    expect(runStart([later])).toBe(30);
+  });
+});
+
+describe("opening", () => {
+  it("keeps a short text whole, and cuts a long one after its twelfth word", () => {
+    const words = Array.from({ length: 13 }, (_, i) => `word${i + 1}`);
+
+    expect(opening(WORDING)).toBe(WORDING);
+    expect(opening(words.slice(0, 12).join(" "))).toBe(
+      words.slice(0, 12).join(" ")
+    );
+    expect(opening(words.join(" "))).toBe(`${words.slice(0, 12).join(" ")}…`);
   });
 });
 

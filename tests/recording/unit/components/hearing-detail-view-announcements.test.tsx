@@ -1,7 +1,14 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
+import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import type {
   TranscriptionJob,
   TranscriptSegment,
@@ -72,6 +79,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const OUT_OF_DATE =
+  "This page is out of date, so that change cannot be made. Reload the page to see the latest transcript.";
 
 // The line itself, not a section's "Mark as announcement" button.
 const ROW = /^(Automated announcement|Marked as an announcement)/;
@@ -353,7 +363,7 @@ describe("with transcript_announcements on", () => {
   it("says so and keeps the row when marking fails", async () => {
     fetchMock.mockResolvedValue({
       ok: false,
-      status: 422,
+      status: 500,
       json: () => Promise.resolve({}),
     });
     show(waitingRoom());
@@ -463,8 +473,9 @@ describe("with transcript_announcements on", () => {
         name: "Mark as speech: the announcement at 0:20",
       })
     );
-    const elsewhere = within(section("clerk")).getByRole("button", {
-      name: "Edit section",
+    // Not a control that saves: those wait while a mark is saved.
+    const elsewhere = screen.getByRole("link", {
+      name: /back to hearing list/i,
     });
     elsewhere.focus();
     finish(
@@ -620,9 +631,10 @@ describe("with transcript_announcements on", () => {
 
     await userEvent.click(megaphone);
     // A browser takes focus off a control as it is disabled. jsdom does not,
-    // and will not blur a disabled control either: go by way of another one.
-    const elsewhere = within(section("clerk")).getByRole("button", {
-      name: "Edit section",
+    // and will not blur a disabled control either: go by way of another one,
+    // which cannot be one that saves, as those wait while a mark is saved.
+    const elsewhere = screen.getByRole("link", {
+      name: /back to hearing list/i,
     });
     elsewhere.focus();
     elsewhere.blur();
@@ -633,6 +645,284 @@ describe("with transcript_announcements on", () => {
       "That change could not be saved. Try again."
     );
     await waitFor(() => expect(document.activeElement).toBe(megaphone));
+  });
+
+  it.each([
+    [403, "announcements were switched off"],
+    [422, "the section is no longer an announcement"],
+  ])("says the page is out of date when a mark is refused with %d (%s)", async (status) => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status,
+      json: () => Promise.resolve({}),
+    });
+    show(waitingRoom());
+
+    const list = await openRow();
+    await userEvent.click(
+      list.getByRole("button", {
+        name: "Mark as speech: the announcement at 0:20",
+      })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(OUT_OF_DATE);
+  });
+
+  it("says the page is out of date when a combine is refused with 422", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: () => Promise.resolve({}),
+    });
+    show(job([judge(), clerk()]));
+
+    await userEvent.click(
+      within(section("judge")).getByRole("button", {
+        name: "Combine with section below",
+      })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(OUT_OF_DATE);
+  });
+
+  it("still says to try again when a correction is refused with 422, as a text too long is", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: () => Promise.resolve({}),
+    });
+    show(job([judge(), clerk()]));
+
+    await userEvent.click(
+      within(section("judge")).getByRole("button", { name: "Edit section" })
+    );
+    await userEvent.type(within(section("judge")).getByRole("textbox"), "!");
+    await userEvent.click(
+      within(section("judge")).getByRole("button", { name: "Save" })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "That change could not be saved. Try again."
+    );
+  });
+
+  it("says that part was saved and the page is out of date when a whole run is refused part-way", async () => {
+    const first = speech("part-1", 5, { kind: "speech", text: WORDING });
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([first, announcements("part-2", 50, 2), judge(), clerk()]),
+        })
+      )
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: () => Promise.resolve({}),
+      });
+    show(waitingRoom());
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        `Only some of the announcements were marked as speech. ${OUT_OF_DATE}`
+      )
+    );
+  });
+
+  it("holds every other change on the page while a mark is being saved", async () => {
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    show(job([judge(), clerk()]));
+    const inClerk = (name: string) =>
+      within(section("clerk")).getByRole("button", {
+        name,
+      }) as HTMLButtonElement;
+    const held = [
+      "Edit section",
+      "Rename speaker Speaker 1",
+      "Mark as announcement",
+    ];
+
+    await userEvent.click(
+      within(section("judge")).getByRole("button", {
+        name: "Mark as announcement",
+      })
+    );
+
+    expect(held.map((name) => inClerk(name).disabled)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(inClerk("Combine with section above").disabled).toBe(true);
+    finish(ok({ job: job([announcements("judge", 90, 1), clerk()]) }));
+
+    await waitFor(() => expect(inClerk("Edit section").disabled).toBe(false));
+    expect(held.map((name) => inClerk(name).disabled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no mark on a section while it is being combined, and holds the rest of the page", async () => {
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    show(job([speech("first", 0), judge(), clerk()]));
+    const button = (id: string, name: string) =>
+      within(section(id)).getByRole("button", { name }) as HTMLButtonElement;
+
+    await userEvent.click(button("judge", "Combine with section below"));
+
+    expect(button("judge", "Mark as announcement").disabled).toBe(true);
+    expect(button("clerk", "Mark as announcement").disabled).toBe(true);
+    expect(button("first", "Edit section").disabled).toBe(true);
+    finish(ok({ job: job([speech("first", 0), speech("combined", 90)]) }));
+
+    await waitFor(() =>
+      expect(button("combined", "Mark as announcement").disabled).toBe(false)
+    );
+    expect(button("first", "Edit section").disabled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no mark or combine while any other change is being saved, and holds nothing else", async () => {
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const shown = () =>
+      job([speech("first", 0), announcements("run", 5, 2), judge(), clerk()]);
+    show(shown());
+    const button = (id: string, name: string) =>
+      within(section(id)).getByRole("button", { name }) as HTMLButtonElement;
+    const list = await openRow();
+    const marksInRow = () =>
+      [
+        screen.getByRole("button", { name: "Mark all 2 as speech" }),
+        list.getByRole("button", {
+          name: "Mark as speech: the announcement at 0:05",
+        }),
+      ].map((mark) => (mark as HTMLButtonElement).disabled);
+
+    await userEvent.click(button("first", "Edit section"));
+    await userEvent.type(within(section("first")).getByRole("textbox"), "!");
+    await userEvent.click(button("first", "Save"));
+
+    expect(marksInRow()).toEqual([true, true]);
+    expect(button("judge", "Mark as announcement").disabled).toBe(true);
+    expect(button("judge", "Combine with section below").disabled).toBe(true);
+    expect(button("judge", "Edit section").disabled).toBe(false);
+    finish(ok({ job: shown() }));
+
+    await waitFor(() =>
+      expect(button("judge", "Mark as announcement").disabled).toBe(false)
+    );
+    expect(button("judge", "Combine with section below").disabled).toBe(false);
+    expect(marksInRow()).toEqual([false, false]);
+  });
+
+  it("says a whole run was marked from the earliest of its sections, which need not be its first", async () => {
+    const asSpeech = (id: string, startTime: number) =>
+      speech(id, startTime, { kind: "speech", text: WORDING });
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([
+            asSpeech("later", 30),
+            announcements("earlier", 20, 1),
+            judge(),
+          ]),
+        })
+      )
+      .mockResolvedValueOnce(
+        ok({
+          job: job([asSpeech("later", 30), asSpeech("earlier", 20), judge()]),
+        })
+      );
+    show(
+      job([
+        announcements("later", 30, 1),
+        announcements("earlier", 20, 1),
+        judge(),
+      ])
+    );
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 2 as speech" })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Marked as speech: the announcements from 0:20."
+      )
+    );
+  });
+
+  it("stops a jurisdiction switch while a whole run is being marked", async () => {
+    const first = speech("part-1", 5, { kind: "speech", text: WORDING });
+    const second = speech("part-2", 50, { kind: "speech", text: WORDING });
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        ok({
+          job: job([first, announcements("part-2", 50, 2), judge(), clerk()]),
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+    show(waitingRoom());
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+    await waitFor(() => expect(row().textContent).toContain("2 times"));
+
+    await expect(prepareForJurisdictionSwitch()).rejects.toMatchObject({
+      step: "busy",
+    });
+    finish(ok({ job: job([first, second, judge(), clerk()]) }));
+    await waitFor(() =>
+      expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined()
+    );
+  });
+
+  it("shows a run as playing from the earliest of its sections, which need not be its first", () => {
+    show(
+      job([
+        announcements("later", 30, 1),
+        announcements("earlier", 20, 1),
+        judge(),
+      ])
+    );
+    const audio = document.querySelector("audio") as HTMLAudioElement;
+
+    audio.currentTime = 22;
+    fireEvent(audio, new Event("timeupdate"));
+    fireEvent(audio, new Event("play"));
+
+    expect(section("later").className).toContain("border-l-primary");
+    expect(within(section("later")).getByText("0:20")).toBeDefined();
   });
 });
 

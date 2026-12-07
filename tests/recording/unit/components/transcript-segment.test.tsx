@@ -1804,4 +1804,228 @@ describe("TranscriptSegment mark as announcement", () => {
     await waitFor(() => expect(edit.disabled).toBe(false));
     expect(rename.disabled).toBe(false);
   });
+
+  // "morning" is below the threshold, so it can be corrected on its own.
+  const WORDS: SegmentType["words"] = [
+    { text: "good", startTime: 0, endTime: 0.5, confidence: 0.97 },
+    { text: "morning", startTime: 0.5, endTime: 1.0, confidence: 0.6 },
+    { text: "we", startTime: 1.0, endTime: 1.3, confidence: 0.95 },
+    { text: "are", startTime: 1.3, endTime: 1.5, confidence: 0.96 },
+    { text: "on", startTime: 1.5, endTime: 1.7, confidence: 0.97 },
+    { text: "the", startTime: 1.7, endTime: 1.9, confidence: 0.98 },
+    { text: "record", startTime: 1.9, endTime: 2.4, confidence: 0.95 },
+  ];
+  const word = () => screen.getByRole("button", { name: /morning/ });
+
+  it("offers no mark while a word of the section is being corrected", async () => {
+    render(
+      <TranscriptSegment
+        segment={{ ...SEGMENT, words: WORDS }}
+        onCorrectRange={vi.fn()}
+        onMarkAnnouncement={vi.fn()}
+      />
+    );
+    expect(mark()).not.toBeNull();
+
+    await userEvent.click(word());
+    expect(screen.getByRole("textbox")).toBeDefined();
+    expect(mark()).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mark()).not.toBeNull();
+  });
+
+  it("saves nothing and opens no editor while a mark or a combine is saved on the page", async () => {
+    render(
+      <TranscriptSegment
+        segment={{
+          ...SEGMENT,
+          words: WORDS,
+          wordCorrections: [
+            { startWordIndex: 6, endWordIndex: 6, text: "recording." },
+          ],
+          correctionHistory: [
+            {
+              timestamp: "2026-01-01T00:00:00Z",
+              kind: "segment",
+              previousText: "Good morning.",
+              newText: SEGMENT.text,
+            },
+          ],
+        }}
+        onCorrect={vi.fn()}
+        onCorrectRange={vi.fn()}
+        onAccept={vi.fn()}
+        onRenameSpeaker={vi.fn()}
+        onRollback={vi.fn()}
+        onRollbackToHistory={vi.fn()}
+        onMarkAnnouncement={vi.fn()}
+        editsPaused
+      />
+    );
+    const button = (name: string | RegExp) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    const corrected = button(/recording/);
+
+    expect(
+      [
+        "Accept as correct",
+        "Edit section",
+        "Rename speaker Judge",
+        "Mark as announcement",
+      ].map((name) => button(name).disabled)
+    ).toEqual([true, true, true, false]);
+    expect(
+      [word(), corrected].map((words) => words.getAttribute("aria-disabled"))
+    ).toEqual(["true", "true"]);
+    await userEvent.click(word());
+    await userEvent.click(corrected);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await userEvent.click(button("View edit history"));
+    expect(
+      [/roll back whole section/i, /roll back to before this/i].map(
+        (name) => button(name).disabled
+      )
+    ).toEqual([true, true]);
+  });
+
+  it("opens no resolve menu while edits are paused, and holds the choices of one already open", async () => {
+    const segment: SegmentType = {
+      ...SEGMENT,
+      words: WORDS,
+      alternatives: [
+        {
+          startWordIndex: 0,
+          endWordIndex: 6,
+          candidates: [
+            { text: SEGMENT.text },
+            { text: "Good mourning. We are on the record.", confidence: 0.48 },
+          ],
+        },
+      ],
+    };
+    const shown = (editsPaused: boolean) => (
+      <TranscriptSegment
+        segment={segment}
+        onCorrectRange={vi.fn()}
+        editsPaused={editsPaused}
+      />
+    );
+    const { rerender } = render(shown(true));
+
+    await userEvent.click(word());
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    rerender(shown(false));
+    await userEvent.click(word());
+    rerender(shown(true));
+    expect(
+      screen
+        .getAllByRole("menuitem")
+        .map((item) => (item as HTMLButtonElement).disabled)
+    ).toEqual([true, true]);
+  });
+
+  it.each([
+    ["a word heard with low confidence", /morning/, 1],
+    ["a phrase corrected before", /recording/, 6],
+  ])("keeps what is typed in the editor of %s while edits are paused, and saves it after", async (_, name, index) => {
+    const onCorrectRange = vi.fn().mockResolvedValue(undefined);
+    const onRenameSpeaker = vi.fn().mockResolvedValue(undefined);
+    const segment = {
+      ...SEGMENT,
+      words: WORDS,
+      wordCorrections: [
+        { startWordIndex: 6, endWordIndex: 6, text: "recording." },
+      ],
+    };
+    const shown = (editsPaused: boolean) => (
+      <TranscriptSegment
+        segment={segment}
+        onCorrectRange={onCorrectRange}
+        onRenameSpeaker={onRenameSpeaker}
+        editsPaused={editsPaused}
+      />
+    );
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    const { rerender } = render(shown(false));
+    await userEvent.click(screen.getByRole("button", { name }));
+    await userEvent.click(button("Rename speaker Judge"));
+
+    rerender(shown(true));
+    const input = screen.getByRole("textbox", { name: "" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "afternoon.{Enter}");
+
+    expect(onCorrectRange).not.toHaveBeenCalled();
+    expect(
+      ["Accept", "Replace one", "Replace all"].map(
+        (name) => button(name).disabled
+      )
+    ).toEqual([true, true, true]);
+    expect(
+      screen
+        .getAllByRole("button", { name: "Cancel" })
+        .every((cancel) => !(cancel as HTMLButtonElement).disabled)
+    ).toBe(true);
+
+    rerender(shown(false));
+    await userEvent.click(button("Accept"));
+    expect(onCorrectRange).toHaveBeenCalledWith(index, index, "afternoon.");
+  });
+
+  it.each([
+    ["gives focus back to Rename speaker", false],
+    ["leaves focus where it was moved", true],
+  ])("%s when edits resume, if the rename was cancelled while they were paused", async (_, movedOn) => {
+    const shown = (editsPaused: boolean) => (
+      <>
+        <button type="button">Elsewhere</button>
+        <TranscriptSegment
+          segment={SEGMENT}
+          onRenameSpeaker={vi.fn()}
+          editsPaused={editsPaused}
+        />
+      </>
+    );
+    const button = (name: string) => screen.getByRole("button", { name });
+    const { rerender } = render(shown(false));
+    await userEvent.click(button("Rename speaker Judge"));
+
+    rerender(shown(true));
+    await userEvent.keyboard("{Escape}");
+    expect(document.activeElement).toBe(document.body);
+    if (movedOn) button("Elsewhere").focus();
+
+    rerender(shown(false));
+    expect(document.activeElement).toBe(
+      button(movedOn ? "Elsewhere" : "Rename speaker Judge")
+    );
+  });
+
+  it("keeps a section's whole text being edited while edits are paused, and saves it after", async () => {
+    const onCorrect = vi.fn().mockResolvedValue(undefined);
+    const shown = (editsPaused: boolean) => (
+      <TranscriptSegment
+        segment={SEGMENT}
+        onCorrect={onCorrect}
+        editsPaused={editsPaused}
+      />
+    );
+    const save = () =>
+      screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    const { rerender } = render(shown(false));
+    await userEvent.click(screen.getByRole("button", { name: "Edit section" }));
+
+    rerender(shown(true));
+    await userEvent.type(screen.getByRole("textbox"), " Be seated.");
+
+    expect(save().disabled).toBe(true);
+    expect(onCorrect).not.toHaveBeenCalled();
+
+    rerender(shown(false));
+    await userEvent.click(save());
+    expect(onCorrect).toHaveBeenCalledWith(`${SEGMENT.text} Be seated.`);
+  });
 });

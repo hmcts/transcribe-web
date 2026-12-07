@@ -414,7 +414,7 @@ describe("HearingDetailView combining segments", () => {
       "fetch",
       vi.fn().mockResolvedValue({
         ok: false,
-        status: 422,
+        status: 500,
         json: () => Promise.resolve({}),
       })
     );
@@ -484,7 +484,7 @@ describe("HearingDetailView combining segments", () => {
     expect(screen.getByText("morning.")).toBeDefined();
   });
 
-  it("holds a combine until an earlier edit has been saved", async () => {
+  it("starts no combine until an earlier edit has been saved", async () => {
     let finishEdit: (value: unknown) => void = () => undefined;
     const fetchMock = vi
       .fn()
@@ -497,6 +497,10 @@ describe("HearingDetailView combining segments", () => {
       .mockResolvedValue(okResponse({ job }));
     vi.stubGlobal("fetch", fetchMock);
     render(<HearingDetailView initialHearing={oneDayHearing(job)} />);
+    const combine = () =>
+      document.querySelector(
+        '#seg-0 [aria-label="Combine with section below"]'
+      ) as HTMLButtonElement;
 
     await userEvent.click(
       document.querySelector(
@@ -507,17 +511,15 @@ describe("HearingDetailView combining segments", () => {
     await userEvent.clear(editor);
     await userEvent.type(editor, "Please be seated.");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await userEvent.click(
-      document.querySelector(
-        '#seg-0 [aria-label="Combine with section below"]'
-      ) as HTMLElement
-    );
 
+    expect(combine().disabled).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe(
       `/api/jobs/${job.id}/segments/seg-2`
     );
     finishEdit(okResponse({ job }));
+    await waitFor(() => expect(combine().disabled).toBe(false));
+    await userEvent.click(combine());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(fetchMock.mock.calls[1][0]).toBe(
       `/api/jobs/${job.id}/segments/seg-0/merge-next`

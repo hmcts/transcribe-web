@@ -88,13 +88,27 @@ export function timesHeard(segments: TranscriptSegment[]): number {
   );
 }
 
-// Not the last section's end: sections can overlap, and an earlier one can
-// outlast it.
+// Not the first section's start, nor the last one's end: sections can overlap,
+// so a later one can start first and an earlier one can outlast it.
+export function runStart(segments: TranscriptSegment[]): number {
+  return segments.reduce(
+    (earliest, segment) => Math.min(earliest, segment.startTime),
+    segments[0].startTime
+  );
+}
+
 export function runEnd(segments: TranscriptSegment[]): number {
   return segments.reduce(
     (latest, segment) => Math.max(latest, segment.startTime + segment.duration),
     segments[0].startTime
   );
+}
+
+// A passage marked by hand can be long, and a control named with all of it is
+// read out in full.
+export function opening(text: string, words = 12): string {
+  const all = text.trim().split(/\s+/);
+  return all.length > words ? `${all.slice(0, words).join(" ")}…` : text;
 }
 
 export function formatLength(seconds: number): string {
