@@ -28,5 +28,8 @@ test.describe("Segment correction", () => {
       .first()
       .click();
     await expect(page.getByText(/change history/i).first()).toBeVisible();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: SECOND_SEGMENT })
+    ).toContainText(corrected);
   });
 });
