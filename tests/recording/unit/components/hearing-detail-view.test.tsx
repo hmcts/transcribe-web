@@ -234,6 +234,37 @@ describe("HearingDetailView baseline transcript upload", () => {
     );
   });
 
+  it("keeps a jurisdiction switch stopped until the upload is done, even once the page has gone", async () => {
+    const job = makeJob();
+    let finish: (value: unknown) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      )
+    );
+    const { unmount } = render(
+      <HearingDetailView initialHearing={oneDayHearing(job)} />
+    );
+
+    await userEvent.upload(
+      screen.getByLabelText(/baseline transcript file input/i),
+      new File(["Judge: Good morning."], "day 2.txt", { type: "text/plain" })
+    );
+    unmount();
+    await expect(prepareForJurisdictionSwitch()).rejects.toMatchObject({
+      step: "busy",
+    });
+
+    finish({ ok: true, status: 200, json: () => Promise.resolve({ job }) });
+    await waitFor(() =>
+      expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined()
+    );
+  });
+
   it("sends the .txt file as the raw request body, its name and size in headers", async () => {
     const job = makeJob();
     const updated = makeJob({

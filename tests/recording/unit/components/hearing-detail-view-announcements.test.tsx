@@ -649,6 +649,7 @@ describe("with transcript_announcements on", () => {
 
   it.each([
     [403, "announcements were switched off"],
+    [404, "the day has gone"],
     [422, "the section is no longer an announcement"],
   ])("says the page is out of date when a mark is refused with %d (%s)", async (status) => {
     fetchMock.mockResolvedValue({
@@ -668,10 +669,13 @@ describe("with transcript_announcements on", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(OUT_OF_DATE);
   });
 
-  it("says the page is out of date when a combine is refused with 422", async () => {
+  it.each([
+    [404, "the day has gone"],
+    [422, "a section is no longer what the page shows"],
+  ])("says the page is out of date when a combine is refused with %d (%s)", async (status) => {
     fetchMock.mockResolvedValue({
       ok: false,
-      status: 422,
+      status,
       json: () => Promise.resolve({}),
     });
     show(job([judge(), clerk()]));
@@ -680,6 +684,25 @@ describe("with transcript_announcements on", () => {
       within(section("judge")).getByRole("button", {
         name: "Combine with section below",
       })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(OUT_OF_DATE);
+  });
+
+  it("says the page is out of date when a correction is refused with 404, as the day has gone", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: () => Promise.resolve({}),
+    });
+    show(job([judge(), clerk()]));
+
+    await userEvent.click(
+      within(section("judge")).getByRole("button", { name: "Edit section" })
+    );
+    await userEvent.type(within(section("judge")).getByRole("textbox"), "!");
+    await userEvent.click(
+      within(section("judge")).getByRole("button", { name: "Save" })
     );
 
     expect((await screen.findByRole("alert")).textContent).toBe(OUT_OF_DATE);
@@ -902,6 +925,45 @@ describe("with transcript_announcements on", () => {
       step: "busy",
     });
     finish(ok({ job: job([first, second, judge(), clerk()]) }));
+    await waitFor(() =>
+      expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined()
+    );
+  });
+
+  it("stops a jurisdiction switch until a whole run is marked, even once the page has gone", async () => {
+    const first = speech("part-1", 5, { kind: "speech", text: WORDING });
+    const second = speech("part-2", 50, { kind: "speech", text: WORDING });
+    const finish: ((response: unknown) => void)[] = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish.push(resolve);
+        })
+    );
+    const { unmount } = render(
+      <HearingDetailView initialHearing={oneDayHearing(waitingRoom())} />
+    );
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+    await waitFor(() => expect(finish).toHaveLength(1));
+    unmount();
+
+    await expect(prepareForJurisdictionSwitch()).rejects.toMatchObject({
+      step: "busy",
+    });
+    finish[0](
+      ok({
+        job: job([first, announcements("part-2", 50, 2), judge(), clerk()]),
+      })
+    );
+    await waitFor(() => expect(finish).toHaveLength(2));
+    await expect(prepareForJurisdictionSwitch()).rejects.toMatchObject({
+      step: "busy",
+    });
+    finish[1](ok({ job: job([first, second, judge(), clerk()]) }));
     await waitFor(() =>
       expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined()
     );

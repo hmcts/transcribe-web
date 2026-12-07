@@ -24,6 +24,7 @@ import { TranscriptAccuracy } from "@/components/recording/transcript/transcript
 import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { probeForRefusal } from "@/lib/access/refusals";
+import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
   type HeardLine,
   isAnnouncement,
@@ -409,17 +410,20 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const [inFlight, setInFlight] = useState(0);
 
   // One request at a time, so a slower response can't put back an older copy
-  // of the transcript.
+  // of the transcript. Each holds off a switch, which reloads the tab, until it
+  // is done, even once the page has gone (DIAAT-458).
   const enqueue = <T,>(request: () => Promise<T>): Promise<T> => {
     setInFlight((count) => count + 1);
-    const run = requestQueue.current
-      .then(request)
-      .finally(() => setInFlight((count) => count - 1));
+    const run = holdJurisdictionSwitch(
+      requestQueue.current.then(request)
+    ).finally(() => setInFlight((count) => count - 1));
     requestQueue.current = run.catch(() => undefined);
     return run;
   };
 
   // Each day is a job of its own: a segment is changed through its day's job.
+  // A 404 is a day, or an entry in its history, out of reach since the page
+  // loaded: deleted, say, or in a jurisdiction where recordings are now off.
   const segmentAction = (
     dayId: string,
     segmentId: string,
@@ -437,7 +441,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           init
         );
         if (response.status === 409) setActionError(SECTION_GONE);
-        else if (outOfDate.includes(response.status))
+        else if (response.status === 404 || outOfDate.includes(response.status))
           setActionError(OUT_OF_DATE);
         if (!response.ok) {
           throw new Error(`Segment request failed: ${response.status}`);
@@ -511,13 +515,14 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
   // One mark at a time over the whole page: marking a run replaces the row it
   // was started from, and the row that takes its place has to wait as well.
+  // A switch waits for the whole mark, as a run is several requests.
   const [marking, setMarking] = useState(false);
   const whileMarking = async (mark: () => Promise<void>) => {
     setMarking(true);
     // Cleared first, so that the same words as last time are read out again.
     setActionStatus("");
     try {
-      await mark();
+      await holdJurisdictionSwitch(mark());
     } finally {
       setMarking(false);
     }
@@ -600,12 +605,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       );
     });
 
-  // DIAAT-332: a switch reloads the tab, which would cancel the upload, or a
-  // change being saved and with it the rest of a "Mark all" (DIAAT-458).
+  // DIAAT-332: a switch reloads the tab, which would cancel the upload.
   const [uploadingBaseline, setUploadingBaseline] = useState(false);
   const [addingAudio, setAddingAudio] = useState(false);
   useJurisdictionSwitchGuard({
-    busy: uploadingBaseline || addingAudio || saving,
+    busy: uploadingBaseline || addingAudio,
     unsaved: false,
   });
 
