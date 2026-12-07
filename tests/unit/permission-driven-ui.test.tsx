@@ -44,13 +44,10 @@ vi.mock("@/components/audio/upload/backup-recovery", () => ({
   default: () => <p>Recordings to recover</p>,
 }));
 vi.mock("@/components/audio/upload/backup-uploader", () => ({ default: () => null }));
-vi.mock("@/hooks/use-browser-navigation", () => ({
-  default: () => ({ currentParams: new URLSearchParams() }),
-}));
 vi.mock("@/lib/api-client", () => ({
   apiClient: {
     request: vi.fn().mockResolvedValue({
-      data: { should_show_onboarding: false },
+      data: {},
       status: 200,
     }),
   },
@@ -108,13 +105,12 @@ describe("the home page", () => {
 });
 
 describe("the home page of a system administrator with no jurisdiction", () => {
-  it("goes to Admin, without asking about onboarding, which is about using the app", async () => {
+  it("goes to Admin", async () => {
     mockPersona = ME.sysadminOnly;
     const { container } = render(<MainParentComponent />);
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/admin"));
     expect(container.textContent).toBe("");
-    expect(apiClient.request).not.toHaveBeenCalled();
   });
 
   it("is not redirected when the context has app.access", async () => {
@@ -122,7 +118,6 @@ describe("the home page of a system administrator with no jurisdiction", () => {
 
     await screen.findByRole("link", { name: "Decisions" });
     expect(replace).not.toHaveBeenCalled();
-    expect(apiClient.request).toHaveBeenCalledWith("/user/onboarding-status");
   });
 });
 

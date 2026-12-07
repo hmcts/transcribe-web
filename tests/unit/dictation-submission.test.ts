@@ -7,6 +7,7 @@ import {
   SUBMISSION_PATH,
   submitDictation,
 } from "@/lib/dictation-submission";
+import { underMutationTesting } from "../mutation-testing";
 
 const SESSION = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
 
@@ -143,7 +144,8 @@ describe("the submission's content type on its way to the API", () => {
     );
   });
 
-  it("is what the record page sends", () => {
+  it("is what the record page sends", ({ skip }) => {
+    if (underMutationTesting) skip();
     const page = read("app/record/page.tsx");
     expect(page).toContain("fetch(SUBMISSION_PATH, {");
     expect(page).toContain('"Content-Type": SUBMISSION_CONTENT_TYPE');

@@ -6,6 +6,8 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 coverage/
+.stryker-tmp/
+/reports/
 playwright-report/
 test-results/
 
@@ -22,6 +24,7 @@ charts/**/Chart.lock
 # Reports from yarn test:smoke / test:functional
 smoke-output/
 functional-output/
+/tests/e2e/.state/
 
 # Written by Jenkinsfile_CNP before the image build
 BUILD_VERSION

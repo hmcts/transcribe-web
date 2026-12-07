@@ -1,0 +1,114 @@
+name: Mutation tests
+
+on:
+  schedule:
+    - cron: "0 1 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  MUTATION_SCORE_FLOOR: "55"
+
+jobs:
+  stryker:
+    name: Mutation tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - lib
+          - lib-folders-hooks
+          - components-audio-ui
+          - components-admin-providers
+          - components-other
+          - app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies from yarn.lock
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: Run Stryker on this job's share
+        env:
+          MUTATION_SHARD: ${{ matrix.shard }}
+        run: yarn test:mutation
+
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.shard }}
+          path: reports/mutation/
+          if-no-files-found: ignore
+
+  score:
+    name: Mutation score
+    needs: stryker
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-*
+          path: reports/mutation
+          merge-multiple: true
+
+      - name: Fail below the floor
+        run: node scripts/mutation-score.mjs --floor "$MUTATION_SCORE_FLOOR" --reports reports/mutation --out mutation-score.json
+
+      - name: Draw the mutation score badge
+        if: ${{ !cancelled() && hashFiles('mutation-score.json') != '' }}
+        run: node scripts/coverage-badges.mjs mutation-score mutation-score.json badges/mutation-score.svg
+
+      - name: Keep the score and the badge
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-score
+          path: |
+            mutation-score.json
+            badges/mutation-score.svg
+          if-no-files-found: ignore
+
+  badge:
+    name: Publish the mutation score badge
+    needs: score
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: badges
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-score
+          path: ${{ runner.temp }}/mutation-score
+
+      - name: Put the badge on the badges branch
+        run: scripts/publish-badge.sh "$RUNNER_TEMP/mutation-score/badges/mutation-score.svg" mutation-score.svg

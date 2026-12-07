@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { probeForRefusal, refusalCodeIn, reportXhrRefusal, watchRefusals } from "@/lib/access/refusals";
-import { watchContextChanged } from "@/lib/access/context-changed";
 
 // DIAAT-373: one watcher on fetch for the API's refusals that are about who the
 // user is (context_changed, context_required, user_deactivated, dictation_disabled).
@@ -76,7 +75,7 @@ describe("watchRefusals", () => {
     const stopA = watchRefusals(() => undefined);
     const wrapped = window.fetch;
     expect(wrapped).not.toBe(before);
-    const stopB = watchContextChanged(() => undefined);
+    const stopB = watchRefusals(() => undefined);
     expect(window.fetch).toBe(wrapped);
 
     stopA();

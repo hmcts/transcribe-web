@@ -1,24 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import { openRecording } from "../../e2e/support/recordings";
 
-// Uploading a baseline transcript and seeing a real WER appear needs a
-// COMPLETED job to exist in the backend, which is environment-specific
-// (there's no fixed mock job any more). Opt in by setting
-// E2E_BASELINE_JOB_ID to a seeded, SUCCEEDED job's id — the test skips
-// otherwise, so it never breaks environments without a backend (e.g. the
-// container-only e2e workflow).
-// Run with: yarn test:e2e (not included in yarn test:unit)
-const BASELINE_JOB_ID = process.env.E2E_BASELINE_JOB_ID;
+// Uploading a baseline transcript and seeing a real WER appear, on a recording
+// the setup uploaded.
 
 test.describe("Baseline transcript WER", () => {
-  test.skip(
-    !BASELINE_JOB_ID,
-    "Set E2E_BASELINE_JOB_ID to a seeded COMPLETED job's id to run this test"
-  );
-
   test("upload a baseline transcript and see the baseline WER appear", async ({
     page,
   }) => {
-    await page.goto(`/recording/jobs/${BASELINE_JOB_ID}`);
+    await openRecording(page, "baseline-wer");
 
     // The accuracy panel is present and, before any baseline is uploaded,
     // offers the upload action and shows no baseline WER.
