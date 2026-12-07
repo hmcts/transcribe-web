@@ -189,8 +189,10 @@ describe("TranscriptPage", () => {
       }),
     });
     await renderPage();
-    expect(await screen.findByRole("heading", { name: "Day 1" })).toBeDefined();
-    expect(screen.getByRole("heading", { name: "Day 2" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: /^Day 1,/ })
+    ).toBeDefined();
+    expect(screen.getByRole("heading", { name: /^Day 2,/ })).toBeDefined();
     expect(screen.getByText("This hearing is now in session.")).toBeDefined();
     expect(screen.getByText(/still in progress/i)).toBeDefined();
   });

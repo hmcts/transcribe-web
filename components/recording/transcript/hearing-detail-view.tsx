@@ -52,6 +52,12 @@ import {
   withSummaryDates,
 } from "@/lib/recording/hearing-days";
 import { formatTime } from "@/lib/recording/mock-data";
+import {
+  countUnit,
+  dayName,
+  dayReference,
+  startTime,
+} from "@/lib/recording/recording-label";
 import { RECORDING_HOME } from "@/lib/recording/routes";
 import type {
   Hearing,
@@ -690,7 +696,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new Error(
-        body?.error ?? "The day could not be deleted. Try again."
+        body?.error ?? "The recording could not be deleted. Try again."
       );
     }
     applyHearing(withoutDay(hearingRef.current, day.id));
@@ -734,18 +740,22 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   );
 
   const onlyDay = days[0];
-  const dateLine = !severalDays && multiDayHearings && (
+  const onlyDayStarted = startTime(onlyDay);
+  const dateLine = !severalDays && (
     <div className="flex flex-wrap items-center gap-3 mb-6 text-sm">
       <span>
         Date of the hearing:{" "}
         <span className="font-medium">
           {formatHearingDate(onlyDay.hearingDate)}
         </span>
+        {onlyDayStarted && <> · started {onlyDayStarted}</>}
       </span>
-      <ChangeHearingDate
-        day={onlyDay}
-        onSave={(date) => changeDate(onlyDay, date)}
-      />
+      {multiDayHearings && (
+        <ChangeHearingDate
+          day={onlyDay}
+          onSave={(date) => changeDate(onlyDay, date)}
+        />
+      )}
     </div>
   );
 
@@ -988,7 +998,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   const dayLabels = severalDays
-    ? Object.fromEntries(days.map((day) => [day.id, `Day ${day.dayNumber}`]))
+    ? Object.fromEntries(days.map((day) => [day.id, dayName(day)]))
     : undefined;
 
   return (
@@ -1021,7 +1031,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         ) : (
           <div className="bg-white border-b border-border px-4 py-3 text-sm text-muted-foreground">
             {severalDays
-              ? `Audio playback is unavailable for day ${activeDay.dayNumber}.`
+              ? `Audio playback is unavailable for ${dayReference(activeDay)}.`
               : "Audio playback is unavailable for this recording."}
           </div>
         ))}
@@ -1148,9 +1158,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           {activeDay.accuracy && (
             <aside className="w-72 shrink-0 space-y-4 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
               {severalDays && (
-                <p className="text-sm font-semibold">
-                  Day {activeDay.dayNumber}
-                </p>
+                <p className="text-sm font-semibold">{dayName(activeDay)}</p>
               )}
               <TranscriptAccuracy
                 accuracy={activeDay.accuracy}
@@ -1202,12 +1210,12 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               <p className="text-sm text-muted-foreground">
                 {everyTranscriptLoaded
                   ? "All correction, rollback and accept-all actions taken on this transcript, newest first."
-                  : "Correction, rollback and accept-all actions taken on the days whose transcript is loaded, newest first. Show another day's transcript to include its actions."}
+                  : `Correction, rollback and accept-all actions taken on the ${countUnit(days)}s whose transcript is loaded, newest first. Show another ${countUnit(days)}'s transcript to include its actions.`}
               </p>
               {withTranscripts.map((day) => (
                 <div key={day.id}>
                   {severalDays && (
-                    <h3 className="mb-2 font-semibold">Day {day.dayNumber}</h3>
+                    <h3 className="mb-2 font-semibold">{dayName(day)}</h3>
                   )}
                   <ModificationHistoryTable
                     job={day}

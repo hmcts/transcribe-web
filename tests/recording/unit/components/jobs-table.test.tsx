@@ -366,22 +366,28 @@ describe("JobsTable with a hearing of several days", () => {
     );
 
     await user.click(
-      screen.getByRole("button", {
-        name: /recording days for PA\/00001\/2026/i,
-      })
+      screen.getByRole("button", { name: "2 days for PA/00001/2026" })
     );
 
     const dialog = screen.getByRole("dialog", {
-      name: /recording days for PA\/00001\/2026/i,
+      name: "2 days for PA/00001/2026",
     });
     const items = within(dialog).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(within(items[0]).getByText(/day 1/i)).toBeDefined();
-    expect(within(items[0]).getByText(/10 November 2026/)).toBeDefined();
+    expect(
+      within(items[0]).getByText("Day 1, 10 November 2026", {
+        selector: ".sr-only",
+      })
+    ).toBeDefined();
+    expect(
+      within(items[0]).getByText("Day 1 · 10 November 2026")
+    ).toBeDefined();
     expect(within(items[0]).getByText("day1.mp3")).toBeDefined();
     expect(within(items[0]).getByText("1h 0m 0s")).toBeDefined();
     expect(within(items[0]).getByText("Base model — en-GB")).toBeDefined();
-    expect(within(items[1]).getByText(/11 November 2026/)).toBeDefined();
+    expect(
+      within(items[1]).getByText("Day 2 · 11 November 2026")
+    ).toBeDefined();
     expect(within(items[1]).getByText("day2.mp3")).toBeDefined();
     expect(within(items[1]).getByText(/failed/i)).toBeDefined();
     expect(push).not.toHaveBeenCalled();
@@ -405,7 +411,9 @@ describe("JobsTable with a hearing of several days", () => {
       />
     );
 
-    await user.click(screen.getByRole("button", { name: /recording days/i }));
+    await user.click(
+      screen.getByRole("button", { name: "2 days for PA/00001/2026" })
+    );
 
     expect(screen.getByText("Azure Speech model")).toBeDefined();
     expect(screen.queryByText(rawSelfUrl)).toBeNull();
@@ -543,5 +551,135 @@ describe("JobsTable with a hearing of several days", () => {
     expect(
       await screen.findByText(/all 2 days of audio and their transcripts/i)
     ).toBeDefined();
+  });
+
+  // DIAAT-459: a day of the hearing is a date.
+  describe("by date", () => {
+    const sameDate = { hearingDate: "2026-11-10" };
+
+    it("counts the recordings of a date with several", () => {
+      render(
+        <JobsTable
+          jobs={[severalDays([dayOf(1), dayOf(2, sameDate), dayOf(3)])]}
+        />
+      );
+      expect(screen.getByText("2 days, 3 recordings")).toBeDefined();
+    });
+
+    it("labels each recording in the popover by its date and start", async () => {
+      const user = userEvent.setup();
+      render(
+        <JobsTable
+          jobs={[
+            severalDays([
+              dayOf(1, {
+                hearingDayNumber: 1,
+                recordingNumber: 1,
+                recordingsOnDay: 2,
+                recordingStartedAt: "2026-11-10T10:02:11Z",
+              }),
+              dayOf(2, {
+                ...sameDate,
+                hearingDayNumber: 1,
+                recordingNumber: 2,
+                recordingsOnDay: 2,
+                recordingStartedAt: "2026-11-10T14:05:30Z",
+              }),
+            ]),
+          ]}
+        />
+      );
+
+      await user.click(
+        screen.getByRole("button", {
+          name: "1 day, 2 recordings for PA/00001/2026",
+        })
+      );
+
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText(
+          "Day 1 · 10 November 2026 · Recording 1 of 2 · started 10:02"
+        )
+      ).toBeDefined();
+      expect(
+        within(dialog).getByText(
+          "Day 1 · 10 November 2026 · Recording 2 of 2 · started 14:05"
+        )
+      ).toBeDefined();
+    });
+
+    it("warns that deleting the row deletes every recording", async () => {
+      const user = userEvent.setup();
+      render(
+        <JobsTable
+          jobs={[severalDays([dayOf(1), dayOf(2, sameDate), dayOf(3)])]}
+          onDelete={vi.fn()}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: /delete/i }));
+
+      expect(
+        await screen.findByText(
+          /all 3 recordings of audio and their transcripts/i
+        )
+      ).toBeDefined();
+    });
+
+    it("shows when the hearing sat: its dates", () => {
+      render(
+        <JobsTable jobs={[severalDays([dayOf(1), dayOf(2), dayOf(3)])]} />
+      );
+      expect(screen.getByText("10 to 12 Nov 2026")).toBeDefined();
+    });
+  });
+});
+
+describe("JobsTable hearing date of one recording", () => {
+  const one = (overrides: Partial<HearingRow> = {}): HearingRow => ({
+    ...MOCK_JOBS[0],
+    status: "COMPLETED",
+    hearingDate: "2026-12-01",
+    ...overrides,
+  });
+
+  it("shows the date and when the recording started", () => {
+    render(
+      <JobsTable
+        jobs={[one({ recordingStartedAt: "2026-12-01T14:05:30+00:00" })]}
+      />
+    );
+    expect(screen.getByText("1 Dec 2026")).toBeDefined();
+    expect(screen.getByText("started 14:05")).toBeDefined();
+  });
+
+  it("shows the date alone when the name says no time", () => {
+    render(<JobsTable jobs={[one()]} />);
+    expect(screen.getByText("1 Dec 2026")).toBeDefined();
+    expect(screen.queryByText(/^started/)).toBeNull();
+  });
+
+  it("shows nothing from an API that dates no recording", () => {
+    render(<JobsTable jobs={[one({ hearingDate: undefined })]} />);
+    expect(screen.queryByText("1 Dec 2026")).toBeNull();
+  });
+
+  it("keeps the end of a long file name in view, and the whole name as one text and in its title", () => {
+    const name =
+      "audiostream0000_ABC1-000-1234567-2024_2026-12-01-14.05.30.000-UTC_0.mp4";
+    render(<JobsTable jobs={[one({ audioFileName: name })]} />);
+    const shown = screen.getByTitle(name);
+    expect(within(shown).getByText(name).className).toBe("sr-only");
+    const tail = within(shown).getByText("30.000-UTC_0.mp4");
+    expect(tail.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("never cuts a character in two", () => {
+    const tail = `😀${"b".repeat(11)}.mp3`;
+    render(
+      <JobsTable jobs={[one({ audioFileName: `${"a".repeat(20)}${tail}` })]} />
+    );
+    expect(screen.getByText(tail)).toBeDefined();
   });
 });

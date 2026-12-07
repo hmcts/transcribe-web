@@ -7,7 +7,10 @@ import {
   JobsTable,
   type SortDirection,
 } from "@/components/recording/jobs-table/jobs-table";
-import type { HearingRow } from "@/lib/recording/hearing-rows";
+import {
+  compareHearingDates,
+  type HearingRow,
+} from "@/lib/recording/hearing-rows";
 import type { JobStatus } from "@/lib/recording/types";
 
 const STATUS_LABELS: Record<JobStatus, string> = {
@@ -28,15 +31,17 @@ interface FilterableJobsSectionProps {
   title: string;
   jobs: HearingRow[];
   onDelete?: (jobId: string) => void;
+  defaultSortKey?: JobsSortKey;
 }
 
 export function FilterableJobsSection({
   title,
   jobs,
   onDelete,
+  defaultSortKey = "uploadedAt",
 }: FilterableJobsSectionProps) {
   const [search, setSearch] = useState("");
-  const [sortKey, setSortKey] = useState<JobsSortKey>("uploadedAt");
+  const [sortKey, setSortKey] = useState<JobsSortKey>(defaultSortKey);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   // null = no explicit filter applied yet, i.e. "show every status present".
   const [selectedStatuses, setSelectedStatuses] = useState<JobStatus[] | null>(
@@ -92,6 +97,9 @@ export function FilterableJobsSection({
           break;
         case "status":
           cmp = a.status.localeCompare(b.status);
+          break;
+        case "hearingDate":
+          cmp = compareHearingDates(a, b);
           break;
         default:
           cmp =

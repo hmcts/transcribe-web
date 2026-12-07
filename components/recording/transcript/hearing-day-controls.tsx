@@ -16,13 +16,21 @@ import {
   AlertDialogTrigger,
 } from "@/components/recording/ui/alert-dialog";
 import { Button } from "@/components/recording/ui/button";
-import { formatHearingDate, isHearingDate } from "@/lib/recording/hearing-date";
+import { FileName } from "@/components/recording/ui/file-name";
+import { isHearingDate } from "@/lib/recording/hearing-date";
 import {
   ALL_DAYS,
   type DaySelection,
   dayOptionLabel,
   NO_DAYS,
 } from "@/lib/recording/hearing-days";
+import {
+  dayLabel,
+  dayReference,
+  deleteName,
+  sharesItsDate,
+  spokenDayLabel,
+} from "@/lib/recording/recording-label";
 import type { HearingDay } from "@/lib/recording/types";
 
 // The parts of a hearing's page about one of its days (DIAAT-428).
@@ -45,7 +53,7 @@ export function ChangeHearingDate({ day, onSave }: ChangeHearingDateProps) {
       <button
         type="button"
         className="text-sm text-primary hover:underline"
-        aria-label={`Change the date of day ${day.dayNumber}`}
+        aria-label={`Change date of ${dayReference(day)}`}
         onClick={() => {
           setValue(day.hearingDate);
           setError(null);
@@ -83,7 +91,7 @@ export function ChangeHearingDate({ day, onSave }: ChangeHearingDateProps) {
       className="flex flex-wrap items-center gap-2 text-sm"
     >
       <label className="flex items-center gap-2">
-        <span className="sr-only">Date of day {day.dayNumber}</span>
+        <span className="sr-only">Date of {dayReference(day)}</span>
         <input
           type="date"
           value={value}
@@ -132,7 +140,9 @@ export function DeleteDayButton({ day, onDelete }: DeleteDayButtonProps) {
       setOpen(false);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "The day could not be deleted."
+        err instanceof Error
+          ? err.message
+          : "The recording could not be deleted."
       );
     } finally {
       setDeleting(false);
@@ -151,20 +161,20 @@ export function DeleteDayButton({ day, onDelete }: DeleteDayButtonProps) {
         <Button
           variant="ghost"
           size="sm"
-          aria-label={`Delete day ${day.dayNumber}`}
+          aria-label={deleteName(day)}
           className="text-muted-foreground hover:text-destructive"
         >
           <Trash2 className="size-4" />
-          Delete day
+          {sharesItsDate(day) ? "Delete recording" : "Delete day"}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete day {day.dayNumber}?</AlertDialogTitle>
+          <AlertDialogTitle>{deleteName(day)}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This will permanently delete the audio file and transcript of day{" "}
-            {day.dayNumber} (&ldquo;{day.audioFileName}&rdquo;). The other days
-            of the hearing are kept. This cannot be undone.
+            This will permanently delete the audio file and transcript of{" "}
+            {dayReference(day)} (&ldquo;{day.audioFileName}&rdquo;). The
+            hearing&rsquo;s other recordings are kept. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
@@ -201,7 +211,7 @@ interface HearingDayHeaderProps {
   onDelete?: () => Promise<void>;
 }
 
-/** "Day 2 · 11 November 2026 · day2.mp3 · Completed", and what can be done with the day. */
+/** "Day 1 · 11 November 2026 · Recording 2 of 2 · started 14:05", its file and status, and what can be done with it. */
 export function HearingDayHeader({
   day,
   selected,
@@ -212,13 +222,17 @@ export function HearingDayHeader({
   const headingId = `day-${day.id}-heading`;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/40 px-4 py-2">
-      <h3 id={headingId} className="font-semibold">
-        Day {day.dayNumber}
+      <h3
+        id={headingId}
+        className="font-semibold"
+        aria-label={spokenDayLabel(day)}
+      >
+        {dayLabel(day)}
       </h3>
-      <span className="text-sm">{formatHearingDate(day.hearingDate)}</span>
-      <span className="truncate max-w-56 text-sm text-muted-foreground">
-        {day.audioFileName}
-      </span>
+      <FileName
+        name={day.audioFileName}
+        className="max-w-56 text-sm text-muted-foreground"
+      />
       <JobStatusBadge status={day.status} />
       <span className="ml-auto flex flex-wrap items-center gap-3">
         {onSelect && (
@@ -229,7 +243,11 @@ export function HearingDayHeader({
             disabled={selected}
             onClick={onSelect}
           >
-            {selected ? "In the player" : "Listen to this day"}
+            {selected
+              ? "In the player"
+              : sharesItsDate(day)
+                ? "Listen to this recording"
+                : "Listen to this day"}
           </button>
         )}
         {onChangeDate && <ChangeHearingDate day={day} onSave={onChangeDate} />}
@@ -258,7 +276,7 @@ export function DaySelector({ days, value, onChange }: DaySelectorProps) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-controls={days.map(dayTranscriptId).join(" ")}
-        className="max-w-full truncate rounded-md border border-border bg-background px-2 py-1 focus:outline-none focus:ring-2 focus:ring-primary"
+        className="min-w-0 truncate rounded-md border border-border bg-background px-2 py-1 focus:outline-none focus:ring-2 focus:ring-primary"
       >
         <option value={ALL_DAYS}>All</option>
         <option value={NO_DAYS}>None</option>
@@ -300,7 +318,8 @@ export function DayWithoutTranscript({ day }: { day: HearingDay }) {
   }
   return (
     <p className="p-4 text-sm text-muted-foreground">
-      This day&rsquo;s transcript has no content to display.
+      This {sharesItsDate(day) ? "recording" : "day"}&rsquo;s transcript has no
+      content to display.
     </p>
   );
 }
@@ -351,7 +370,7 @@ export function DayTranscriptNotLoaded({
         className="rounded-md border px-3 py-1 text-sm"
         onClick={onLoad}
       >
-        Show the transcript of day {day.dayNumber}
+        Show the transcript of {dayReference(day)}
       </button>
     </div>
   );

@@ -199,6 +199,10 @@ export interface TranscriptionJob {
   // DIAAT-428: the hearing this recording is a day of, and that day.
   hearingId?: string;
   hearingDate?: string;
+  // DIAAT-459: only for a name in the recorders' shape; the file index counts
+  // from 0.
+  recordingStartedAt?: string;
+  recordingFileIndex?: number;
 }
 
 // DIAAT-428: a hearing is what a Judge sees as one recording. Its days are
@@ -206,7 +210,16 @@ export interface TranscriptionJob {
 // time, each transcribed separately.
 export type HearingStatus = "processing" | "completed" | "failed" | "partial";
 
-export interface HearingDay extends TranscriptionJob {
+// DIAAT-459: a day of the hearing is a date. dayNumber is the recording's place
+// among all the hearing's recordings; the rest place it by its date. Absent
+// from an older API, when each recording is a day of its own.
+export interface DayPlace {
+  hearingDayNumber?: number;
+  recordingNumber?: number;
+  recordingsOnDay?: number;
+}
+
+export interface HearingDay extends TranscriptionJob, DayPlace {
   hearingId: string;
   // The day the recording was made, YYYY-MM-DD, as the Judge gave it.
   hearingDate: string;
@@ -222,7 +235,7 @@ export interface Hearing {
 }
 
 // One day of a hearing in the lists: no transcript.
-export interface HearingDaySummary {
+export interface HearingDaySummary extends DayPlace {
   jobId: string;
   dayNumber: number;
   hearingDate: string;
@@ -236,6 +249,8 @@ export interface HearingDaySummary {
   modelIdentifier?: string;
   modelDisplayName?: string;
   errorMessage?: string;
+  recordingStartedAt?: string;
+  recordingFileIndex?: number;
 }
 
 export interface HearingSummary {

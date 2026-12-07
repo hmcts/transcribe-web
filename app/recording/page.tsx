@@ -147,6 +147,7 @@ export default function DashboardPage() {
             title="Transcripts"
             jobs={transcripts}
             onDelete={handleDelete}
+            defaultSortKey="hearingDate"
           />
         )}
 

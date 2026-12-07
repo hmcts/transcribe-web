@@ -16,7 +16,13 @@ import {
   hasRunMetadata,
   JobMetadataPopover,
 } from "@/components/recording/jobs-table/job-metadata-popover";
+import { FileName } from "@/components/recording/ui/file-name";
+import {
+  formatHearingDate,
+  formatHearingDates,
+} from "@/lib/recording/hearing-date";
 import { dayStatusNotes, type HearingRow } from "@/lib/recording/hearing-rows";
+import { countUnit, startTime } from "@/lib/recording/recording-label";
 import { jobPath } from "@/lib/recording/routes";
 import type { JobStatus } from "@/lib/recording/types";
 
@@ -27,7 +33,11 @@ const TRANSCRIPT_LINK_LABEL: Record<JobStatus, string> = {
   PROCESSING: "View status →",
 };
 
-export type JobsSortKey = "caseReference" | "uploadedAt" | "status";
+export type JobsSortKey =
+  | "caseReference"
+  | "hearingDate"
+  | "uploadedAt"
+  | "status";
 export type SortDirection = "asc" | "desc";
 
 interface JobsTableProps {
@@ -43,6 +53,30 @@ interface JobsTableProps {
 function showsProgress(row: HearingRow): boolean {
   if (row.status === "PROCESSING") return true;
   return row.status === "PENDING" && !!(row.inFlightDay ?? row).progress;
+}
+
+function HearingDateCell({ row }: { row: HearingRow }) {
+  if (row.days) {
+    const first = row.days[0];
+    const last = row.days[row.days.length - 1];
+    return (
+      <>{formatHearingDates(first.hearingDate, last.hearingDate, "short")}</>
+    );
+  }
+  if (!row.hearingDate) return null;
+  const started = startTime(
+    {
+      hearingDate: row.hearingDate,
+      recordingStartedAt: row.recordingStartedAt,
+    },
+    "short"
+  );
+  return (
+    <div className="flex flex-col">
+      <span>{formatHearingDate(row.hearingDate, "short")}</span>
+      {started && <span className="text-xs">started {started}</span>}
+    </div>
+  );
 }
 
 function SortableHeader({
@@ -74,7 +108,7 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSortChange(sortKeyId)}
-        className={`flex items-center gap-1 hover:text-foreground ${
+        className={`flex items-center gap-1 text-left hover:text-foreground ${
           isActive ? "text-foreground" : "text-muted-foreground"
         }`}
       >
@@ -115,6 +149,13 @@ export function JobsTable({
               onSortChange={onSortChange}
             />
             <th className="px-4 py-3 text-left font-semibold">File</th>
+            <SortableHeader
+              label="Hearing date"
+              sortKeyId="hearingDate"
+              activeSortKey={sortKey}
+              sortDirection={sortDirection}
+              onSortChange={onSortChange}
+            />
             <SortableHeader
               label="Uploaded"
               sortKeyId="uploadedAt"
@@ -158,11 +199,12 @@ export function JobsTable({
                   ) : hasRunMetadata(job) ? (
                     <JobMetadataPopover job={job} />
                   ) : (
-                    <span className="truncate max-w-48">
-                      {job.audioFileName}
-                    </span>
+                    <FileName name={job.audioFileName} className="max-w-48" />
                   )}
                 </div>
+              </td>
+              <td className="px-4 py-3 text-muted-foreground">
+                <HearingDateCell row={job} />
               </td>
               <td className="px-4 py-3 text-muted-foreground">
                 {new Date(job.uploadedAt).toLocaleString("en-GB", {
@@ -208,6 +250,7 @@ export function JobsTable({
                     hearingId={job.id}
                     caseReference={job.caseReference}
                     dayCount={job.days?.length}
+                    countedIn={job.days ? countUnit(job.days) : "day"}
                     onDeleted={onDelete}
                   />
                 )}

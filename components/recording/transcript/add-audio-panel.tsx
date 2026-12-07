@@ -51,8 +51,8 @@ export function AddAudioPanel({
         Add audio to this hearing
       </h2>
       <p className="mb-4 text-sm text-muted-foreground">
-        A recording of another day of this hearing. It is transcribed on its own
-        and shown here as a day of the hearing.
+        Another recording of this hearing, from a further day or from a day
+        already here. It is transcribed on its own and shown under its date.
       </p>
       <div className="max-w-xl">
         <AudioUpload

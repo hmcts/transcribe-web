@@ -17,12 +17,14 @@ import {
 import { Button } from "@/components/recording/ui/button";
 import { apiPath } from "@/lib/recording/base-path";
 import { recordingFetch } from "@/lib/recording/browser-fetch";
+import { type CountUnit, counted } from "@/lib/recording/recording-label";
 
 interface DeleteJobButtonProps {
   // DIAAT-428: the rows are hearings; deleting one deletes every day of it.
   hearingId: string;
   caseReference: string;
   dayCount?: number;
+  countedIn?: CountUnit;
   onDeleted: (hearingId: string) => void;
 }
 
@@ -30,6 +32,7 @@ export function DeleteJobButton({
   hearingId,
   caseReference,
   dayCount = 1,
+  countedIn = "day",
   onDeleted,
 }: DeleteJobButtonProps) {
   const [open, setOpen] = useState(false);
@@ -80,7 +83,7 @@ export function DeleteJobButton({
           <AlertDialogTitle>Delete this record?</AlertDialogTitle>
           <AlertDialogDescription>
             {dayCount > 1
-              ? `This will permanently delete all ${dayCount} days of audio and their transcripts for`
+              ? `This will permanently delete all ${counted(dayCount, countedIn)} of audio and their transcripts for`
               : "This will permanently delete the audio file and transcript for"}{" "}
             &ldquo;{caseReference}&rdquo;. This cannot be undone.
           </AlertDialogDescription>

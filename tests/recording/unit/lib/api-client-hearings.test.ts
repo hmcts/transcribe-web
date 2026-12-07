@@ -369,3 +369,108 @@ describe("adding a recording to a hearing", () => {
     expect(job.hearingDate).toBe("2026-11-10");
   });
 });
+
+// DIAAT-459: what a recording's file name says, and where each day is.
+describe("recording names and day places", () => {
+  const STARTED = "2026-11-10T14:05:30+00:00";
+
+  it("maps them on a hearing's days", async () => {
+    mockFetch(
+      jsonResponse({
+        ...BACKEND_HEARING,
+        days: [
+          backendDay({
+            recording_started_at: STARTED,
+            recording_file_index: 1,
+            hearing_day_number: 1,
+            recording_number: 1,
+            recordings_on_day: 2,
+          }),
+          backendDay({ job_id: DAY_2_ID, day_number: 2 }),
+        ],
+      })
+    );
+    const hearing = await getHearing(HEARING_ID, null);
+
+    expect(hearing?.days[0]).toMatchObject({
+      recordingStartedAt: STARTED,
+      recordingFileIndex: 1,
+      hearingDayNumber: 1,
+      recordingNumber: 1,
+      recordingsOnDay: 2,
+    });
+    expect(hearing?.days[1]).toMatchObject({
+      recordingStartedAt: undefined,
+      recordingFileIndex: undefined,
+      hearingDayNumber: undefined,
+    });
+  });
+
+  it("maps them on the days of a listed hearing", async () => {
+    mockFetch(
+      jsonResponse({
+        hearings: [
+          {
+            ...BACKEND_HEARING,
+            days: [
+              {
+                job_id: HEARING_ID,
+                day_number: 1,
+                hearing_date: "2026-11-10",
+                audio_file_name: "day1.mp3",
+                status: "succeeded",
+                created_at: "2026-11-10T09:00:00Z",
+                audio_duration_seconds: null,
+                transcription_duration_seconds: null,
+                model_identifier: null,
+                model_display_name: null,
+                error_message: null,
+                recording_started_at: STARTED,
+                recording_file_index: 0,
+                hearing_day_number: 1,
+                recording_number: 1,
+                recordings_on_day: 1,
+              },
+            ],
+          },
+        ],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      })
+    );
+    const { hearings } = await listHearings(undefined, null);
+
+    expect(hearings[0].days[0]).toMatchObject({
+      recordingStartedAt: STARTED,
+      recordingFileIndex: 0,
+      hearingDayNumber: 1,
+      recordingNumber: 1,
+      recordingsOnDay: 1,
+    });
+  });
+
+  it("maps them on a job", async () => {
+    mockFetch(
+      jsonResponse(
+        backendDay({ recording_started_at: STARTED, recording_file_index: 0 }),
+        201
+      )
+    );
+    const job = await submitJob(
+      "https://storage.example/a.wav",
+      {
+        caseReference: "PA/1",
+        tribunal: "T",
+        audioFileName: "day1.mp3",
+      },
+      "uploads/u/a.wav",
+      undefined,
+      null
+    );
+    expect([job.recordingStartedAt, job.recordingFileIndex]).toEqual([
+      STARTED,
+      0,
+    ]);
+  });
+});

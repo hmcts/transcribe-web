@@ -5,6 +5,7 @@ import {
   hasTranscript,
   isInFlight,
   NO_DAYS,
+  placesOf,
   shownDayIds,
   withJob,
   withLoadedTranscripts,
@@ -245,5 +246,201 @@ describe("shownDayIds", () => {
 
   it("shows every day again once the chosen day has gone", () => {
     expect([...shownDayIds(days, "deleted")]).toEqual(["a", "b"]);
+  });
+});
+
+// DIAAT-459: a day of the hearing is a date, and the recordings of a date are
+// in the order they started.
+describe("days by date", () => {
+  const started = (iso: string, fileIndex = 0) => ({
+    recordingStartedAt: iso,
+    recordingFileIndex: fileIndex,
+  });
+  const places = (hearing: Hearing) =>
+    hearing.days.map((d) => [
+      d.id,
+      d.dayNumber,
+      d.hearingDayNumber,
+      d.recordingNumber,
+      d.recordingsOnDay,
+    ]);
+
+  it("places each day by its date in the order given", () => {
+    expect(
+      placesOf([
+        { hearingDate: "2026-12-01" },
+        { hearingDate: "2026-12-01" },
+        { hearingDate: "2026-12-02" },
+      ])
+    ).toEqual([
+      { hearingDayNumber: 1, recordingNumber: 1, recordingsOnDay: 2 },
+      { hearingDayNumber: 1, recordingNumber: 2, recordingsOnDay: 2 },
+      { hearingDayNumber: 2, recordingNumber: 1, recordingsOnDay: 1 },
+    ]);
+    expect(placesOf([])).toEqual([]);
+  });
+
+  const ONE_PLACE = {
+    hearingDayNumber: 1,
+    recordingNumber: 1,
+    recordingsOnDay: 1,
+  };
+
+  it("puts a recording added in the order the recordings of its date started", () => {
+    const afternoon = {
+      ...day("pm", 1, "2026-12-01", "2026-12-02T09:00:00Z"),
+      ...started("2026-12-01T14:05:30Z"),
+      ...ONE_PLACE,
+    };
+    const hearing: Hearing = { ...HEARING, days: [afternoon] };
+    const morning = {
+      ...day("am", 0, "2026-12-01", "2026-12-02T10:00:00Z"),
+      ...started("2026-12-01T10:02:11Z"),
+    };
+
+    expect(places(withNewDay(hearing, morning))).toEqual([
+      ["am", 1, 1, 1, 2],
+      ["pm", 2, 1, 2, 2],
+    ]);
+  });
+
+  it("puts the files of one recording in their order, and an unnamed one by its upload", () => {
+    const second = {
+      ...day("file-2", 1, "2026-12-01", "2026-12-02T09:00:00Z"),
+      ...started("2026-12-01T10:00:00Z", 1),
+    };
+    const first = {
+      ...day("file-1", 2, "2026-12-01", "2026-12-02T10:00:00Z"),
+      ...started("2026-12-01T10:00:00Z", 0),
+    };
+    const unnamed = day("plain", 3, "2026-12-01", "2026-12-01T12:00:00Z");
+    const hearing: Hearing = { ...HEARING, days: [second] };
+
+    const next = withNewDay(withNewDay(hearing, unnamed), first);
+    expect(next.days.map((d) => d.id)).toEqual(["file-1", "file-2", "plain"]);
+  });
+
+  it("places the days left again once one is deleted", () => {
+    const hearing: Hearing = {
+      ...HEARING,
+      days: [
+        { ...day("a", 1, "2026-12-01"), ...ONE_PLACE, recordingsOnDay: 2 },
+        {
+          ...day("b", 2, "2026-12-01"),
+          ...ONE_PLACE,
+          recordingNumber: 2,
+          recordingsOnDay: 2,
+        },
+        { ...day("c", 3, "2026-12-02"), ...ONE_PLACE, hearingDayNumber: 2 },
+      ],
+    };
+    expect(places(withoutDay(hearing, "a"))).toEqual([
+      ["b", 1, 1, 1, 1],
+      ["c", 2, 2, 1, 1],
+    ]);
+  });
+
+  it("places nothing by date for an API that does not", () => {
+    const hearing: Hearing = {
+      ...HEARING,
+      days: [day("a", 1, "2026-12-01"), day("b", 2, "2026-12-02")],
+    };
+    const added = withNewDay(
+      hearing,
+      day("c", 0, "2026-12-01", "2026-12-03T09:00:00Z")
+    );
+    expect(places(added)).toEqual([
+      ["a", 1, undefined, undefined, undefined],
+      ["c", 2, undefined, undefined, undefined],
+      ["b", 3, undefined, undefined, undefined],
+    ]);
+    expect(places(withoutDay(added, "a"))[0]).toEqual([
+      "c",
+      1,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("keeps what a day's name said when its job is read from an API that sends nothing", () => {
+    const placed = {
+      ...day("a", 1, "2026-12-01"),
+      ...started("2026-12-01T14:05:30Z", 1),
+    };
+    const next = withJob(
+      { ...HEARING, days: [placed] },
+      day("a", 1, "2026-12-01")
+    );
+    expect([
+      next.days[0].recordingStartedAt,
+      next.days[0].recordingFileIndex,
+    ]).toEqual(["2026-12-01T14:05:30Z", 1]);
+  });
+
+  it("keeps a day's place when its job is read again", () => {
+    const placed = {
+      ...day("a", 1, "2026-12-01"),
+      hearingDayNumber: 1,
+      recordingNumber: 2,
+      recordingsOnDay: 2,
+    };
+    const next = withJob({ ...HEARING, days: [placed] }, day("a", 9, "x"));
+    expect(places(next)).toEqual([["a", 1, 1, 2, 2]]);
+  });
+
+  it("takes each day's place from the API's summary after a date change", () => {
+    const summary: HearingSummary = {
+      id: "h",
+      caseReference: "PA/1",
+      tribunal: "T",
+      status: "completed",
+      dayCount: 2,
+      daysComplete: 2,
+      daysFailed: 0,
+      days: [
+        {
+          jobId: "b",
+          dayNumber: 1,
+          hearingDate: "2026-11-12",
+          hearingDayNumber: 1,
+          recordingNumber: 1,
+          recordingsOnDay: 2,
+          audioFileName: "b.mp3",
+          status: "COMPLETED",
+          progressPercent: 100,
+          uploadedAt: "2026-11-12T09:00:00Z",
+        },
+        {
+          jobId: "a",
+          dayNumber: 2,
+          hearingDate: "2026-11-12",
+          hearingDayNumber: 1,
+          recordingNumber: 2,
+          recordingsOnDay: 2,
+          audioFileName: "a.mp3",
+          status: "COMPLETED",
+          progressPercent: 100,
+          uploadedAt: "2026-11-10T09:00:00Z",
+        },
+      ],
+    };
+    const next = withSummaryDates(HEARING, summary);
+    expect(next && places(next)).toEqual([
+      ["b", 1, 1, 1, 2],
+      ["a", 2, 1, 2, 2],
+    ]);
+  });
+
+  it("names a day in the selector as its heading does", () => {
+    expect(
+      dayOptionLabel({
+        ...day("pm", 2, "2026-12-01"),
+        hearingDayNumber: 1,
+        recordingNumber: 2,
+        recordingsOnDay: 2,
+        ...started("2026-12-01T14:05:30Z"),
+      })
+    ).toBe("Day 1, 1 December 2026, Recording 2 of 2, started 14:05 (pm.mp3)");
   });
 });

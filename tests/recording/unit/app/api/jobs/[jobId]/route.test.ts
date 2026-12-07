@@ -69,7 +69,7 @@ describe("DELETE /api/jobs/[jobId] of one day of a hearing", () => {
 
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
-      error: "This day cannot be deleted at the moment.",
+      error: "This recording cannot be deleted at the moment.",
     });
   });
 });

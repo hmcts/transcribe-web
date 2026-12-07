@@ -1,8 +1,13 @@
 "use client";
 
 import { Info } from "lucide-react";
+import { FileName } from "@/components/recording/ui/file-name";
 import { HoverPopover } from "@/components/recording/ui/hover-popover";
-import { formatHearingDate } from "@/lib/recording/hearing-date";
+import {
+  dayLabel,
+  daysAndRecordings,
+  spokenDayLabel,
+} from "@/lib/recording/recording-label";
 import type {
   HearingDaySummary,
   JobStatus,
@@ -91,7 +96,7 @@ export function JobMetadataPopover({ job }: JobMetadataPopoverProps) {
       ariaLabel={`Transcription run details for ${job.audioFileName}`}
       trigger={
         <span className="inline-flex items-center gap-1">
-          <span className="truncate max-w-48">{job.audioFileName}</span>
+          <FileName name={job.audioFileName} className="max-w-48" />
           <Info className="size-3.5 shrink-0 text-muted-foreground" />
         </span>
       }
@@ -147,8 +152,9 @@ interface HearingDaysPopoverProps {
 }
 
 /**
- * The days of a hearing of several days (DIAAT-430): each day's date and file
- * name, with the run details JobMetadataPopover shows for a single recording.
+ * The days of a hearing of several days (DIAAT-430): each recording's label
+ * (DIAAT-459) and file name, with the run details JobMetadataPopover shows for
+ * a single recording.
  */
 export function HearingDaysPopover({
   caseReference,
@@ -156,11 +162,11 @@ export function HearingDaysPopover({
 }: HearingDaysPopoverProps) {
   return (
     <HoverPopover
-      ariaLabel={`Recording days for ${caseReference}`}
+      ariaLabel={`${daysAndRecordings(days)} for ${caseReference}`}
       panelClassName="w-80"
       trigger={
         <span className="inline-flex items-center gap-1">
-          <span>{days.length} days</span>
+          <span>{daysAndRecordings(days)}</span>
           <Info className="size-3.5 shrink-0 text-muted-foreground" />
         </span>
       }
@@ -173,7 +179,8 @@ export function HearingDaysPopover({
             <li key={day.jobId} className="space-y-0.5">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="font-medium">
-                  Day {day.dayNumber} · {formatHearingDate(day.hearingDate)}
+                  <span aria-hidden="true">{dayLabel(day)}</span>
+                  <span className="sr-only">{spokenDayLabel(day)}</span>
                 </span>
                 {statusLabel && (
                   <span
@@ -187,8 +194,8 @@ export function HearingDaysPopover({
                   </span>
                 )}
               </div>
-              <p className="truncate text-muted-foreground">
-                {day.audioFileName}
+              <p className="flex text-muted-foreground">
+                <FileName name={day.audioFileName} />
               </p>
               <p className="text-muted-foreground">
                 <span className="tabular-nums">

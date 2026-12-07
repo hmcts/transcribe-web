@@ -91,3 +91,103 @@ describe("AudioUpload hearing date", () => {
     expect(onUpload).not.toHaveBeenCalled();
   });
 });
+
+// DIAAT-459: the date a recorder's file name gives, until the user sets one.
+describe("AudioUpload date from the file name", () => {
+  const named = (started: string) =>
+    new File(["bytes"], `ABC1-000-1234567-2024_${started}-UTC_0.mp4`, {
+      type: "video/mp4",
+    });
+  const dateField = () =>
+    screen.getByLabelText("Date of the hearing") as HTMLInputElement;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("takes the date the name gives, says so, and sends it", async () => {
+    const onUpload = vi.fn();
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={onUpload} askHearingDate />);
+
+    await user.upload(
+      screen.getByLabelText("Audio file input"),
+      named("2026-07-01-23.30.00.000")
+    );
+
+    expect(dateField().value).toBe("2026-07-02");
+    const note = screen.getByRole("status");
+    expect(note.textContent).toBe("Taken from the file’s name: 2 July 2026.");
+    expect(dateField().getAttribute("aria-describedby")).toBe(note.id);
+    await user.click(
+      screen.getByRole("button", { name: "Transcribe a recording" })
+    );
+    expect(onUpload).toHaveBeenCalledWith(expect.any(File), "2026-07-02");
+  });
+
+  it("goes back to today for a file whose name gives no date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T10:00:00Z"));
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askHearingDate />);
+
+    const input = screen.getByLabelText("Audio file input");
+    await user.upload(input, named("2026-12-01-14.05.30.000"));
+    expect(dateField().value).toBe("2026-12-01");
+    await user.upload(
+      input,
+      new File(["bytes"], "day2.mp3", { type: "audio/mpeg" })
+    );
+
+    expect(dateField().value).toBe("2026-12-07");
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("keeps a date the user typed, and a name with no date leaves it", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askHearingDate />);
+
+    const input = screen.getByLabelText("Audio file input");
+    await user.upload(input, named("2026-12-01-14.05.30.000"));
+    fireEvent.change(dateField(), { target: { value: "2026-11-30" } });
+    expect(screen.getByRole("status").textContent).toBe("");
+
+    await user.upload(
+      input,
+      new File(["bytes"], "day2.mp3", { type: "audio/mpeg" })
+    );
+    expect(dateField().value).toBe("2026-11-30");
+  });
+
+  it("goes back to the date typed once a chosen name stops giving one", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askHearingDate />);
+
+    const input = screen.getByLabelText("Audio file input");
+    fireEvent.change(dateField(), { target: { value: "2026-11-30" } });
+    await user.upload(input, named("2026-12-01-14.05.30.000"));
+    expect(dateField().value).toBe("2026-12-01");
+    await user.upload(
+      input,
+      new File(["bytes"], "day2.mp3", { type: "audio/mpeg" })
+    );
+
+    expect(dateField().value).toBe("2026-11-30");
+  });
+
+  it("takes the date of another file whose name gives one, over a date typed", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askHearingDate />);
+
+    fireEvent.change(dateField(), { target: { value: "2026-11-30" } });
+    await user.upload(
+      screen.getByLabelText("Audio file input"),
+      named("2026-12-01-14.05.30.000")
+    );
+
+    expect(dateField().value).toBe("2026-12-01");
+    expect(screen.getByRole("status").textContent).toBe(
+      "Taken from the file’s name: 1 December 2026."
+    );
+  });
+});

@@ -1,5 +1,7 @@
-import { formatHearingDate, todayInLondon } from "./hearing-date";
+import { todayInLondon } from "./hearing-date";
+import { spokenDayLabel } from "./recording-label";
 import type {
+  DayPlace,
   Hearing,
   HearingDay,
   HearingSummary,
@@ -8,7 +10,8 @@ import type {
 } from "./types";
 
 // The days of a hearing on its page (DIAAT-428), kept in the API's order: by
-// hearing date, then upload time, then id.
+// hearing date, then by when the recording started (DIAAT-459: as its file
+// name says, else when it was uploaded), then file index, upload time and id.
 
 export function isInFlight(day: TranscriptionJob): boolean {
   return day.status === "PENDING" || day.status === "PROCESSING";
@@ -20,20 +23,65 @@ export function hasTranscript(
   return day.status === "COMPLETED" && day.segments !== undefined;
 }
 
+function startedOrUploaded(day: HearingDay): number {
+  const started = day.recordingStartedAt
+    ? new Date(day.recordingStartedAt).getTime()
+    : Number.NaN;
+  return Number.isNaN(started) ? new Date(day.uploadedAt).getTime() : started;
+}
+
 function compareDays(a: HearingDay, b: HearingDay): number {
   if (a.hearingDate !== b.hearingDate) {
     return a.hearingDate < b.hearingDate ? -1 : 1;
   }
+  const started = startedOrUploaded(a) - startedOrUploaded(b);
+  if (started !== 0) return started;
+  const file = (a.recordingFileIndex ?? 0) - (b.recordingFileIndex ?? 0);
+  if (file !== 0) return file;
   const uploaded =
     new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime();
   if (uploaded !== 0) return uploaded;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+// For days already in order; places them as the API's places_of does.
+export function placesOf(
+  days: readonly { hearingDate: string }[]
+): Required<DayPlace>[] {
+  const perDate = new Map<string, number>();
+  for (const day of days) {
+    perDate.set(day.hearingDate, (perDate.get(day.hearingDate) ?? 0) + 1);
+  }
+  let dateNumber = 0;
+  let recordingNumber = 0;
+  let previous: string | undefined;
+  return days.map((day) => {
+    if (day.hearingDate !== previous) {
+      dateNumber += 1;
+      recordingNumber = 0;
+      previous = day.hearingDate;
+    }
+    recordingNumber += 1;
+    return {
+      hearingDayNumber: dateNumber,
+      recordingNumber,
+      recordingsOnDay: perDate.get(day.hearingDate) ?? 1,
+    };
+  });
+}
+
+// An API from before DIAAT-459 places no day by its date: neither does the
+// page then, so its labels stay as the API numbers them.
 function numbered(hearing: Hearing, days: HearingDay[]): Hearing {
+  const byDate = hearing.days.some((day) => day.hearingDayNumber !== undefined);
+  const places = placesOf(days);
   return {
     ...hearing,
-    days: days.map((day, index) => ({ ...day, dayNumber: index + 1 })),
+    days: days.map((day, index) => ({
+      ...day,
+      dayNumber: index + 1,
+      ...(byDate ? places[index] : {}),
+    })),
   };
 }
 
@@ -48,6 +96,13 @@ export function withJob(hearing: Hearing, job: TranscriptionJob): Hearing {
             hearingId: day.hearingId,
             hearingDate: day.hearingDate,
             dayNumber: day.dayNumber,
+            hearingDayNumber: day.hearingDayNumber,
+            recordingNumber: day.recordingNumber,
+            recordingsOnDay: day.recordingsOnDay,
+            recordingStartedAt:
+              job.recordingStartedAt ?? day.recordingStartedAt,
+            recordingFileIndex:
+              job.recordingFileIndex ?? day.recordingFileIndex,
           }
         : day
     ),
@@ -117,6 +172,9 @@ export function withSummaryDates(
       ...day,
       hearingDate: entry.hearingDate,
       dayNumber: entry.dayNumber,
+      hearingDayNumber: entry.hearingDayNumber,
+      recordingNumber: entry.recordingNumber,
+      recordingsOnDay: entry.recordingsOnDay,
     });
   }
   return { ...hearing, status: summary.status, days };
@@ -128,9 +186,9 @@ export const ALL_DAYS = "all";
 export const NO_DAYS = "none";
 export type DaySelection = typeof ALL_DAYS | typeof NO_DAYS | (string & {});
 
-/** "Day 2, 11 November 2026 (day2.mp3)" */
+/** "Day 1, 11 November 2026, Recording 2 of 2, started 14:05 (day1pm.mp3)" */
 export function dayOptionLabel(day: HearingDay): string {
-  return `Day ${day.dayNumber}, ${formatHearingDate(day.hearingDate)} (${day.audioFileName})`;
+  return `${spokenDayLabel(day)} (${day.audioFileName})`;
 }
 
 /** The ids of the days expanded: every day once the one chosen has gone. */

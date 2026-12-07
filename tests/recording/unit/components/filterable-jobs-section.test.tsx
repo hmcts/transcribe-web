@@ -150,3 +150,50 @@ describe("FilterableJobsSection", () => {
     expect(within(rows[0]).getByText("HR/00004/2026")).toBeDefined();
   });
 });
+
+// DIAAT-459: the Transcripts list opens in the order the hearings sat.
+describe("FilterableJobsSection by hearing date", () => {
+  const dated: HearingRow[] = [
+    { ...JOBS[0], status: "COMPLETED", hearingDate: "2026-06-03" },
+    {
+      ...JOBS[1],
+      status: "COMPLETED",
+      hearingDate: "2026-06-01",
+      recordingStartedAt: "2026-06-01T14:00:00Z",
+    },
+    {
+      ...JOBS[2],
+      status: "COMPLETED",
+      hearingDate: "2026-06-01",
+      recordingStartedAt: "2026-06-01T10:00:00Z",
+    },
+  ];
+
+  it("starts newest hearing first when told to", () => {
+    render(
+      <FilterableJobsSection
+        title="Transcripts"
+        jobs={dated}
+        defaultSortKey="hearingDate"
+      />
+    );
+    expect(
+      getRows().map((row) => within(row).getAllByRole("cell")[0].textContent)
+    ).toEqual(["PA/00001/2026", "EA/00002/2026", "RP/00003/2026"]);
+  });
+
+  it("puts the oldest first when its heading is chosen again", async () => {
+    const user = userEvent.setup();
+    render(
+      <FilterableJobsSection
+        title="Transcripts"
+        jobs={dated}
+        defaultSortKey="hearingDate"
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Hearing date" }));
+    expect(
+      getRows().map((row) => within(row).getAllByRole("cell")[0].textContent)
+    ).toEqual(["RP/00003/2026", "EA/00002/2026", "PA/00001/2026"]);
+  });
+});

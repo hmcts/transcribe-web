@@ -86,7 +86,7 @@ const jobReads = () =>
     .filter((url) => url.startsWith("/api/jobs/"));
 
 const daySection = (n: number) =>
-  screen.getByRole("region", { name: `Day ${n}` });
+  screen.getByRole("region", { name: new RegExp(`^Day ${n},`) });
 
 describe("a hearing loaded without transcripts", () => {
   it("loads only the selected day's transcript", async () => {

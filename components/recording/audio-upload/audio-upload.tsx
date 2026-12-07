@@ -1,12 +1,17 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { toast } from "sonner";
 import { Button } from "@/components/recording/ui/button";
 import { describeRecordingLimit } from "@/lib/flags/runtime-flags";
-import { isHearingDate, todayInLondon } from "@/lib/recording/hearing-date";
+import {
+  formatHearingDate,
+  isHearingDate,
+  todayInLondon,
+} from "@/lib/recording/hearing-date";
+import { dateNamedIn } from "@/lib/recording/recording-name";
 import { audioTooLargeError } from "@/lib/recording/upload-limits";
 import { useMaxUploadBytes } from "@/lib/recording/use-max-upload-bytes";
 import { cn } from "@/lib/recording/utils";
@@ -37,7 +42,15 @@ export function AudioUpload({
   submitLabel = "Transcribe a recording",
 }: AudioUploadProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [hearingDate, setHearingDate] = useState(todayInLondon);
+  // Apart, so a file whose name gives no date puts back the date typed.
+  const [typedDate, setTypedDate] = useState(todayInLondon);
+  const [namedDate, setNamedDate] = useState<string | null>(null);
+  const hearingDate = namedDate ?? typedDate;
+  const dateNoteId = useId();
+  const choose = useCallback((file: File | null) => {
+    setSelectedFile(file);
+    setNamedDate(file ? dateNamedIn(file.name) : null);
+  }, []);
   const maxRecording = describeRecordingLimit(useMaxRecordingSeconds());
   const maxUploadBytes = useMaxUploadBytes();
 
@@ -57,13 +70,9 @@ export function AudioUpload({
     (accepted: File[]) => {
       const file = accepted[0];
       if (!file) return;
-      if (tooLarge(file)) {
-        setSelectedFile(null);
-        return;
-      }
-      setSelectedFile(file);
+      choose(tooLarge(file) ? null : file);
     },
-    [tooLarge]
+    [tooLarge, choose]
   );
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -82,7 +91,7 @@ export function AudioUpload({
     }
     // The limit may only have been read after the file was chosen.
     if (tooLarge(selectedFile)) {
-      setSelectedFile(null);
+      choose(null);
       return;
     }
     if (!askHearingDate) {
@@ -131,16 +140,34 @@ export function AudioUpload({
       </div>
 
       {askHearingDate && (
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Date of the hearing
-          <input
-            type="date"
-            value={hearingDate}
-            onChange={(e) => setHearingDate(e.target.value)}
-            disabled={uploading}
-            className="w-48 rounded-md border border-border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-        </label>
+        <div className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Date of the hearing
+            <input
+              type="date"
+              value={hearingDate}
+              onChange={(e) => {
+                setTypedDate(e.target.value);
+                setNamedDate(null);
+              }}
+              disabled={uploading}
+              aria-describedby={dateNoteId}
+              className="w-48 rounded-md border border-border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </label>
+          <p
+            id={dateNoteId}
+            role="status"
+            className="text-xs text-muted-foreground"
+          >
+            {namedDate && (
+              <>
+                Taken from the file&rsquo;s name: {formatHearingDate(namedDate)}
+                .
+              </>
+            )}
+          </p>
+        </div>
       )}
 
       <Button
