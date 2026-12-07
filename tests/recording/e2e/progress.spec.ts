@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
 
 // Verifies the unified processing-job progress display (DIAAT-244): the bar
 // percentage and the estimated remaining time are BOTH derived from one

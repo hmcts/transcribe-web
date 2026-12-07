@@ -18,35 +18,31 @@ export default defineConfig({
       "**/dist/**",
       "**/e2e/**",
       "**/.claude/**",
-      // Run against a deployed app (vitest.deployed.config.ts).
-      "tests/deployed/**",
+      // Stryker's sandbox, a copy of the whole repo, stays behind when a run fails.
+      "**/.stryker-tmp/**",
     ],
     globals: true,
     // Both suites arrived with their own setup file; both are needed.
     setupFiles: ["./tests/setup.ts", "./tests/recording/setup.ts"],
     coverage: {
       provider: "v8",
+      reportsDirectory: "coverage/unit",
       // lcov is what Sonar reads (sonar-project.properties).
-      reporter: ["text", "json", "html", "lcov"],
+      reporter: ["text", "json", "json-summary", "html", "lcov"],
       include: [
         "app/**/*.{ts,tsx}",
         "components/**/*.{ts,tsx}",
         "hooks/**/*.{ts,tsx}",
         "lib/**/*.{ts,tsx}",
         "providers/**/*.{ts,tsx}",
-        "lib/recording/**/*.{ts,tsx}",
-        "components/recording/**/*.{ts,tsx}",
-        "utils/**/*.{ts,tsx}",
       ],
-      exclude: [
-        "node_modules/",
-        "tests/",
-        "**/*.config.*",
-        "**/*.d.ts",
-        "**/*.test.*",
-        "scripts/**",
-        "src/**",
-      ],
+      // DIAAT-409: today's floor, raised as tests are added, up to lines: 90.
+      thresholds: {
+        lines: 84,
+        statements: 83,
+        branches: 77,
+        functions: 81,
+      },
     },
   },
   resolve: {

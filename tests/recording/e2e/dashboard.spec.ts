@@ -1,18 +1,13 @@
-import fs from "node:fs";
-import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import {
+  RECORDING_SECONDS,
+  recordingFileName,
+  SECOND_SEGMENT,
+  silentWav,
+} from "../../e2e/support/recordings";
 
-// These E2E tests require a running server with a real backend behind it
-// (docker-compose, or `yarn dev` + the transcription_svc API) — there is no
-// more mock data to fall back on.
-// Run with: yarn test:e2e (not included in yarn test:unit)
-// Set PLAYWRIGHT_BASE_URL env var to target a deployed environment.
-
-// Opt-in only: no default path, since a real audio file is developer/CI
-// environment-specific and shouldn't be assumed to exist.
-const REAL_AUDIO_PATH = process.env.E2E_AUDIO_FILE;
-const REAL_AUDIO_AVAILABLE =
-  !!REAL_AUDIO_PATH && fs.existsSync(REAL_AUDIO_PATH);
+// Against a preview's own API: the setup uploaded a recording of its own for these
+// tests (tests/e2e/setup/recordings.setup.ts).
 
 test.describe("Dashboard", () => {
   test.beforeEach(async ({ page }) => {
@@ -20,7 +15,7 @@ test.describe("Dashboard", () => {
   });
 
   test("page title is correct", async ({ page }) => {
-    await expect(page).toHaveTitle(/Batch Audio Transcription/);
+    await expect(page).toHaveTitle(/Recording transcription/);
   });
 
   test("shows upload section", async ({ page }) => {
@@ -33,17 +28,17 @@ test.describe("Dashboard", () => {
     });
     await expect(btn).toBeDisabled();
   });
+});
 
+test.describe("Dashboard with no recordings", () => {
   test("shows an empty state when there are no jobs yet", async ({ page }) => {
-    // Gated on E2E_EXPECT_EMPTY (DIAAT-241): only meaningful against an empty
-    // backend. Local `yarn dev` and the backend-less CI e2e run start empty,
-    // so it asserts by default. The post-deploy dev run sets
-    // E2E_EXPECT_EMPTY=false because dev has real jobs, so this test skips
-    // there rather than failing.
-    test.skip(
-      process.env.E2E_EXPECT_EMPTY === "false",
-      "Backend has existing jobs (E2E_EXPECT_EMPTY=false); empty-state check not applicable"
+    // The preview user has recordings (the setup's), so the dashboard is given none.
+    await page.route("**/api/hearings", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { hearings: [] } })
+        : route.continue()
     );
+    await page.goto("/recording");
 
     // The full-history list is the "Uploads (N)" section (see app/page.tsx);
     // an earlier "All uploads" locator matched no markup and always failed.
@@ -56,32 +51,18 @@ test.describe("Dashboard", () => {
   });
 });
 
-// Run metadata popover (DIAAT-227). Requires a real backend behind the
-// frontend with at least one completed job whose run metadata has been
-// populated — skips otherwise (e.g. CI's backend-less e2e run) rather than
-// failing, mirroring the "Real transcription pipeline" test below.
 test.describe("Transcription run metadata popover", () => {
+  const runDetails = `Transcription run details for ${recordingFileName("dashboard")}`;
+
   test("surfaces audio length, transcription time and model on the file name", async ({
     page,
   }) => {
     await page.goto("/recording");
 
     // The file name becomes an info trigger only once run metadata exists.
-    // Jobs load via a client-side fetch after mount, so wait for the trigger
-    // to appear; skip (rather than fail) if this backend has no such job —
-    // e.g. CI's backend-less e2e run.
-    const trigger = page
-      .getByRole("button", { name: /transcription run details for/i })
-      .first();
-
-    try {
-      await trigger.waitFor({ state: "visible", timeout: 10_000 });
-    } catch {
-      test.skip(
-        true,
-        "No completed job with run metadata available on this backend"
-      );
-    }
+    // It is listed under both Transcripts and Uploads.
+    const trigger = page.getByRole("button", { name: runDetails }).first();
+    await expect(trigger).toBeVisible();
 
     // Metadata is not shown until the clerk interacts — no need to open the
     // transcript for it.
@@ -103,28 +84,13 @@ test.describe("Transcription run metadata popover", () => {
 
   // DIAAT-243: the Model row must show the server-resolved friendly name, and
   // must never leak the raw authenticated `model.self` URL (region host +
-  // /models/base/<guid>) as visible text. Robust to whatever completed jobs
-  // this backend has: it asserts invariants over the first popover rather
-  // than a specific seeded job, and skips on a backend-less run.
+  // /models/base/<guid>) as visible text.
   test("shows the friendly model name and never the raw self URL", async ({
     page,
   }) => {
     await page.goto("/recording");
 
-    const trigger = page
-      .getByRole("button", { name: /transcription run details for/i })
-      .first();
-
-    try {
-      await trigger.waitFor({ state: "visible", timeout: 10_000 });
-    } catch {
-      test.skip(
-        true,
-        "No completed job with run metadata available on this backend"
-      );
-    }
-
-    await trigger.click();
+    await page.getByRole("button", { name: runDetails }).first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
@@ -150,23 +116,19 @@ test.describe("Transcription run metadata popover", () => {
   });
 });
 
-// Full round trip against the real backend and real Azure Speech Batch —
-// slow (batch transcription can take minutes), so it's isolated here rather
-// than mixed into the fast dashboard checks above.
-test.describe("Real transcription pipeline", () => {
-  test.skip(
-    !REAL_AUDIO_AVAILABLE,
-    "Set E2E_AUDIO_FILE to a real audio file's path to run this test"
-  );
-
-  test("upload real audio and see the transcript appear", async ({ page }) => {
-    test.setTimeout(15 * 60 * 1000); // batch transcription can take a while
-
-    const audioPath = REAL_AUDIO_PATH as string;
+// The whole round trip a clerk makes, through the page: upload, transcription by the
+// preview's Speech, and the transcript.
+test.describe("Upload a recording", () => {
+  test("upload a recording and see its transcript appear", async ({ page }) => {
+    test.setTimeout(5 * 60 * 1000);
+    const fileName = `e2e-upload-${Date.now()}.wav`;
     await page.goto("/recording");
 
-    await page.getByLabel("Audio file input").setInputFiles(audioPath);
-    const fileName = path.basename(audioPath);
+    await page.getByLabel("Audio file input").setInputFiles({
+      name: fileName,
+      mimeType: "audio/wav",
+      buffer: silentWav(RECORDING_SECONDS),
+    });
     await expect(page.getByText(`Selected: ${fileName}`)).toBeVisible();
 
     const submitBtn = page.getByRole("button", {
@@ -175,23 +137,13 @@ test.describe("Real transcription pipeline", () => {
     await expect(submitBtn).toBeEnabled();
     await submitBtn.click();
 
-    // Job appears in the "Uploads (N)" list, initially PENDING/PROCESSING.
-    // Generous timeout: the upload request is synchronous end-to-end (file
-    // bytes -> blob storage -> Speech Batch submission) before the button
-    // re-enables, so a real multi-MB file over a real network can take a
-    // couple of minutes here, not just a local-only round trip.
-    const allUploads = page.locator("section").filter({ hasText: /^Uploads/ });
-    await expect(allUploads.getByText(fileName)).toBeVisible({
-      timeout: 180_000,
-    });
-
     // Poll (via page reloads) until the job reaches COMPLETED and a
     // "View transcript" link shows up. Exits as soon as FAILED appears
     // instead of retrying blindly for the full timeout — a terminal FAILED
-    // status will never turn into a pass, so waiting out toPass()'s full
-    // window on it just wastes ~15 minutes per run.
-    const row = allUploads.locator("tr", { hasText: fileName });
-    const deadline = Date.now() + 15 * 60 * 1000;
+    // status will never turn into a pass.
+    const row = page.locator("tr", { hasText: fileName }).first();
+    await expect(row).toBeVisible({ timeout: 60_000 });
+    const deadline = Date.now() + 4 * 60 * 1000;
     let text = "";
     while (Date.now() < deadline) {
       await page.reload();
@@ -206,6 +158,6 @@ test.describe("Real transcription pipeline", () => {
 
     await row.getByRole("link", { name: /view transcript/i }).click();
     await expect(page).toHaveURL(/\/recording\/jobs\//);
-    await expect(page.locator("main")).toContainText(/./); // transcript rendered
+    await expect(page.getByText(SECOND_SEGMENT)).toBeVisible();
   });
 });

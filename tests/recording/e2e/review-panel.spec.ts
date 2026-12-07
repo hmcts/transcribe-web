@@ -1,28 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../e2e/support/preview-user";
+import { openRecording } from "../../e2e/support/recordings";
 
 // DIAAT-236: the "Needs review" / accuracy sidebar must stay in view while
 // the user scrolls a long transcript (potentially ~15,000 words), instead
 // of scrolling off the top of the page.
 //
-// This needs a real COMPLETED job with an accuracy-scored transcript to
-// render the sidebar at all. There's no fixed job id against a real
-// backend (see transcript.spec.ts), so this test is opt-in: point it at a
-// seeded/known COMPLETED job via E2E_REVIEW_PANEL_JOB_ID. Locally, seed a
-// long job directly in the DB and export that id before running
-// `yarn test:e2e`. Without the env var the test skips, so it never
-// fails the CI e2e run (which has no such job).
-const JOB_ID = process.env.E2E_REVIEW_PANEL_JOB_ID;
+// It needs a long transcript with segments below the review threshold. A preview
+// transcribes every recording to two short segments (the Speech stub's fixed
+// transcript), so it waits for the stub to offer a long one.
 
 test.describe("Review panel stays visible while scrolling", () => {
-  test.skip(
-    !JOB_ID,
-    "Set E2E_REVIEW_PANEL_JOB_ID to a COMPLETED job's id (with accuracy data) to run this test"
+  test.fixme(
+    true,
+    "Needs a long transcript with segments to review: the Speech stub's fixed transcript has two short ones"
   );
 
   test("the review panel remains within the viewport after scrolling to the bottom", async ({
     page,
   }) => {
-    await page.goto(`/recording/jobs/${JOB_ID}`);
+    await openRecording(page, "review-panel");
 
     // The sidebar only renders once accuracy data is present.
     const panel = page.getByRole("heading", { name: /needs review/i });

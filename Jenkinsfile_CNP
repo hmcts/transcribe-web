@@ -50,6 +50,10 @@ withPipeline(type, product, component) {
   // AKS only. There is no App Service deployment for this product.
   disableLegacyDeployment()
 
+  afterAlways('test') {
+    archiveArtifacts allowEmptyArchive: true, artifacts: 'coverage/unit/**'
+  }
+
   // The image's version (lib/app-version.ts). The pipeline's `az acr build` takes no
   // build arguments of ours, so the commit goes in as a file beside the source.
   before('dockerbuild') {
