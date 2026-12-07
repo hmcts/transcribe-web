@@ -401,7 +401,7 @@ describe("with transcript_announcements on", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
-  it("says the section has gone, not that part was saved, when that is why it stopped", async () => {
+  it("says both that part was saved and that the section has gone, when that is why it stopped", async () => {
     const first = speech("part-1", 5, { kind: "speech", text: WORDING });
     fetchMock
       .mockResolvedValueOnce(
@@ -421,8 +421,100 @@ describe("with transcript_announcements on", () => {
       screen.getByRole("button", { name: "Mark all 5 as speech" })
     );
 
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Reload the page to see the latest transcript."
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Only some of the announcements were marked as speech. This section has changed since the transcript was loaded: it may have been combined with another, for example in another tab. Reload the page to see the latest transcript."
+      )
+    );
+    expect(section("part-1").textContent).toContain("Marked as speech");
+    await waitFor(() => expect(document.activeElement).toBe(row()));
+  });
+
+  it("says only that the section has gone when none of the run was saved", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({}),
+    });
+    show(waitingRoom());
+
+    await openRow();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark all 5 as speech" })
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This section has changed since the transcript was loaded: it may have been combined with another, for example in another tab. Reload the page to see the latest transcript."
+    );
+  });
+
+  it("leaves focus where the person has moved it while a mark was being saved", async () => {
+    let finish: (response: unknown) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    show(waitingRoom());
+    const list = await openRow();
+
+    await userEvent.click(
+      list.getByRole("button", {
+        name: "Mark as speech: the announcement at 0:20",
+      })
+    );
+    const elsewhere = within(section("clerk")).getByRole("button", {
+      name: "Edit section",
+    });
+    elsewhere.focus();
+    finish(
+      ok({
+        job: job([
+          announcements("part-1", 5, 1),
+          speech("was-heard-second", 20, { kind: "speech", text: WORDING }),
+          announcements("new-id", 35, 1),
+          announcements("part-2", 50, 2),
+          judge(),
+          clerk(),
+        ]),
+      })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Marked as speech: the announcement at 0:20."
+      )
+    );
+    expect(section("was-heard-second")).not.toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("moves to the section the mark made, not to another marked as speech at the same time", async () => {
+    const older = () => speech("older", 20, { kind: "speech", text: WORDING });
+    fetchMock.mockResolvedValue(
+      ok({
+        job: job([
+          older(),
+          announcements("part-1", 5, 1),
+          speech("made-by-the-mark", 20, { kind: "speech", text: WORDING }),
+          announcements("new-id", 35, 1),
+          judge(),
+        ]),
+      })
+    );
+    show(job([older(), announcements("part-1", 5, 3), judge()]));
+
+    const list = await openRow();
+    await userEvent.click(
+      list.getByRole("button", {
+        name: "Mark as speech: the announcement at 0:20",
+      })
+    );
+
+    await waitFor(() =>
+      expect(
+        section("made-by-the-mark")?.contains(document.activeElement)
+      ).toBe(true)
     );
   });
 

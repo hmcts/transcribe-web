@@ -1136,6 +1136,10 @@ export function TranscriptSegment({
     }
   };
 
+  // Marking replaces the section, and a draft open in it would go with it: no
+  // mark is offered beside one, and none can be opened while a mark is saved.
+  const canMark = Boolean(onMarkAnnouncement) && !editing && !renamingSpeaker;
+
   const save = async () => {
     const trimmed = draft.trim();
     if (!trimmed || trimmed === displayText) {
@@ -1204,9 +1208,10 @@ export function TranscriptSegment({
               <IconButton
                 ref={renameSpeakerButtonRef}
                 onClick={startRenamingSpeaker}
+                disabled={marking}
                 label="Rename speaker"
                 aria-label={`Rename speaker ${segment.speaker}`}
-                className="text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
                 <UserPen className="size-3.5" />
               </IconButton>
@@ -1239,7 +1244,7 @@ export function TranscriptSegment({
                 Marked as speech
               </span>
             )}
-            {markedAsSpeech && onMarkAnnouncement && !editing && (
+            {markedAsSpeech && canMark && (
               <button
                 type="button"
                 onClick={markAnnouncement}
@@ -1295,13 +1300,14 @@ export function TranscriptSegment({
               {onCorrect && !editing && (
                 <IconButton
                   onClick={startEditing}
+                  disabled={marking}
                   label="Edit section"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50"
                 >
                   <Pencil className="size-3.5" />
                 </IconButton>
               )}
-              {onMarkAnnouncement && !markedAsSpeech && !editing && (
+              {canMark && !markedAsSpeech && (
                 <IconButton
                   onClick={markAnnouncement}
                   disabled={marking || markPending}

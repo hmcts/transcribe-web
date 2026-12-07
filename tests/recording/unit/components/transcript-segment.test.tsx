@@ -1739,3 +1739,69 @@ describe("TranscriptSegment action tooltips", () => {
     );
   });
 });
+
+// DIAAT-458: marking a section replaces it, and a draft open in it would go
+// with it.
+describe("TranscriptSegment mark as announcement", () => {
+  const mark = () =>
+    screen.queryByRole("button", { name: "Mark as announcement" });
+
+  it.each([
+    ["its icon", SEGMENT],
+    ["the words on a section marked as speech", { ...SEGMENT, kind: "speech" }],
+  ] as const)("offers no mark, by %s, while the speaker is being renamed", async (_, segment) => {
+    render(
+      <TranscriptSegment
+        segment={segment}
+        onRenameSpeaker={vi.fn()}
+        onMarkAnnouncement={vi.fn()}
+      />
+    );
+    expect(mark()).not.toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Rename speaker Judge" })
+    );
+    expect(mark()).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mark()).not.toBeNull();
+  });
+
+  it("opens neither the text nor the speaker for editing while the section is being marked", async () => {
+    let finish: () => void = () => undefined;
+    const onMarkAnnouncement = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    render(
+      <TranscriptSegment
+        segment={SEGMENT}
+        onCorrect={vi.fn()}
+        onRenameSpeaker={vi.fn()}
+        onMarkAnnouncement={onMarkAnnouncement}
+      />
+    );
+    const edit = screen.getByRole("button", {
+      name: "Edit section",
+    }) as HTMLButtonElement;
+    const rename = screen.getByRole("button", {
+      name: "Rename speaker Judge",
+    }) as HTMLButtonElement;
+
+    await userEvent.click(mark() as HTMLElement);
+
+    expect(edit.disabled).toBe(true);
+    expect(rename.disabled).toBe(true);
+    await userEvent.click(edit);
+    await userEvent.click(rename);
+    expect(screen.queryByRole("textbox")).toBeNull();
+
+    finish();
+
+    await waitFor(() => expect(edit.disabled).toBe(false));
+    expect(rename.disabled).toBe(false);
+  });
+});

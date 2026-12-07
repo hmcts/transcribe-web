@@ -72,6 +72,7 @@ const SECTION_GONE =
 const ACTION_FAILED = "That change could not be saved. Try again.";
 const PART_MARKED =
   "Only some of the announcements were marked as speech: the rest could not be saved. Try again.";
+const PART_MARKED_THEN_GONE = `Only some of the announcements were marked as speech. ${SECTION_GONE}`;
 
 // Persists the reader's audio/transcript sync-highlight preference (DIAAT-246)
 // across visits and page reloads.
@@ -473,6 +474,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     segmentId: string | undefined,
     control: string
   ) => {
+    // Not when the person has moved to another control while it was saving.
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
     const list = document.querySelector(`[data-day-id="${dayId}"]`);
     const row = Array.from(list?.querySelectorAll("[id]") ?? []).find(
       (el) => el.id === segmentId
@@ -499,6 +503,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
   const markSpeech = (dayId: string, line: HeardLine) =>
     whileMarking(async () => {
+      const before = new Set(segmentsOf(dayId).map((s) => s.id));
       await segmentAction(
         dayId,
         line.segmentId,
@@ -507,15 +512,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       );
       afterRender.current = () => {
         // The section it became keeps the id when it is all, or the start, of
-        // what was marked; otherwise it is the new speech section at that time.
+        // what was marked; otherwise it is the one that was not there before.
         const sections = segmentsOf(dayId).filter((s) => !isAnnouncement(s));
         const section =
           sections.find((s) => s.id === line.segmentId) ??
-          sections.find(
-            (s) =>
-              s.kind === "speech" &&
-              Math.abs(s.startTime - line.startTime) < 0.5
-          );
+          sections.find((s) => !before.has(s.id));
         focusIn(dayId, section?.id, "button, [role='button']");
       };
       setActionStatus(
@@ -543,7 +544,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           // The sections before this one are speech now, and the row the
           // button was in went with them: say so, at what is left of the run.
           setActionError((current) =>
-            current === SECTION_GONE ? current : PART_MARKED
+            current === SECTION_GONE ? PART_MARKED_THEN_GONE : PART_MARKED
           );
           afterRender.current = () =>
             focusIn(dayId, run[marked].id, "button[aria-expanded]");

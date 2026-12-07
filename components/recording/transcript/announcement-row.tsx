@@ -158,7 +158,8 @@ export function AnnouncementRow({
 
         {open && (
           <div id={listId} className="mt-2">
-            <ol aria-label="Each time it was heard">
+            {/* biome-ignore lint/a11y/noRedundantRoles: Safari leaves a list out for VoiceOver once its markers are styled away, as Tailwind's reset does */}
+            <ol role="list" aria-label="Each time it was heard">
               {lines.map((line, index) => (
                 <li
                   key={`${line.segmentId}:${line.phraseIndex ?? 0}`}
@@ -193,7 +194,7 @@ export function AnnouncementRow({
                       aria-label={`Mark as speech: the announcement at ${formatTime(line.startTime)}`}
                       // Always shown, so the action can be found; plain until
                       // pointed at, so a long column of them stays quiet.
-                      className="ml-auto min-h-6 shrink-0 text-xs hover:text-foreground hover:underline focus-visible:underline disabled:opacity-50"
+                      className="ml-auto min-h-6 text-right text-xs hover:text-foreground hover:underline focus-visible:underline disabled:opacity-50"
                       onClick={(event) =>
                         mark(() => onMarkSpeech(line), event.currentTarget)
                       }
@@ -217,7 +218,9 @@ export function AnnouncementRow({
                   type="button"
                   disabled={pending}
                   className="ml-auto min-h-6 underline hover:text-foreground disabled:opacity-50"
-                  onClick={(event) => mark(onMarkAllSpeech, event.currentTarget)}
+                  onClick={(event) =>
+                    mark(onMarkAllSpeech, event.currentTarget)
+                  }
                 >
                   Mark all {times} as speech
                 </button>

@@ -103,6 +103,16 @@ describe("a run of announcements, opened", () => {
     expect(document.activeElement).toBe(opened);
   });
 
+  it("says in so many words that it is a list, which Safari's VoiceOver needs once the markers are styled away", async () => {
+    render(<AnnouncementRow segments={[announcements("run", 12, 3)]} />);
+
+    await open();
+
+    expect(
+      screen.getByLabelText("Each time it was heard").getAttribute("role")
+    ).toBe("list");
+  });
+
   it("plays from a line when its time is clicked", async () => {
     const onSeek = vi.fn();
     render(
@@ -328,7 +338,9 @@ describe("a run of announcements, opened", () => {
         />
       );
       const list = await open();
-      const [control] = list.getAllByRole("button", { name: /^Mark as speech/ });
+      const [control] = list.getAllByRole("button", {
+        name: /^Mark as speech/,
+      });
       const hide = screen.getByRole("button", { name: "Hide" });
 
       await userEvent.click(control);
