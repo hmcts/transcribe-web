@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
-import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
 import { STATE_DIR } from "./preview-user";
 
 export const RECORDINGS_FILE = `${STATE_DIR}/recordings.json`;
@@ -87,6 +92,8 @@ export async function uploadRecording(
   return job.id;
 }
 
+const TRANSCRIPT_TIMEOUT_MS = 180_000;
+
 export async function waitForTranscript(
   request: APIRequestContext,
   jobId: string
@@ -104,7 +111,7 @@ export async function waitForTranscript(
       },
       {
         message: `the transcript of recording ${jobId}`,
-        timeout: 180_000,
+        timeout: TRANSCRIPT_TIMEOUT_MS,
         intervals: [2_000, 5_000],
       }
     )
@@ -115,8 +122,24 @@ export async function openRecording(
   page: Page,
   name: RecordingName
 ): Promise<void> {
-  await page.goto(`/recording/jobs/${recordingId(name)}`);
+  const id =
+    test.info().retry > 0
+      ? await freshRecording(page.request, name)
+      : recordingId(name);
+  await page.goto(`/recording/jobs/${id}`);
   await expect(
     page.getByRole("heading", { name: "Transcript", exact: true })
   ).toBeVisible();
+}
+
+// The setup uploads each spec's recording once, and a failed attempt may have saved
+// edits to it, so a retry starts from a recording of its own.
+async function freshRecording(
+  request: APIRequestContext,
+  name: RecordingName
+): Promise<string> {
+  test.info().setTimeout(test.info().timeout + TRANSCRIPT_TIMEOUT_MS);
+  const id = await uploadRecording(request, recordingFileName(name));
+  await waitForTranscript(request, id);
+  return id;
 }
