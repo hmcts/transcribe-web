@@ -1055,9 +1055,8 @@ export async function renameSpeaker(
   return toTranscriptionJob(body);
 }
 
-// DIAAT-458: says a section is speech or an automated announcement. With
-// `phraseIndex`, only that one time an announcement section was heard becomes
-// speech, and the API divides the section round it.
+// DIAAT-458: with `phraseIndex`, only that one time an announcement section
+// was heard becomes speech, and the API divides the section round it.
 export async function setSegmentKind(
   jobId: string,
   segmentId: string,

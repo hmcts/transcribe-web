@@ -19,11 +19,10 @@ interface AnnouncementRowProps {
   // Consecutive announcement sections, in order: at least one.
   segments: TranscriptSegment[];
   onSeek?: (time: number) => void;
-  // Says one time it was heard is speech. Omitted where the transcript
-  // cannot be changed, which hides the control.
+  // Omitted where the transcript cannot be changed, which hides the control.
   onMarkSpeech?: (line: HeardLine) => Promise<void> | void;
-  // Says the whole run is speech: the way out when the service is wrong about
-  // all of it, without marking each time in turn.
+  // The way out when the service is wrong about a whole run, without marking
+  // each time in turn.
   onMarkAllSpeech?: () => Promise<void> | void;
   // A mark is being saved somewhere on the page, perhaps one started from a
   // row this one has since replaced: none can be started until it is done.
@@ -32,12 +31,7 @@ interface AnnouncementRowProps {
   activeTime?: number;
 }
 
-/**
- * DIAAT-458: a run of automated announcements as one line of the transcript.
- * It stays where it happened, says how many times the message was heard and
- * for how long, and opens to each time it was heard, any of which can be
- * marked as speech.
- */
+/** DIAAT-458: a run of automated announcements as one line of the transcript. */
 export function AnnouncementRow({
   segments,
   onSeek,

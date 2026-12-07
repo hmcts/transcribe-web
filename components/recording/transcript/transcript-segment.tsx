@@ -916,10 +916,7 @@ interface TranscriptSegmentProps {
   onCombinePrevious?: () => Promise<void> | void;
   onCombineNext?: () => Promise<void> | void;
   combinePending?: boolean;
-  // DIAAT-458: says this section is an automated announcement the service did
-  // not recognise, or one that was marked as speech and is one after all.
   onMarkAnnouncement?: () => Promise<void> | void;
-  // A mark is being saved somewhere on the page: none can be started.
   markPending?: boolean;
   // The backend still lists this segment under "needs review".
   needsReview?: boolean;

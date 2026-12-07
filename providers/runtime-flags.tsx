@@ -137,7 +137,6 @@ export function useMultiDayHearings(): boolean {
   return useRuntimeFlags().multiDayHearings;
 }
 
-/** Whether a transcript section can be marked as an automated announcement (DIAAT-458). */
 export function useTranscriptAnnouncements(): boolean {
   return useRuntimeFlags().transcriptAnnouncements;
 }

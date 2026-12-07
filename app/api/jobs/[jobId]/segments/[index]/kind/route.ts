@@ -11,7 +11,6 @@ interface RouteContext {
 
 const FAILED = "Failed to mark segment";
 
-// DIAAT-458: says a section is speech or an automated announcement.
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   const { jobId, index } = await params;
   if (!isJobId(jobId)) {

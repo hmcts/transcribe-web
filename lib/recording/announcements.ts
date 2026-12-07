@@ -1,9 +1,7 @@
 import type { AnnouncementLine, TranscriptSegment } from "./types";
 
 /**
- * DIAAT-458: how a transcript shows automated announcements (the message a
- * conferencing platform repeats while people wait). The API marks the sections
- * that are announcements; here consecutive ones become one row, whoever the
+ * DIAAT-458: consecutive announcement sections are one row, whoever the
  * "speaker" was and whichever part of a long recording they fell in.
  */
 export type TranscriptRow =
@@ -42,7 +40,6 @@ export function transcriptRows(segments: TranscriptSegment[]): TranscriptRow[] {
   return rows;
 }
 
-/** One time an announcement was heard, and how to tell the API which one. */
 export interface HeardLine extends AnnouncementLine {
   segmentId: string;
   // Its place among the times its section was heard; undefined when the
@@ -73,7 +70,6 @@ export function heardLines(segments: TranscriptSegment[]): HeardLine[] {
   );
 }
 
-/** The id of the row a section is shown in: its own, or that of the run it is folded into. */
 export function rowIdOf(
   segments: TranscriptSegment[],
   segment: TranscriptSegment
@@ -92,7 +88,8 @@ export function timesHeard(segments: TranscriptSegment[]): number {
   );
 }
 
-/** When a run of announcement sections ends: the latest end of any of them. */
+// Not the last section's end: sections can overlap, and an earlier one can
+// outlast it.
 export function runEnd(segments: TranscriptSegment[]): number {
   return segments.reduce(
     (latest, segment) => Math.max(latest, segment.startTime + segment.duration),
@@ -100,14 +97,12 @@ export function runEnd(segments: TranscriptSegment[]): number {
   );
 }
 
-/** "45s", "9m 47s": the length of a run of announcements, as the time column shows it. */
 export function formatLength(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   if (whole < 60) return `${whole}s`;
   return `${Math.floor(whole / 60)}m ${whole % 60}s`;
 }
 
-/** The same length in words, for a screen reader: "9 minutes 47 seconds". */
 export function spokenLength(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   const minutes = Math.floor(whole / 60);
