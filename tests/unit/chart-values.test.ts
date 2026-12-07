@@ -91,6 +91,23 @@ describe("chart values: transcribe-api in PR previews (DIAAT-399)", () => {
     }
   });
 
+  // The api has no mock Speech backend any more: from its chart 0.0.10 the release runs a stand-in
+  // for Azure Speech, which the api reaches with any key.
+  it("runs the api on the Speech stub in its release (DIAAT-365)", () => {
+    const [, version = ""] =
+      chart("Chart.yaml").match(/- name: transcribe-api\n\s+version: (\S+)\n/) ?? [];
+    expect(version.split(".").map(Number)).toSatisfy(
+      ([major, minor, patch]: number[]) => major > 0 || minor > 0 || patch >= 10
+    );
+    const preview = chart("values.preview.template.yaml");
+    expect(preview).toMatch(/^ {2}speechStub:\n {4}enabled: true$/m);
+    expect(preview).toContain(
+      "AZURE_SPEECH_ENDPOINT: http://{{ .Release.Name }}-speech-stub:5100"
+    );
+    expect(preview).toMatch(/^\s+AZURE_SPEECH_KEY: \S+$/m);
+    expect(preview).not.toContain("SPEECH_BACKEND");
+  });
+
   // envsubst turns an unset variable into an empty string, so the image tag
   // must always be set by the pipeline.
   it("takes the api image tag from the pipeline, which always sets it", () => {
