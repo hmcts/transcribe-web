@@ -81,7 +81,7 @@ export function DeleteJobButton({
       <AlertDialogContent onClick={(e) => e.stopPropagation()}>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete this record?</AlertDialogTitle>
-          <AlertDialogDescription>
+          <AlertDialogDescription className="wrap-anywhere">
             {dayCount > 1
               ? `This will permanently delete all ${counted(dayCount, countedIn)} of audio and their transcripts for`
               : "This will permanently delete the audio file and transcript for"}{" "}

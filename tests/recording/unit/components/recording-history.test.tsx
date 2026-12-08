@@ -18,9 +18,16 @@ vi.mock("@/providers/access", async () =>
 
 const fetchMock = vi.fn();
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 
-const entry = (id: string, action: string, over: Record<string, unknown> = {}) => ({
+const entry = (
+  id: string,
+  action: string,
+  over: Record<string, unknown> = {}
+) => ({
   id,
   timestamp: "2026-11-05T10:30:00Z",
   action,
@@ -38,7 +45,14 @@ const job: TranscriptionJob = {
   uploadedAt: new Date().toISOString(),
   status: "COMPLETED",
   segments: [
-    { id: "s1", speaker: "Judge", speakerColor: "#000", text: "SECRET TRANSCRIPT WORDS", startTime: 0, duration: 5 },
+    {
+      id: "s1",
+      speaker: "Judge",
+      speakerColor: "#000",
+      text: "SECRET TRANSCRIPT WORDS",
+      startTime: 0,
+      duration: 5,
+    },
   ],
 };
 
@@ -78,7 +92,10 @@ describe("the History view", () => {
       json({
         items: [
           entry("h-1", "transcript.edit"),
-          entry("h-2", "audio.export", { actor_label: "Someone Else", actor_role: null }),
+          entry("h-2", "audio.export", {
+            actor_label: "Someone Else",
+            actor_role: null,
+          }),
           entry("h-3", "transcript.view", { outcome: "denied" }),
           entry("h-4", "some.new.action"),
         ],
@@ -117,19 +134,26 @@ describe("the History view", () => {
     const user = userEvent.setup();
     const { unmount } = render(<RecordingHistory hearingId="job-1" />);
     await user.click(screen.getByRole("button", { name: /History/ }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/not available for this recording/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /not available for this recording/
+    );
     unmount();
 
     fetchMock.mockResolvedValue(json({ error: "x" }, 502));
     render(<RecordingHistory hearingId="job-1" />);
     await user.click(screen.getByRole("button", { name: /History/ }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/could not be loaded/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /could not be loaded/
+    );
   });
 
   it("pages through a long history", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       const page = Number(new URL(url, "http://x").searchParams.get("page"));
-      return json({ items: [entry(`h-${page}`, page === 1 ? "job.submit" : "job.delete")], total: 25 });
+      return json({
+        items: [entry(`h-${page}`, page === 1 ? "job.submit" : "job.delete")],
+        total: 25,
+      });
     });
     const user = userEvent.setup();
     render(<RecordingHistory hearingId="job-1" />);
@@ -146,12 +170,16 @@ describe("the History view", () => {
 
 describe("on the recording page", () => {
   it("sits beside the per-segment modification history without disturbing it", async () => {
-    fetchMock.mockResolvedValue(json({ items: [entry("h-1", "transcript.view")], total: 1 }));
+    fetchMock.mockResolvedValue(
+      json({ items: [entry("h-1", "transcript.view")], total: 1 })
+    );
     const user = userEvent.setup();
     render(<HearingDetailView initialHearing={oneDayHearing(job)} />);
 
     // Both are there, and each opens on its own.
-    const modification = screen.getByRole("button", { name: /Modification history/ });
+    const modification = screen.getByRole("button", {
+      name: /Modification history/,
+    });
     const history = screen.getByRole("button", { name: /^History$/ });
     await user.click(modification);
     expect(screen.getByText(/No modifications have been made/)).toBeTruthy();
@@ -165,7 +193,9 @@ describe("on the recording page", () => {
     persona = ME.legalTextManager;
     render(<HearingDetailView initialHearing={oneDayHearing(job)} />);
 
-    expect(screen.getByRole("button", { name: /Modification history/ })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Modification history/ })
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^History$/ })).toBeNull();
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
   });
@@ -187,12 +217,17 @@ describe("the History of a hearing of several days", () => {
     );
     const user = userEvent.setup();
     render(
-      <RecordingHistory hearingId="job-1" dayLabels={{ "job-1": "Day 1", "job-2": "Day 2" }} />
+      <RecordingHistory
+        hearingId="job-1"
+        dayLabels={{ "job-1": "Day 1", "job-2": "Day 2" }}
+      />
     );
     await user.click(screen.getByRole("button", { name: /History/ }));
 
     const table = await screen.findByRole("table");
-    expect(within(table).getByRole("columnheader", { name: "Day" })).toBeTruthy();
+    expect(
+      within(table).getByRole("columnheader", { name: "Day" })
+    ).toBeTruthy();
     const rows = within(table).getAllByRole("row").slice(1);
     expect(within(rows[0]).getByText("Recording added")).toBeTruthy();
     expect(within(rows[0]).getByText("Day 2")).toBeTruthy();
@@ -201,13 +236,41 @@ describe("the History of a hearing of several days", () => {
     expect(within(rows[3]).queryByText(/^Day /)).toBeNull();
   });
 
+  it("says what a change to the hearing changed (DIAAT-459)", async () => {
+    fetchMock.mockResolvedValue(
+      json({
+        items: [
+          entry("h-1", "hearing.edit", { kind: "case_reference" }),
+          entry("h-2", "hearing.edit", {
+            kind: "hearing_date",
+            job_id: "job-1",
+          }),
+        ],
+        total: 2,
+      })
+    );
+    const user = userEvent.setup();
+    render(<RecordingHistory hearingId="job-1" />);
+    await user.click(screen.getByRole("button", { name: /History/ }));
+
+    const rows = within(await screen.findByRole("table"))
+      .getAllByRole("row")
+      .slice(1);
+    expect(within(rows[0]).getByText("Case reference changed")).toBeTruthy();
+    expect(within(rows[1]).getByText("Hearing date changed")).toBeTruthy();
+  });
+
   it("has no Day column for a one-day hearing", async () => {
-    fetchMock.mockResolvedValue(json({ items: [entry("h-1", "transcript.view")], total: 1 }));
+    fetchMock.mockResolvedValue(
+      json({ items: [entry("h-1", "transcript.view")], total: 1 })
+    );
     const user = userEvent.setup();
     render(<RecordingHistory hearingId="job-1" />);
     await user.click(screen.getByRole("button", { name: /History/ }));
 
     const table = await screen.findByRole("table");
-    expect(within(table).queryByRole("columnheader", { name: "Day" })).toBeNull();
+    expect(
+      within(table).queryByRole("columnheader", { name: "Day" })
+    ).toBeNull();
   });
 });

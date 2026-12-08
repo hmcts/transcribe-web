@@ -9,6 +9,7 @@ import { JobStatusBadge } from "@/components/recording/job-status/job-status-bad
 import { AddAudioPanel } from "@/components/recording/transcript/add-audio-panel";
 import { AnnouncementRow } from "@/components/recording/transcript/announcement-row";
 import { AudioPlayerBar } from "@/components/recording/transcript/audio-player-bar";
+import { ChangeCaseReference } from "@/components/recording/transcript/change-case-reference";
 import {
   ChangeHearingDate,
   DaySelector,
@@ -689,6 +690,24 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     else await reloadHearing();
   };
 
+  const changeCaseReference = (caseReference: string) =>
+    enqueue(async () => {
+      const response = await recordingFetch(
+        apiPath(`/api/hearings/${hearingId}/case-reference`),
+        patchJson({ caseReference })
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(
+          body?.error ?? "The case reference could not be changed. Try again."
+        );
+      }
+      applyHearing({
+        ...hearingRef.current,
+        caseReference: (body.hearing as HearingSummary).caseReference,
+      });
+    });
+
   const deleteDay = async (day: HearingDay) => {
     const response = await recordingFetch(apiPath(`/api/jobs/${day.id}`), {
       method: "DELETE",
@@ -739,6 +758,15 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     </Link>
   );
 
+  const caseReferenceLine = (spacing: string) => (
+    <div className={spacing}>
+      <ChangeCaseReference
+        caseReference={hearing.caseReference}
+        onSave={changeCaseReference}
+      />
+    </div>
+  );
+
   const onlyDay = days[0];
   const onlyDayStarted = startTime(onlyDay);
   const dateLine = !severalDays && (
@@ -775,7 +803,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           {backLink}
 
           <p className="text-sm text-primary mb-1">{hearing.tribunal}</p>
-          <h1 className="text-3xl font-bold mb-4">{hearing.caseReference}</h1>
+          <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
+            {hearing.caseReference}
+          </h1>
+          {caseReferenceLine("mb-4")}
           {dateLine}
 
           <div className="flex items-center gap-3 mb-6">
@@ -1040,9 +1071,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         {backLink}
 
         <p className="text-sm text-primary mb-1">{hearing.tribunal}</p>
-        <h1 className={cn("text-3xl font-bold", dateLine ? "mb-2" : "mb-6")}>
+        <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
           {hearing.caseReference}
         </h1>
+        {caseReferenceLine(dateLine ? "mb-2" : "mb-6")}
         {dateLine}
 
         <div className="flex gap-6 items-start">

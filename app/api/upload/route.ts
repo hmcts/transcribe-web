@@ -5,6 +5,7 @@ import {
   uploadAndSubmit,
 } from "@/lib/recording/api-client";
 import { getBackendAuthContext } from "@/lib/recording/auth-utils";
+import { checkCaseReference } from "@/lib/recording/case-reference";
 import { isHearingDate } from "@/lib/recording/hearing-date";
 import {
   backendFailed,
@@ -32,6 +33,9 @@ import {
 //                             without it, a new hearing)
 //   X-Hearing-Date            the day's date, YYYY-MM-DD (optional; the API
 //                             dates it today in London)
+//   X-Case-Reference          a new hearing's case reference, URL-encoded
+//                             (optional; without it, one made from the file's
+//                             name, as before a judge could type one)
 //
 // A recording added to a hearing (DIAAT-428) comes here too, not to a path of
 // its own: this is the one path the WAF lets an audio body through to.
@@ -96,6 +100,26 @@ function parseHearing(
   return { ok: true, hearing: { hearingId, hearingDate } };
 }
 
+function parseCaseReference(
+  request: NextRequest
+): { ok: true; caseReference?: string } | { ok: false; error: string } {
+  const header = request.headers.get(UPLOAD_HEADERS.caseReference);
+  if (header === null) return { ok: true };
+  let typed: string;
+  try {
+    typed = decodeURIComponent(header);
+  } catch {
+    return {
+      ok: false,
+      error: `Invalid ${UPLOAD_HEADERS.caseReference} header`,
+    };
+  }
+  const checked = checkCaseReference(typed);
+  return checked.ok
+    ? { ok: true, caseReference: checked.caseReference }
+    : { ok: false, error: checked.error };
+}
+
 const HEARING_GONE = "This hearing no longer exists. Reload the page.";
 const ADDING_SWITCHED_OFF =
   "Recordings cannot be added to a hearing at the moment. Upload it as a new recording instead.";
@@ -126,6 +150,17 @@ export async function POST(request: NextRequest) {
   const parsedHearing = parseHearing(request);
   if (!parsedHearing.ok) return badRequest(parsedHearing.error);
   const { hearing } = parsedHearing;
+  const parsedCaseReference = parseCaseReference(request);
+  if (!parsedCaseReference.ok) return badRequest(parsedCaseReference.error);
+  // A recording added to a hearing keeps the hearing's reference.
+  if (
+    hearing.hearingId !== undefined &&
+    parsedCaseReference.caseReference !== undefined
+  ) {
+    return badRequest(
+      `Send ${UPLOAD_HEADERS.caseReference} or ${UPLOAD_HEADERS.hearingId}, not both`
+    );
+  }
 
   const maxBytes = maxUploadBytes();
   const upload = readRawUpload(request, {
@@ -144,7 +179,8 @@ export async function POST(request: NextRequest) {
       upload.file,
       audioDurationSeconds,
       auth,
-      hearing
+      hearing,
+      parsedCaseReference.caseReference
     );
     return NextResponse.json({ job }, { status: 201 });
   } catch (err) {

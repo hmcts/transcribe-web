@@ -952,3 +952,97 @@ describe("POST /api/upload to a hearing", () => {
     expect(await response.json()).toEqual({ error, request_id: "req-h" });
   });
 });
+
+// DIAAT-459: a new hearing's case reference, as the judge typed it.
+describe("POST /api/upload with a case reference", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    backendOk();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function submittedMetadata() {
+    const [, init] = jobsCall() as [string, RequestInit];
+    return JSON.parse(init.body as string).metadata;
+  }
+
+  it("submits the reference typed, decoded, less the spaces at its ends", async () => {
+    const { POST } = await import("@/app/api/upload/route");
+
+    const response = await POST(
+      uploadRequest(AUDIO, {
+        "x-case-reference": encodeURIComponent("  Llys – 1234567/2024 (Ail) "),
+      })
+    );
+
+    expect(response.status).toBe(201);
+    expect(submittedMetadata()).toEqual({
+      case_reference: "Llys – 1234567/2024 (Ail)",
+      tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
+      audio_file_name: "PA_05217_2025.wav",
+    });
+  });
+
+  it("makes one from the file's name without it, as before a judge could type one", async () => {
+    const { POST } = await import("@/app/api/upload/route");
+    const name =
+      "audiostream0000_ABC1-000-1234567-2024_2026-12-01-14.05.30.000-UTC_0.mp4";
+
+    await POST(
+      uploadRequest(AUDIO, {
+        "x-upload-content-type": "video/mp4",
+        "x-upload-filename": encodeURIComponent(name),
+      })
+    );
+
+    expect(submittedMetadata().case_reference).toBe(
+      "audiostream0000/ABC1-000-1234567-2024/2026-12-01-14.05.30.000-UTC/0"
+    );
+  });
+
+  it.each([
+    ["none", "", "Enter a case reference"],
+    ["only spaces", "%20%20", "Enter a case reference"],
+    [
+      "over 200 characters",
+      "x".repeat(201),
+      "Case reference must be 200 characters or fewer",
+    ],
+    [
+      "a line break",
+      "PA%2F1%0A2026",
+      "Case reference must be one line of text, without tabs or hidden characters",
+    ],
+    ["a broken encoding", "%E0%A4%A", "Invalid X-Case-Reference header"],
+  ])("refuses %s (400) without calling the API", async (_label, header, error) => {
+    const { POST } = await import("@/app/api/upload/route");
+
+    const response = await POST(
+      uploadRequest(AUDIO, { "x-case-reference": header })
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses one for a recording added to a hearing (400) without calling the API", async () => {
+    const { POST } = await import("@/app/api/upload/route");
+
+    const response = await POST(
+      uploadRequest(AUDIO, {
+        "x-hearing-id": "22222222-2222-2222-2222-222222222222",
+        "x-case-reference": "PA%2F1%2F2026",
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "Send X-Case-Reference or X-Hearing-Id, not both",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

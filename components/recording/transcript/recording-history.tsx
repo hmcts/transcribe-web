@@ -76,14 +76,24 @@ function HistorySection({ hearingId, dayLabels }: RecordingHistoryProps) {
         return (await response.json()) as HistoryPage;
       })
       .then((result) => current && setData(result))
-      .catch((err) => current && setError(err instanceof Error ? err.message : "The history could not be loaded."))
+      .catch(
+        (err) =>
+          current &&
+          setError(
+            err instanceof Error
+              ? err.message
+              : "The history could not be loaded."
+          )
+      )
       .finally(() => current && setLoading(false));
     return () => {
       current = false;
     };
   }, [open, hearingId, page]);
 
-  const pages = data ? Math.max(1, Math.ceil(data.total / HISTORY_PAGE_SIZE)) : 1;
+  const pages = data
+    ? Math.max(1, Math.ceil(data.total / HISTORY_PAGE_SIZE))
+    : 1;
 
   return (
     <section className="mt-8" aria-labelledby="recording-history-toggle">
@@ -103,8 +113,8 @@ function HistorySection({ hearingId, dayLabels }: RecordingHistoryProps) {
       {open && (
         <div className="mt-3">
           <p className="mb-3 text-sm text-muted-foreground">
-            Everything done to this recording: who did it, in which role, and when,
-            newest first. It does not show any of the transcript.
+            Everything done to this recording: who did it, in which role, and
+            when, newest first. It does not show any of the transcript.
           </p>
           {error ? (
             <p role="alert" className="text-sm text-destructive">
@@ -135,7 +145,10 @@ function HistorySection({ hearingId, dayLabels }: RecordingHistoryProps) {
                   </thead>
                   <tbody>
                     {data.items.map((entry) => (
-                      <tr key={entry.id} className="border-b border-border last:border-0">
+                      <tr
+                        key={entry.id}
+                        className="border-b border-border last:border-0"
+                      >
                         <td className="whitespace-nowrap px-3 py-2">
                           {formatTimestamp(entry.timestamp)}
                         </td>
@@ -145,7 +158,7 @@ function HistorySection({ hearingId, dayLabels }: RecordingHistoryProps) {
                           </td>
                         )}
                         <td className="px-3 py-2">
-                          {describeHistoryAction(entry.action)}
+                          {describeHistoryAction(entry.action, entry.kind)}
                         </td>
                         <td className="px-3 py-2">
                           {entry.actor_label}

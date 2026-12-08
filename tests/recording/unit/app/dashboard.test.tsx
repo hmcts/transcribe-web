@@ -464,6 +464,8 @@ describe("DashboardPage", () => {
         "X-Upload-Filename": encodeURIComponent(name),
         "X-Upload-Size": String(file.size),
         "X-Audio-Duration-Seconds": "9360.5",
+        // DIAAT-459: the case reference field, filled in from the name.
+        "X-Case-Reference": encodeURIComponent("PA/05217/2025 R v O'Brien"),
       });
     });
 
@@ -478,6 +480,7 @@ describe("DashboardPage", () => {
         "X-Upload-Content-Type": "audio/mpeg",
         "X-Upload-Filename": "hearing.mp3",
         "X-Upload-Size": String(file.size),
+        "X-Case-Reference": "hearing",
       });
     });
 
@@ -553,6 +556,7 @@ describe("DashboardPage", () => {
         "X-Upload-Content-Type": "audio/x-flac",
         "X-Upload-Filename": "hearing.flac",
         "X-Upload-Size": String(file.size),
+        "X-Case-Reference": "hearing",
       });
     });
   });

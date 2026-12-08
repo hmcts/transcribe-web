@@ -85,10 +85,10 @@ export default function DashboardPage() {
   );
 
   const handleUpload = useCallback(
-    async (file: File, hearingDate?: string) => {
+    async (file: File, hearingDate?: string, caseReference?: string) => {
       setUploading(true);
       try {
-        await uploadRecording(file, { hearingDate });
+        await uploadRecording(file, { hearingDate, caseReference });
         toast.success(`"${file.name}" submitted for transcription`);
         await refresh();
       } catch (err) {
@@ -132,6 +132,7 @@ export default function DashboardPage() {
               onUpload={handleUpload}
               uploading={uploading}
               askHearingDate={multiDayHearings}
+              askCaseReference
             />
           </div>
         </section>

@@ -5,6 +5,7 @@ import {
   getHearing,
   getHearingHistory,
   listHearings,
+  setCaseReference,
   setHearingDate,
   submitJob,
   uploadAndSubmit,
@@ -277,6 +278,24 @@ describe("setHearingDate", () => {
     expect(url).toBe(`${BACKEND}/api/v1/jobs/${DAY_2_ID}/hearing-date`);
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body)).toEqual({ hearing_date: "2026-11-09" });
+  });
+});
+
+describe("setCaseReference", () => {
+  it("PATCHes the hearing's case reference and answers the hearing", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({
+        ...BACKEND_HEARING,
+        case_reference: "PA/12345/2026",
+        days: [],
+      })
+    );
+    const hearing = await setCaseReference(HEARING_ID, "PA/12345/2026", null);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${BACKEND}/api/v1/hearings/${HEARING_ID}/case-reference`);
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(init.body)).toEqual({ case_reference: "PA/12345/2026" });
+    expect(hearing.caseReference).toBe("PA/12345/2026");
   });
 });
 
