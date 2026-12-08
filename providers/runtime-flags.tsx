@@ -35,6 +35,8 @@ interface RuntimeFlagsValue {
   maxRecordingSeconds: number;
   /** DIAAT-428: whether hearings can have days added, deleted and redated (off until read). */
   multiDayHearings: boolean;
+  /** DIAAT-458: whether a transcript section can be marked as an automated announcement (off until read). */
+  transcriptAnnouncements: boolean;
   /** Read the flags again now (after an administrator changes one). */
   reload: () => Promise<void>;
 }
@@ -93,6 +95,7 @@ export function RuntimeFlagsProvider({
       dictationEnabled: resolveDictationEnabled(flags, isDictationEnabled()),
       maxRecordingSeconds: resolveMaxRecordingSeconds(flags),
       multiDayHearings: flags?.multi_day_hearings ?? false,
+      transcriptAnnouncements: flags?.transcript_announcements ?? false,
       reload,
     }),
     [flags, reload]
@@ -113,6 +116,7 @@ export function useRuntimeFlags(): RuntimeFlagsValue {
       dictationEnabled: isDictationEnabled(),
       maxRecordingSeconds: DEFAULT_MAX_RECORDING_SECONDS,
       multiDayHearings: false,
+      transcriptAnnouncements: false,
       reload: async () => undefined,
     }
   );
@@ -131,4 +135,8 @@ export function useMaxRecordingSeconds(): number {
 /** Whether hearings can have days added, deleted one at a time and redated (DIAAT-428). */
 export function useMultiDayHearings(): boolean {
   return useRuntimeFlags().multiDayHearings;
+}
+
+export function useTranscriptAnnouncements(): boolean {
+  return useRuntimeFlags().transcriptAnnouncements;
 }

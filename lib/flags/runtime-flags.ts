@@ -15,6 +15,10 @@ import { apiClient } from "@/lib/api-client";
  * further days to a hearing, delete one day and change a day's date. An API
  * from before it sends none: off.
  *
+ * DIAAT-458: `transcript_announcements` says whether the API recognises
+ * automated announcements in a hearing transcript, so a section can be marked
+ * as one. An API from before it sends none: off.
+ *
  * The deploy-time value (`NEXT_PUBLIC_DICTATION_ENABLED`, see
  * `isDictationEnabled` in lib/environment.ts) stays as the default: it is what
  * the app uses until the flags have loaded, and whenever they cannot be read
@@ -26,6 +30,7 @@ export interface RuntimeFlags {
   dictation_enabled: boolean;
   max_recording_seconds?: number;
   multi_day_hearings?: boolean;
+  transcript_announcements?: boolean;
 }
 
 /** The body of `GET /api/flags` if it is the promised shape, else null. */
@@ -40,6 +45,8 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
       .max_recording_seconds;
     const multiDay = (body as { multi_day_hearings?: unknown })
       .multi_day_hearings;
+    const announcements = (body as { transcript_announcements?: unknown })
+      .transcript_announcements;
     return {
       dictation_enabled: (body as RuntimeFlags).dictation_enabled,
       ...(typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
@@ -47,6 +54,9 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
         : {}),
       ...(typeof multiDay === "boolean"
         ? { multi_day_hearings: multiDay }
+        : {}),
+      ...(typeof announcements === "boolean"
+        ? { transcript_announcements: announcements }
         : {}),
     };
   }

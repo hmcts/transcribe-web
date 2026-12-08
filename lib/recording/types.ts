@@ -64,6 +64,16 @@ export interface CorrectionEntry {
   newPhrase?: string;
 }
 
+// One time an automated announcement was heard (DIAAT-458). `known` is false
+// for wording the API does not recognise as an announcement, which is there
+// because a person marked it.
+export interface AnnouncementLine {
+  text: string;
+  startTime: number;
+  endTime: number;
+  known: boolean;
+}
+
 export interface TranscriptSegment {
   id: string;
   speaker: string;
@@ -96,6 +106,14 @@ export interface TranscriptSegment {
   // "needs review" but — unlike correctedText/wordCorrections — never
   // affects the word-error-rate calculation, since nothing was corrected.
   accepted?: boolean;
+  // DIAAT-458: "announcement" for an automated announcement (the message a
+  // conferencing platform repeats while people wait). It has no words or
+  // alternatives: `repeats` lists each time it was heard and `repeatCount` is
+  // how many times. "speech" for a section a person has said is speech.
+  // Absent otherwise, and from an API before it or with it switched off.
+  kind?: "announcement" | "speech";
+  repeatCount?: number;
+  repeats?: AnnouncementLine[];
 }
 
 export interface LowConfidenceSegment {

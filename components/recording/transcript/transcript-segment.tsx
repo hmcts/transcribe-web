@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   History,
+  Megaphone,
   Pencil,
   RotateCcw,
   UserPen,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   type ComponentPropsWithRef,
+  type MouseEvent,
   useEffect,
   useId,
   useMemo,
@@ -28,6 +30,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useFocusBackAfterFailure } from "@/hooks/use-focus-back-after-failure";
 import { diagnoseLowConfidenceWord } from "@/lib/recording/alternatives";
 import { confidencePercent, formatTime } from "@/lib/recording/mock-data";
 import { historyKindLabel } from "@/lib/recording/modification-history";
@@ -219,6 +222,8 @@ interface EditPopoverProps {
   onAccept: () => void;
   onCancel: () => void;
   saving: boolean;
+  // A change elsewhere on the page holds this one: it can be typed, not saved.
+  paused?: boolean;
 }
 
 // The inline editor for a low-confidence phrase or an existing correction,
@@ -233,6 +238,7 @@ function EditPopover({
   onAccept,
   onCancel,
   saving,
+  paused = false,
 }: EditPopoverProps) {
   return (
     <span
@@ -256,7 +262,7 @@ function EditPopover({
             onCancel();
           } else if (e.key === "Enter") {
             e.preventDefault();
-            onAccept();
+            if (!paused) onAccept();
           }
         }}
         readOnly={saving}
@@ -265,7 +271,7 @@ function EditPopover({
         autoFocus
       />
       <span className="flex gap-2">
-        <Button size="sm" onClick={onAccept} disabled={saving}>
+        <Button size="sm" onClick={onAccept} disabled={saving || paused}>
           <Check className="size-3.5" />
           Accept
         </Button>
@@ -316,6 +322,10 @@ interface WordsProps {
   // low-confidence (orange) highlighting without touching the underlying
   // text or per-word confidence data.
   accepted?: boolean;
+  // A mark or a combine is being saved: no editor opens and none saves.
+  paused?: boolean;
+  // An open word editor holds a draft, which a mark would lose (DIAAT-458).
+  onEditingChange?: (editing: boolean) => void;
 }
 
 function Words({
@@ -331,6 +341,8 @@ function Words({
   onCorrectSegment,
   highlightRange,
   accepted,
+  paused = false,
+  onEditingChange,
 }: WordsProps) {
   // The <audio> element's timeupdate event only fires a few times a
   // second — too coarse to track individual words, some of which are
@@ -375,6 +387,13 @@ function Words({
     return () => cancelAnimationFrame(frame);
   }, [isActive, getCurrentTime, syncHighlight]);
 
+  const editingAny = editingRun !== null;
+  useEffect(() => {
+    if (!editingAny) return;
+    onEditingChange?.(true);
+    return () => onEditingChange?.(false);
+  }, [editingAny, onEditingChange]);
+
   const startEditingRun = (
     start: number,
     end: number,
@@ -382,6 +401,7 @@ function Words({
     wordEnd: number,
     initialText: string
   ) => {
+    if (paused) return;
     setRangeDraft(initialText);
     setEditingRun({ start, end, wordStart, wordEnd });
     // Opening the editor closes any resolve menu (this run's or another run's),
@@ -473,6 +493,7 @@ function Words({
               }
               role={onCorrectRange ? "button" : undefined}
               tabIndex={onCorrectRange ? 0 : undefined}
+              aria-disabled={onCorrectRange && paused ? true : undefined}
               title={
                 onCorrectRange ? "Click to edit this correction" : undefined
               }
@@ -504,6 +525,7 @@ function Words({
                   onAccept={saveRun}
                   onCancel={() => setEditingRun(null)}
                   saving={savingRange}
+                  paused={paused}
                 />
               </span>
             );
@@ -587,7 +609,7 @@ function Words({
           // Don't start a second correction while one is mid-flight — the
           // menu buttons disable themselves, but the underlying words stay
           // clickable, and concurrent PATCHes aren't supported.
-          if (applyingCandidate) return;
+          if (applyingCandidate || paused) return;
           if (hasAlternatives) {
             // Toggle: clicking the highlighted word again closes the menu
             // rather than churning it closed-then-open.
@@ -662,6 +684,7 @@ function Words({
               }
               role={onCorrectRange ? "button" : undefined}
               tabIndex={onCorrectRange ? 0 : undefined}
+              aria-disabled={onCorrectRange && paused ? true : undefined}
               aria-haspopup={
                 onCorrectRange && hasAlternatives ? "menu" : undefined
               }
@@ -692,7 +715,7 @@ function Words({
               <LowConfidenceResolveMenu
                 id={menuId}
                 candidates={diagnosis.alternativeCandidates}
-                applying={applyingCandidate}
+                applying={applyingCandidate || paused}
                 onEdit={editFromMenu}
                 onPickCandidate={applyCandidate}
                 onClose={() => setMenuRun(null)}
@@ -705,6 +728,7 @@ function Words({
                 onAccept={saveRun}
                 onCancel={() => setEditingRun(null)}
                 saving={savingRange}
+                paused={paused}
               />
             )}
           </span>
@@ -722,6 +746,8 @@ interface HistoryPanelProps {
   // Lets the transcript text highlight exactly where a hovered entry's
   // change landed.
   onHoverRange?: (range: { start: number; end: number } | null) => void;
+  // A mark or a combine is being saved: nothing is rolled back meanwhile.
+  paused?: boolean;
 }
 
 function HistoryPanel({
@@ -730,6 +756,7 @@ function HistoryPanel({
   onRollback,
   onRollbackToHistory,
   onHoverRange,
+  paused = false,
 }: HistoryPanelProps) {
   const [pendingIndex, setPendingIndex] = useState<number | "all" | null>(null);
 
@@ -762,7 +789,7 @@ function HistoryPanel({
             size="sm"
             variant="ghost"
             onClick={rollbackAll}
-            disabled={pendingIndex !== null}
+            disabled={pendingIndex !== null || paused}
           >
             <RotateCcw className="size-3.5" />
             Roll back whole section
@@ -794,7 +821,7 @@ function HistoryPanel({
                 <button
                   type="button"
                   onClick={() => rollbackTo(index)}
-                  disabled={pendingIndex !== null}
+                  disabled={pendingIndex !== null || paused}
                   className="text-primary hover:underline disabled:opacity-50"
                 >
                   Roll back to before this
@@ -826,6 +853,8 @@ interface SpeakerRenameFormProps {
   onCancel: () => void;
   error: string | null;
   saving: boolean;
+  // A mark or a combine is being saved: the name can be typed, not saved.
+  paused?: boolean;
 }
 
 function SpeakerRenameForm({
@@ -837,6 +866,7 @@ function SpeakerRenameForm({
   onCancel,
   error,
   saving,
+  paused = false,
 }: SpeakerRenameFormProps) {
   const errorId = `${inputId}-error`;
   return (
@@ -866,14 +896,18 @@ function SpeakerRenameForm({
         // biome-ignore lint/a11y/noAutofocus: opening the editor is an explicit user action
         autoFocus
       />
-      <Button size="sm" onClick={() => onReplace(false)} disabled={saving}>
+      <Button
+        size="sm"
+        onClick={() => onReplace(false)}
+        disabled={saving || paused}
+      >
         Replace one
       </Button>
       <Button
         size="sm"
         variant="outline"
         onClick={() => onReplace(true)}
-        disabled={saving}
+        disabled={saving || paused}
         title={`Rename every section spoken by ${speaker}`}
       >
         Replace all
@@ -913,6 +947,11 @@ interface TranscriptSegmentProps {
   onCombinePrevious?: () => Promise<void> | void;
   onCombineNext?: () => Promise<void> | void;
   combinePending?: boolean;
+  onMarkAnnouncement?: () => Promise<void> | void;
+  markPending?: boolean;
+  // A mark or a combine is being saved on the page: nothing here is saved, and
+  // no editor opened, until it is done.
+  editsPaused?: boolean;
   // The backend still lists this segment under "needs review".
   needsReview?: boolean;
   onRenameSpeaker?: (
@@ -961,6 +1000,9 @@ export function TranscriptSegment({
   onCombinePrevious,
   onCombineNext,
   combinePending = false,
+  onMarkAnnouncement,
+  markPending = false,
+  editsPaused = false,
   needsReview = false,
   onRenameSpeaker,
   isActive,
@@ -969,9 +1011,11 @@ export function TranscriptSegment({
   lowConfidenceThreshold = LOW_CONFIDENCE_THRESHOLD,
 }: TranscriptSegmentProps) {
   const [editing, setEditing] = useState(false);
+  const [editingWords, setEditingWords] = useState(false);
   const [draft, setDraft] = useState(segment.correctedText ?? segment.text);
   const [saving, setSaving] = useState(false);
   const [accepting, setAccepting] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [renamingSpeaker, setRenamingSpeaker] = useState(false);
   const [speakerDraft, setSpeakerDraft] = useState(segment.speaker);
@@ -981,12 +1025,22 @@ export function TranscriptSegment({
   const renameSpeakerButtonRef = useRef<HTMLButtonElement>(null);
   const restoreSpeakerFocus = useRef(false);
   const savingSpeakerRef = useRef(false);
+  // While edits are paused the button is disabled and cannot take focus, so it
+  // gets it back when they resume, unless focus has gone elsewhere by then.
   useEffect(() => {
-    if (!renamingSpeaker && restoreSpeakerFocus.current) {
-      restoreSpeakerFocus.current = false;
+    if (
+      renamingSpeaker ||
+      !restoreSpeakerFocus.current ||
+      marking ||
+      editsPaused
+    ) {
+      return;
+    }
+    restoreSpeakerFocus.current = false;
+    if (document.activeElement === document.body) {
       renameSpeakerButtonRef.current?.focus();
     }
-  }, [renamingSpeaker]);
+  }, [renamingSpeaker, marking, editsPaused]);
   // A "Replace all" saved from another section can rename this one, which
   // would leave an open editor here holding the old name as its draft.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when the speaker changes
@@ -1012,6 +1066,7 @@ export function TranscriptSegment({
     (segment.wordCorrections?.length ?? 0) > 0;
   const hasHistory = (segment.correctionHistory?.length ?? 0) > 0;
   const accepted = segment.accepted ?? false;
+  const markedAsSpeech = segment.kind === "speech";
   // Whether the segment still shows at least one *un-reviewed* orange
   // highlight left to clear. Derived from the SAME pipeline the Words
   // component renders with — alignWordsToDisplayTokens() + buildRuns() — so
@@ -1113,6 +1168,28 @@ export function TranscriptSegment({
     }
   };
 
+  const focusBack = useFocusBackAfterFailure(marking || markPending);
+  const markAnnouncement = async (event: MouseEvent<HTMLButtonElement>) => {
+    const control = event.currentTarget;
+    setMarking(true);
+    try {
+      await onMarkAnnouncement?.();
+    } catch {
+      // The page reports the failure.
+      focusBack(control);
+    } finally {
+      setMarking(false);
+    }
+  };
+
+  // Marking replaces the section, and a draft open in it would go with it: no
+  // mark is offered beside one, and none can be opened while a mark is saved.
+  const canMark =
+    Boolean(onMarkAnnouncement) &&
+    !editing &&
+    !editingWords &&
+    !renamingSpeaker;
+
   const save = async () => {
     const trimmed = draft.trim();
     if (!trimmed || trimmed === displayText) {
@@ -1171,7 +1248,7 @@ export function TranscriptSegment({
       <div className="flex-1 min-w-0">
         {/* Speaker + confidence */}
         <TooltipProvider delayDuration={200}>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
             <span
               className="inline-block w-3 h-3 rounded-sm shrink-0"
               style={{ backgroundColor: segment.speakerColor }}
@@ -1181,9 +1258,10 @@ export function TranscriptSegment({
               <IconButton
                 ref={renameSpeakerButtonRef}
                 onClick={startRenamingSpeaker}
+                disabled={marking || editsPaused}
                 label="Rename speaker"
                 aria-label={`Rename speaker ${segment.speaker}`}
-                className="text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
                 <UserPen className="size-3.5" />
               </IconButton>
@@ -1211,7 +1289,24 @@ export function TranscriptSegment({
                 Accepted
               </span>
             )}
-            <div className="ml-auto flex items-center gap-2">
+            {/* Darker than the muted grey, which is under 4.5:1 on the badge
+                and on a playing section's tint in the light theme. */}
+            {markedAsSpeech && (
+              <span className="text-xs font-medium px-1.5 py-0.5 rounded bg-muted text-foreground/70">
+                Marked as speech
+              </span>
+            )}
+            {markedAsSpeech && canMark && (
+              <button
+                type="button"
+                onClick={markAnnouncement}
+                disabled={marking || markPending}
+                className="text-xs text-foreground/70 underline hover:text-foreground disabled:opacity-50"
+              >
+                Mark as announcement
+              </button>
+            )}
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
               {hasHistory && (
                 <IconButton
                   onClick={() => setShowHistory((v) => !v)}
@@ -1227,7 +1322,7 @@ export function TranscriptSegment({
               {canAccept && !editing && (
                 <IconButton
                   onClick={accept}
-                  disabled={accepting}
+                  disabled={accepting || editsPaused}
                   label="Accept as correct"
                   className="text-emerald-600 hover:text-emerald-700 disabled:opacity-50"
                 >
@@ -1257,10 +1352,21 @@ export function TranscriptSegment({
               {onCorrect && !editing && (
                 <IconButton
                   onClick={startEditing}
+                  disabled={marking || editsPaused}
                   label="Edit section"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50"
                 >
                   <Pencil className="size-3.5" />
+                </IconButton>
+              )}
+              {canMark && !markedAsSpeech && (
+                <IconButton
+                  onClick={markAnnouncement}
+                  disabled={marking || markPending}
+                  label="Mark as announcement"
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  <Megaphone className="size-3.5" />
                 </IconButton>
               )}
             </div>
@@ -1280,6 +1386,7 @@ export function TranscriptSegment({
             onCancel={cancelRenamingSpeaker}
             error={speakerError}
             saving={savingSpeaker}
+            paused={editsPaused}
           />
         )}
 
@@ -1295,7 +1402,7 @@ export function TranscriptSegment({
               autoFocus
             />
             <div className="flex gap-2">
-              <Button size="sm" onClick={save} disabled={saving}>
+              <Button size="sm" onClick={save} disabled={saving || editsPaused}>
                 <Check className="size-3.5" />
                 Save
               </Button>
@@ -1324,6 +1431,8 @@ export function TranscriptSegment({
             onCorrectSegment={onCorrect}
             highlightRange={highlightRange}
             accepted={accepted}
+            paused={editsPaused}
+            onEditingChange={setEditingWords}
           />
         ) : (
           <p className="text-sm leading-relaxed">{displayText}</p>
@@ -1336,6 +1445,7 @@ export function TranscriptSegment({
             onRollback={onRollback}
             onRollbackToHistory={onRollbackToHistory}
             onHoverRange={setHighlightRange}
+            paused={editsPaused}
           />
         )}
 

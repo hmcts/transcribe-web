@@ -2,6 +2,7 @@ import "server-only";
 import type { BackendAuthContext } from "./auth-utils";
 import { multipartFileBody, type UploadFile } from "./multipart";
 import type {
+  AnnouncementLine,
   CorrectionEntry,
   Hearing,
   HearingDay,
@@ -75,6 +76,17 @@ interface BackendDialogueEntry {
   words?: BackendWordInfo[] | null;
   alternatives?: BackendPhraseAlternatives[] | null;
   accepted?: boolean;
+  // DIAAT-458. Absent from an API before it.
+  kind?: string | null;
+  repeat_count?: number | null;
+  repeats?: BackendAnnouncementLine[] | null;
+}
+
+interface BackendAnnouncementLine {
+  text: string;
+  start_time: number;
+  end_time: number;
+  known?: boolean;
 }
 
 interface BackendAccuracy {
@@ -443,6 +455,24 @@ function toAlternatives(
   }));
 }
 
+function toSegmentKind(
+  kind: string | null | undefined
+): TranscriptSegment["kind"] {
+  return kind === "announcement" || kind === "speech" ? kind : undefined;
+}
+
+function toAnnouncementLines(
+  lines: BackendAnnouncementLine[] | null | undefined
+): AnnouncementLine[] | undefined {
+  if (!lines || lines.length === 0) return undefined;
+  return lines.map((line) => ({
+    text: line.text,
+    startTime: line.start_time,
+    endTime: line.end_time,
+    known: line.known ?? true,
+  }));
+}
+
 function toSegments(
   entries: BackendDialogueEntry[] | null
 ): TranscriptSegment[] | undefined {
@@ -463,6 +493,9 @@ function toSegments(
     words: toWords(entry.words),
     alternatives: toAlternatives(entry.alternatives),
     accepted: entry.accepted ?? false,
+    kind: toSegmentKind(entry.kind),
+    repeatCount: entry.repeat_count ?? undefined,
+    repeats: toAnnouncementLines(entry.repeats),
   }));
 }
 
@@ -1015,6 +1048,28 @@ export async function renameSpeaker(
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ speaker, apply_to_all: applyToAll }),
+    },
+    auth
+  );
+  const body: BackendJob = await response.json();
+  return toTranscriptionJob(body);
+}
+
+// DIAAT-458: with `phraseIndex`, only that one time an announcement section
+// was heard becomes speech, and the API divides the section round it.
+export async function setSegmentKind(
+  jobId: string,
+  segmentId: string,
+  kind: "announcement" | "speech",
+  phraseIndex: number | undefined,
+  auth: BackendAuthContext | null
+): Promise<TranscriptionJob> {
+  const response = await backendFetch(
+    `/api/v1/jobs/${encodeURIComponent(jobId)}/segments/${encodeURIComponent(segmentId)}/kind`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, phrase_index: phraseIndex ?? null }),
     },
     auth
   );
