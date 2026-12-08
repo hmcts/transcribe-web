@@ -42,7 +42,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     // DIAAT-428: one day of a hearing with others, while multi_day_hearings is off.
     if (err instanceof BackendApiError && err.status === 403) {
       return NextResponse.json(
-        { error: "This day cannot be deleted at the moment." },
+        { error: "This recording cannot be deleted at the moment." },
         { status: 403 }
       );
     }

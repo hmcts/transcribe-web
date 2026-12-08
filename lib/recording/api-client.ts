@@ -4,6 +4,7 @@ import { multipartFileBody, type UploadFile } from "./multipart";
 import type {
   AnnouncementLine,
   CorrectionEntry,
+  DayPlace,
   Hearing,
   HearingDay,
   HearingStatus,
@@ -133,6 +134,8 @@ interface BackendJob {
   model_display_name: string | null;
   hearing_id?: string | null;
   hearing_date?: string | null;
+  recording_started_at?: string | null;
+  recording_file_index?: number | null;
 }
 
 interface BackendJobList {
@@ -154,7 +157,13 @@ interface BackendHearingFields {
   days_failed: number;
 }
 
-interface BackendHearingDay extends BackendJob {
+interface BackendDayPlace {
+  hearing_day_number?: number | null;
+  recording_number?: number | null;
+  recordings_on_day?: number | null;
+}
+
+interface BackendHearingDay extends BackendJob, BackendDayPlace {
   hearing_id: string;
   hearing_date: string;
   day_number: number;
@@ -164,7 +173,7 @@ interface BackendHearing extends BackendHearingFields {
   days: BackendHearingDay[];
 }
 
-interface BackendHearingDaySummary {
+interface BackendHearingDaySummary extends BackendDayPlace {
   job_id: string;
   day_number: number;
   hearing_date: string;
@@ -177,6 +186,8 @@ interface BackendHearingDaySummary {
   model_identifier: string | null;
   model_display_name: string | null;
   error_message: string | null;
+  recording_started_at?: string | null;
+  recording_file_index?: number | null;
 }
 
 interface BackendHearingSummary extends BackendHearingFields {
@@ -564,6 +575,16 @@ function toTranscriptionJob(job: BackendJob): TranscriptionJob {
     modelDisplayName: job.model_display_name ?? undefined,
     hearingId: job.hearing_id ?? undefined,
     hearingDate: job.hearing_date ?? undefined,
+    recordingStartedAt: job.recording_started_at ?? undefined,
+    recordingFileIndex: job.recording_file_index ?? undefined,
+  };
+}
+
+function toDayPlace(day: BackendDayPlace): DayPlace {
+  return {
+    hearingDayNumber: day.hearing_day_number ?? undefined,
+    recordingNumber: day.recording_number ?? undefined,
+    recordingsOnDay: day.recordings_on_day ?? undefined,
   };
 }
 
@@ -583,6 +604,7 @@ function toHearingStatus(status: string): HearingStatus {
 function toHearingDay(day: BackendHearingDay): HearingDay {
   return {
     ...toTranscriptionJob(day),
+    ...toDayPlace(day),
     hearingId: day.hearing_id,
     hearingDate: day.hearing_date,
     dayNumber: day.day_number,
@@ -632,6 +654,9 @@ function toHearingSummary(hearing: BackendHearingSummary): HearingSummary {
       modelIdentifier: day.model_identifier ?? undefined,
       modelDisplayName: day.model_display_name ?? undefined,
       errorMessage: day.error_message ?? undefined,
+      recordingStartedAt: day.recording_started_at ?? undefined,
+      recordingFileIndex: day.recording_file_index ?? undefined,
+      ...toDayPlace(day),
     })),
   };
 }

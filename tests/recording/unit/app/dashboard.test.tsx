@@ -163,6 +163,7 @@ describe("DashboardPage", () => {
                   day("hearing-1", "day1.wav"),
                   day("job-2", "day2.wav", {
                     dayNumber: 2,
+                    hearingDate: "2026-07-02",
                     status: "PROCESSING",
                     progressPercent: 20,
                   }),
@@ -203,7 +204,11 @@ describe("DashboardPage", () => {
               {
                 ...hearing("hearing-1", "PA/00001/2026", [
                   day("hearing-1", "day1.wav", { status: "FAILED" }),
-                  day("job-2", "day2.wav", { dayNumber: 2, status: "FAILED" }),
+                  day("job-2", "day2.wav", {
+                    dayNumber: 2,
+                    hearingDate: "2026-07-02",
+                    status: "FAILED",
+                  }),
                 ]),
                 status: "failed",
                 daysComplete: 0,
@@ -221,6 +226,47 @@ describe("DashboardPage", () => {
     );
     expect(screen.getByText("Transcripts (0)")).toBeDefined();
     expect(screen.getByText("2 days failed")).toBeDefined();
+  });
+
+  // DIAAT-459: Transcripts by when the hearings sat, Uploads by upload.
+  it("lists Transcripts by hearing date and Uploads by upload, newest first", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            hearings: [
+              hearing("late-upload", "PA/00001/2026", [
+                day("late-upload", "a.wav", {
+                  hearingDate: "2026-06-01",
+                  uploadedAt: "2026-07-02T09:00:00Z",
+                }),
+              ]),
+              hearing("early-upload", "PA/00002/2026", [
+                day("early-upload", "b.wav", {
+                  hearingDate: "2026-06-30",
+                  uploadedAt: "2026-07-01T09:00:00Z",
+                }),
+              ]),
+            ],
+          }),
+      })
+    );
+
+    render(<DashboardPage />);
+
+    await waitFor(() =>
+      expect(screen.getAllByText("PA/00001/2026")).toHaveLength(2)
+    );
+    const [transcripts, uploads] = screen.getAllByRole("table");
+    const firstCells = (table: HTMLElement) =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0].textContent);
+    expect(firstCells(transcripts)).toEqual(["PA/00002/2026", "PA/00001/2026"]);
+    expect(firstCells(uploads)).toEqual(["PA/00001/2026", "PA/00002/2026"]);
   });
 
   describe("polling", () => {

@@ -1,3 +1,4 @@
+import { counted, countUnit } from "./recording-label";
 import type {
   HearingDaySummary,
   HearingSummary,
@@ -72,6 +73,9 @@ export function hearingRow(hearing: HearingSummary): HearingRow {
       transcriptionDurationSeconds: first.transcriptionDurationSeconds,
       modelIdentifier: first.modelIdentifier,
       modelDisplayName: first.modelDisplayName,
+      hearingDate: first.hearingDate,
+      recordingStartedAt: first.recordingStartedAt,
+      recordingFileIndex: first.recordingFileIndex,
     };
   }
   const inFlight = dayInFlight(hearing.days);
@@ -110,8 +114,9 @@ export function hasTranscript(row: HearingRow): boolean {
   return countDays(row, "COMPLETED") > 0;
 }
 
-function daysCompleteText(complete: number, total: number): string {
-  return `${complete} of ${total} days complete`;
+function daysCompleteText(row: HearingRow, complete: number): string {
+  const days = row.days ?? [];
+  return `${complete} of ${counted(days.length, countUnit(days))} complete`;
 }
 
 /**
@@ -128,8 +133,7 @@ export function transcriptRow(row: HearingRow): HearingRow {
     ...row,
     status: "COMPLETED",
     inFlightDay: undefined,
-    statusLabel:
-      complete < total ? daysCompleteText(complete, total) : undefined,
+    statusLabel: complete < total ? daysCompleteText(row, complete) : undefined,
   };
 }
 
@@ -142,15 +146,33 @@ export function dayStatusNotes(row: HearingRow): DayStatusNote[] {
   const notes: DayStatusNote[] = [];
   if (complete > 0 && complete < total && !row.statusLabel) {
     notes.push({
-      text: daysCompleteText(complete, total),
+      text: daysCompleteText(row, complete),
       tone: "neutral",
     });
   }
   if (failed > 0) {
     notes.push({
-      text: `${failed} ${failed === 1 ? "day" : "days"} failed`,
+      text: `${counted(failed, countUnit(row.days))} failed`,
       tone: "error",
     });
   }
   return notes;
+}
+
+function lastSitting(row: HearingRow): { date: string; at: number } {
+  const last = row.days ? row.days[row.days.length - 1] : row;
+  const started = last.recordingStartedAt
+    ? new Date(last.recordingStartedAt).getTime()
+    : Number.NaN;
+  return {
+    date: last.hearingDate ?? "",
+    at: Number.isNaN(started) ? new Date(last.uploadedAt).getTime() : started,
+  };
+}
+
+export function compareHearingDates(a: HearingRow, b: HearingRow): number {
+  const first = lastSitting(a);
+  const second = lastSitting(b);
+  if (first.date !== second.date) return first.date < second.date ? -1 : 1;
+  return first.at - second.at;
 }

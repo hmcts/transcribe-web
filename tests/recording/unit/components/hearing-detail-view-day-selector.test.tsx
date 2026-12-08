@@ -88,7 +88,7 @@ const selector = () =>
   screen.getByRole("combobox", { name: "Show" }) as HTMLSelectElement;
 
 const daySection = (n: number) =>
-  screen.getByRole("region", { name: `Day ${n}` });
+  screen.getByRole("region", { name: new RegExp(`^Day ${n},`) });
 
 // A collapsed day keeps its heading; its transcript stays mounted but hidden.
 const isExpanded = (n: number) =>
@@ -144,7 +144,7 @@ describe("the day selector", () => {
 
     expect([1, 2, 3].map(isExpanded)).toEqual([false, true, false]);
     expect(
-      within(daySection(1)).getByRole("heading", { name: "Day 1" })
+      within(daySection(1)).getByRole("heading", { name: /^Day 1,/ })
     ).toBeDefined();
     expect(audioSrc(container)).toBe("/api/audio/day-2");
     expect(screen.getByText("Day 2", { selector: "aside p" })).toBeDefined();
@@ -254,7 +254,7 @@ describe("the day selector", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Day 3" })).toBeNull()
+      expect(screen.queryByRole("region", { name: /^Day 3,/ })).toBeNull()
     );
     expect(selector().value).toBe("all");
     expect(selector().selectedOptions[0].textContent).toBe("All");

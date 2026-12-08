@@ -146,3 +146,28 @@ describe("the dropzone's size check", () => {
     expect(screen.queryByText(/Selected:/)).toBeNull();
   });
 });
+
+// DIAAT-459: a refused file takes its name's date with it.
+describe("the date of a refused file", () => {
+  it("goes back to the date typed when a file over the limit follows a named one", async () => {
+    const fetchMock = limitIs({ ok: true, body: { max_upload_bytes: GIB } });
+    render(<AudioUpload onUpload={vi.fn()} askHearingDate />);
+    await waitFor(() => expect(fetchMock).toHaveReturned());
+    await new Promise((resolve) => setTimeout(resolve));
+    const date = screen.getByLabelText(
+      "Date of the hearing"
+    ) as HTMLInputElement;
+    fireEvent.change(date, { target: { value: "2026-11-30" } });
+
+    choose(
+      fileOfSize(10, "ABC1-000-1234567-2024_2026-12-01-14.05.30.000-UTC_0.mp3")
+    );
+    await waitFor(() => expect(date.value).toBe("2026-12-01"));
+    choose(fileOfSize(GIB + 1));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(date.value).toBe("2026-11-30");
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.queryByText(/Selected:/)).toBeNull();
+  });
+});

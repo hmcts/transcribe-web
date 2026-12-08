@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  compareHearingDates,
   dayStatusNotes,
   hasTranscript,
   hearingRow,
@@ -61,6 +62,7 @@ describe("hearingRow of a one-day hearing", () => {
       transcriptionDurationSeconds: 10,
       modelIdentifier: "m",
       modelDisplayName: "Base model",
+      hearingDate: "2026-11-10",
     });
   });
 
@@ -332,6 +334,83 @@ describe("the days of a hearing row", () => {
       expect(
         isInFlight(hearingRow(hearing([day(), { ...day2, ...failed }])))
       ).toBe(false);
+    });
+  });
+});
+
+// DIAAT-459: a day of the hearing is a date.
+describe("hearing rows by date", () => {
+  const STARTED = "2026-11-10T14:05:30+00:00";
+
+  it("gives a one-day row the date and what the file name says", () => {
+    const row = hearingRow(
+      hearing([day({ recordingStartedAt: STARTED, recordingFileIndex: 1 })])
+    );
+    expect([
+      row.hearingDate,
+      row.recordingStartedAt,
+      row.recordingFileIndex,
+    ]).toEqual(["2026-11-10", STARTED, 1]);
+  });
+
+  it("counts recordings, not days, once a date has several", () => {
+    const sameDate = day({ jobId: "job-2", dayNumber: 2 });
+    const failed = day({ jobId: "job-3", dayNumber: 3, status: "FAILED" });
+    const running = day({
+      jobId: "job-4",
+      dayNumber: 4,
+      hearingDate: "2026-11-11",
+      status: "PROCESSING",
+    });
+    const row = transcriptRow(
+      hearingRow(hearing([day(), sameDate, failed, running]))
+    );
+    expect(row.statusLabel).toBe("2 of 4 recordings complete");
+    expect(dayStatusNotes(row)).toEqual([
+      { text: "1 recording failed", tone: "error" },
+    ]);
+  });
+
+  describe("compareHearingDates", () => {
+    const one = (hearingDate: string, uploadedAt: string, started?: string) =>
+      hearingRow(
+        hearing([day({ hearingDate, uploadedAt, recordingStartedAt: started })])
+      );
+
+    it("orders rows by date, then by when the recording started", () => {
+      const rows = [
+        one("2026-11-11", "2026-11-12T09:00:00Z", "2026-11-11T09:00:00Z"),
+        one("2026-11-10", "2026-11-13T09:00:00Z", "2026-11-10T14:00:00Z"),
+        one("2026-11-10", "2026-11-14T09:00:00Z", "2026-11-10T10:00:00Z"),
+      ];
+      expect(
+        [...rows].sort(compareHearingDates).map((r) => r.recordingStartedAt)
+      ).toEqual([
+        "2026-11-10T10:00:00Z",
+        "2026-11-10T14:00:00Z",
+        "2026-11-11T09:00:00Z",
+      ]);
+    });
+
+    it("goes by the upload of a recording whose name says no time", () => {
+      const named = one(
+        "2026-11-10",
+        "2026-11-12T09:00:00Z",
+        "2026-11-10T14:00:00Z"
+      );
+      const unnamed = one("2026-11-10", "2026-11-10T12:00:00Z");
+      expect(compareHearingDates(unnamed, named)).toBeLessThan(0);
+    });
+
+    it("takes a hearing of several days by its last day", () => {
+      const several = hearingRow(
+        hearing([
+          day({ hearingDate: "2026-11-01" }),
+          day({ jobId: "job-2", dayNumber: 2, hearingDate: "2026-11-12" }),
+        ])
+      );
+      const between = one("2026-11-11", "2026-11-11T09:00:00Z");
+      expect(compareHearingDates(between, several)).toBeLessThan(0);
     });
   });
 });
