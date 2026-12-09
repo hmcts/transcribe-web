@@ -35,6 +35,8 @@ const ALLOWED_ROLE_VALUES: Record<string, string> = {
   "components/audio/dictation/dictation.tsx": "a speaker label",
   "lib/recording/mock-data.ts": "a speaker label in demo data",
   "lib/recording/word-alignment.ts": "an example word in a comment",
+  // {{Judge}}: the placeholder written text prints the signed-in judge's name with.
+  "lib/template-values.ts": "a placeholder's name",
 };
 
 const ROLE_VALUE =

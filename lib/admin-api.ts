@@ -245,3 +245,146 @@ export async function updateAnonymityStatus(
     { method: "PUT", body: JSON.stringify(payload) }
   );
 }
+
+// ---------------------------------------------------------------------------
+// Content lists: the jurisdiction's own lists of wording for its templates (Hearing
+// types, Documents considered...), each with parts and items. The built-in lists
+// (legal frameworks; hearing types and anonymity with the decision template) come
+// with them, and are edited in their own sections.
+// ---------------------------------------------------------------------------
+
+export type ContentPartKind = "short_text" | "long_text" | "lines";
+
+export interface ContentListPart {
+  id: string;
+  name: string;
+  /** The Word box tag a template prints it in when the box is named after it. */
+  tag: string;
+  kind: ContentPartKind;
+}
+
+export interface ContentListItem {
+  id: string;
+  title: string;
+  /** Part id: its text, or its lines. */
+  values: Record<string, string | string[]>;
+  /** No longer offered to judges; decisions that chose it still make their document. */
+  retired: boolean;
+}
+
+export interface ContentList {
+  id: string;
+  name: string;
+  built_in: boolean;
+  parts: ContentListPart[];
+  items: ContentListItem[];
+  /** The templates that choose from it, and that print each part (by part id). */
+  used_by: string[];
+  parts_used_by: Record<string, string[]>;
+}
+
+/** A part as sent: a new one has no id yet, and its tag is made from its name. */
+export interface ContentPartWrite {
+  id?: string;
+  name: string;
+  tag?: string;
+  kind: ContentPartKind;
+}
+
+export interface ContentItemWrite {
+  title: string;
+  values: Record<string, string | string[]>;
+  retired: boolean;
+}
+
+const LISTS = "/admin/document-content/lists";
+const listPath = (id: string) => `${LISTS}/${encodeURIComponent(id)}`;
+
+async function listRequest<T>(
+  endpoint: string,
+  options?: RequestInit
+): Promise<T> {
+  const response = await apiClient.request<T>(endpoint, options);
+  if (response.error) throw failure({ ...response, error: response.error });
+  return response.data as T;
+}
+
+/** The jurisdiction's content lists, built-in ones first; null from an API from
+ * before them. */
+export async function fetchContentLists(): Promise<ContentList[] | null> {
+  const response = await apiClient.request<{ lists: ContentList[] }>(LISTS, {
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (response.error) throw failure({ ...response, error: response.error });
+  return response.data?.lists ?? [];
+}
+
+export function createContentList(body: {
+  name: string;
+  parts: ContentPartWrite[];
+}): Promise<ContentList> {
+  return listRequest(LISTS, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updateContentList(
+  id: string,
+  body: { name: string; parts: ContentPartWrite[] }
+): Promise<ContentList> {
+  return listRequest(listPath(id), {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteContentList(id: string): Promise<void> {
+  return listRequest(listPath(id), { method: "DELETE" });
+}
+
+export function createContentItem(
+  listId: string,
+  body: ContentItemWrite
+): Promise<ContentListItem> {
+  return listRequest(`${listPath(listId)}/items`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateContentItem(
+  listId: string,
+  itemId: string,
+  body: ContentItemWrite
+): Promise<ContentListItem> {
+  return listRequest(
+    `${listPath(listId)}/items/${encodeURIComponent(itemId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function deleteContentItem(
+  listId: string,
+  itemId: string
+): Promise<void> {
+  return listRequest(
+    `${listPath(listId)}/items/${encodeURIComponent(itemId)}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+/** The list's items in a new order: the order judges see them in, and documents
+ * print them in. */
+export function orderContentItems(
+  listId: string,
+  itemIds: string[]
+): Promise<void> {
+  return listRequest(`${listPath(listId)}/order`, {
+    method: "PUT",
+    body: JSON.stringify({ item_ids: itemIds }),
+  });
+}

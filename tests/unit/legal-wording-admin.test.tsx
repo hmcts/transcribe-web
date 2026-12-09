@@ -91,9 +91,13 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     const banner = await screen.findByText(/Editing the legal wording of/);
     expect(banner.textContent).toContain("Decision Tribunal (DT)");
     expect(screen.getByText("Credibility")).toBeTruthy();
-    // One read, of the one route; the tab's jurisdiction travels as its header.
-    expect(request).toHaveBeenCalledTimes(1);
+    // One read of its wording, and one of its content lists; the tab's jurisdiction
+    // travels as their header.
+    expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenCalledWith("/admin/document-content", undefined);
+    expect(request).toHaveBeenCalledWith("/admin/document-content/lists", {
+      cache: "no-store",
+    });
     expect(screen.queryByText(/has no legal frameworks yet/)).toBeNull();
   });
 
@@ -174,7 +178,7 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
 
     expect(
       await screen.findByText(
-        /uses its own templates, so only its legal frameworks/
+        /uses its own templates, so its legal frameworks and its own content lists/
       )
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Credibility" })).toBeTruthy();

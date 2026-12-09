@@ -14,6 +14,7 @@ import { apiClient } from "@/lib/api-client";
 import type {
   AdminTemplate,
   AvailableTemplate,
+  TemplateContentList,
   TemplateField,
 } from "@/lib/templates-api";
 
@@ -61,6 +62,30 @@ const field = (
   source: null,
   ...change,
 });
+
+/** The jurisdiction's content lists, as the template's administrator sees them. */
+const LISTS: TemplateContentList[] = [
+  {
+    id: "legal_frameworks",
+    name: "Legal frameworks",
+    built_in: true,
+    parts: [],
+    items: [],
+  },
+  {
+    id: "hearings",
+    name: "Hearings",
+    built_in: false,
+    parts: [
+      { id: "wording", name: "Wording", tag: "Wording", kind: "long_text" },
+      { id: "rooms", name: "Rooms", tag: "Rooms", kind: "lines" },
+    ],
+    items: [
+      { id: "cvp", title: "Video (CVP)", retired: false },
+      { id: "in_person", title: "In person", retired: true },
+    ],
+  },
+];
 
 const UPLOADED: AdminTemplate = {
   id: "t1",
@@ -115,7 +140,10 @@ const formOf = (template: AdminTemplate): AvailableTemplate => ({
   name: template.name,
   service: template.service,
   fields: template.fields.flatMap((f) =>
-    f.type === "dictated" || f.type === "benchnotes"
+    f.type === "dictated" ||
+    f.type === "written" ||
+    f.type === "from_list" ||
+    f.type === "benchnotes"
       ? []
       : [
           {
@@ -143,6 +171,8 @@ function serve(
       const method = options?.method ?? "GET";
       if (endpoint === "/admin/jurisdictions/ET/templates" && method === "GET")
         return { data: list };
+      if (endpoint === "/admin/jurisdictions/ET/content-lists")
+        return { data: LISTS };
       if (
         endpoint.startsWith("/admin/jurisdictions/ET/templates") &&
         !endpoint.endsWith("/preview") &&
@@ -386,7 +416,7 @@ describe("TemplatesEditor", () => {
     );
   });
 
-  it("asks what BenchNotes fills a field with", async () => {
+  it("groups the types: the questions the judge answers, then what BenchNotes fills in", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
     const fields = await open(user);
@@ -394,83 +424,158 @@ describe("TemplatesEditor", () => {
     await user.click(
       within(fields).getByRole("combobox", { name: "Type of Reference" })
     );
-    await user.click(
-      await screen.findByRole("option", { name: "Filled by BenchNotes" })
-    );
+    expect(
+      (await screen.findAllByRole("option")).map((o) => o.textContent)
+    ).toEqual([
+      "Short text",
+      "Long text",
+      "Date",
+      "Number",
+      "Yes / No",
+      "Choose one",
+      "Choose several",
+      "Text written here",
+      "From a list",
+      "Dictated section",
+    ]);
+    screen.getByText("Questions the judge answers");
+    screen.getByText("Filled in by BenchNotes");
+    await user.click(screen.getByRole("option", { name: "Text written here" }));
     // Like the dictated judgment, it is no longer asked of the judge.
     expect(within(fields).getAllByText("Not asked")).toHaveLength(2);
     await user.click(
-      within(fields).getByRole("combobox", {
-        name: "What BenchNotes fills Reference with",
-      })
+      within(fields).getByLabelText("Text of paragraph 1 of Reference")
     );
-    await user.click(await screen.findByRole("option", { name: "The year" }));
+    await user.paste("Heard in {{Jurisdiction}}.");
     await user.click(within(fields).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0].fields[0]).toMatchObject({
-      type: "benchnotes",
-      source: "year",
+      type: "written",
+      source: null,
+      rules: [{ field: "", answer: "", text: "Heard in {{Jurisdiction}}." }],
     });
   });
 
-  it("maps the legal framework text into a box, with what to print when none is chosen (DIAAT-415)", async () => {
+  it("chooses a question's options from a content list, and prints a part of the items chosen", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
     const fields = await open(user);
 
+    // The question offers the list's items, not typed options.
+    await user.click(
+      within(fields).getByRole("combobox", { name: "Options of Party1Title" })
+    );
+    await user.click(await screen.findByRole("option", { name: "Hearings" }));
+    expect(
+      within(fields).queryByLabelText("Options for Party1Title")
+    ).toBeNull();
+
+    // Another box prints the wording of the items chosen in it.
     await user.click(
       within(fields).getByRole("combobox", { name: "Type of Reference" })
     );
-    await user.click(
-      await screen.findByRole("option", { name: "Filled by BenchNotes" })
-    );
-    expect(
-      within(fields).queryByLabelText("When no legal framework is chosen, print")
-    ).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "From a list" }));
     await user.click(
       within(fields).getByRole("combobox", {
-        name: "What BenchNotes fills Reference with",
+        name: "Question whose items Reference prints",
       })
     );
+    await user.click(await screen.findByRole("option", { name: "Party1Title" }));
     await user.click(
-      await screen.findByRole("option", {
-        name: "Legal framework text (of the legal issues chosen)",
+      within(fields).getByRole("combobox", { name: "What Reference prints" })
+    );
+    expect(
+      (await screen.findAllByRole("option")).map((o) => o.textContent)
+    ).toEqual(["Their titles", "Wording (long text)", "Rooms (lines)"]);
+    await user.click(
+      screen.getByRole("option", { name: "Wording (long text)" })
+    );
+    // Long text is printed under a heading, not on one line.
+    expect(
+      within(fields).queryByRole("combobox", {
+        name: "How Reference prints several",
       })
-    );
+    ).toBeNull();
     await user.click(
-      within(fields).getByLabelText("When no legal framework is chosen, print")
+      within(fields).getByRole("combobox", { name: "Heading of Reference" })
     );
-    await user.paste("No legal framework applies.");
+    await user.click(await screen.findByRole("option", { name: "Its title" }));
+    const reference = within(fields)
+      .getByRole("combobox", { name: "What Reference prints" })
+      .closest("td") as HTMLElement;
+    await user.click(within(reference).getByLabelText("Text before it (optional)"));
+    await user.paste("The hearing:");
+    await user.click(
+      within(reference).getByLabelText("When nothing is chosen, print (optional)")
+    );
+    await user.paste("No hearing.");
     await user.click(within(fields).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0].fields[0]).toMatchObject({
-      type: "benchnotes",
-      source: "legal_framework",
-      empty_text: "No legal framework applies.",
+    const [printed, question] = puts()[0].fields;
+    expect(printed).toMatchObject({
+      type: "from_list",
+      required: false,
+      question: "Party1Title",
+      part: "wording",
+      heading: "title",
+      text_before: "The hearing:",
+      empty_text: "No hearing.",
     });
+    expect(question).toMatchObject({
+      type: "dropdown",
+      content_list: "hearings",
+      options: [],
+    });
+    expect(question).not.toHaveProperty("question");
   });
 
-  it("offers the judge's name as a type, saved as text starting with it (DIAAT-438)", async () => {
+  it("drops a list's print settings when the question goes back to typed options, and asks Choose one for no layout", async () => {
+    serve([UPLOADED]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    const party = within(fields)
+      .getByRole("combobox", { name: "Options of Party1Title" })
+      .closest("td") as HTMLElement;
+
+    await user.click(
+      within(party).getByRole("combobox", { name: "Options of Party1Title" })
+    );
+    await user.click(await screen.findByRole("option", { name: "Hearings" }));
+    // One answer: nothing several to lay out.
+    expect(
+      within(party).queryByRole("combobox", {
+        name: "How Party1Title prints several",
+      })
+    ).toBeNull();
+    await user.click(within(party).getByLabelText("Text before it (optional)"));
+    await user.paste("Heard:");
+    await user.click(
+      within(party).getByRole("combobox", { name: "Options of Party1Title" })
+    );
+    await user.click(await screen.findByRole("option", { name: "Typed here" }));
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    const saved = puts()[0].fields[1];
+    expect(saved).toMatchObject({ type: "dropdown", options: ["Claimant", "Respondent"] });
+    expect(saved).not.toHaveProperty("content_list");
+    expect(saved).not.toHaveProperty("text_before");
+  });
+
+  it("starts a short text with the signed-in judge's name, saved only when ticked (DIAAT-438)", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
     const fields = await open(user);
 
-    // No separate tick box any more: it is a type.
-    expect(
-      within(fields).queryByRole("checkbox", { name: /judge's name/ })
-    ).toBeNull();
+    const reference = within(fields)
+      .getByRole("combobox", { name: "Type of Reference" })
+      .closest("tr") as HTMLElement;
     await user.click(
-      within(fields).getByRole("combobox", { name: "Type of Reference" })
-    );
-    await user.click(
-      await screen.findByRole("option", {
-        name: "Signed-in judge's name (they can change it)",
+      within(reference).getByRole("checkbox", {
+        name: "Start with the signed-in judge's name (they can change it)",
       })
-    );
-    within(fields).getByText(
-      "The form starts with the signed-in judge's name. They can change it."
     );
     await user.click(within(fields).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
@@ -526,7 +631,7 @@ describe("TemplatesEditor", () => {
     expect(puts()[0].fields[0]).not.toHaveProperty("hide_label");
   });
 
-  it("shows a field saved with the judge's name as that type, and drops it for another (DIAAT-438)", async () => {
+  it("shows a short text saved with the judge's name ticked, and drops it once unticked (DIAAT-438)", async () => {
     serve([
       {
         ...UPLOADED,
@@ -542,16 +647,20 @@ describe("TemplatesEditor", () => {
     const type = within(fields).getByRole("combobox", {
       name: "Type of Reference",
     });
-    expect(type.textContent).toBe("Signed-in judge's name (they can change it)");
-    await user.click(type);
-    await user.click(await screen.findByRole("option", { name: "Text" }));
+    expect(type.textContent).toBe("Short text");
+    const judge = within(type.closest("tr") as HTMLElement).getByRole(
+      "checkbox",
+      { name: "Start with the signed-in judge's name (they can change it)" }
+    );
+    expect(judge.getAttribute("aria-checked")).toBe("true");
+    await user.click(judge);
     await user.click(within(fields).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0].fields[0]).toMatchObject({ type: "text" });
     expect(puts()[0].fields[0]).not.toHaveProperty("prefill");
   });
 
-  it("prints text depending on an answer, by rules in order (DIAAT-411)", async () => {
+  it("prints written paragraphs in order, always or depending on an answer (DIAAT-411)", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
     const fields = await open(user);
@@ -560,49 +669,61 @@ describe("TemplatesEditor", () => {
       within(fields).getByRole("combobox", { name: "Type of Reference" })
     );
     await user.click(
-      await screen.findByRole("option", { name: "Filled by BenchNotes" })
+      await screen.findByRole("option", { name: "Text written here" })
+    );
+    // A first paragraph, printed always: no answer to choose.
+    expect(
+      within(fields).getByRole("combobox", {
+        name: "When paragraph 1 of Reference prints",
+      }).textContent
+    ).toBe("Always");
+    expect(
+      within(fields).queryByRole("combobox", {
+        name: "Answer of paragraph 1 of Reference",
+      })
+    ).toBeNull();
+    await user.click(
+      within(fields).getByLabelText("Text of paragraph 1 of Reference")
+    );
+    await user.paste("The hearing took place.");
+    // A second, printed only with an answer.
+    await user.click(
+      within(fields).getByRole("button", { name: "Add a paragraph" })
     );
     await user.click(
       within(fields).getByRole("combobox", {
-        name: "What BenchNotes fills Reference with",
+        name: "When paragraph 2 of Reference prints",
       })
     );
     await user.click(
-      await screen.findByRole("option", { name: "Text depending on an answer" })
+      await screen.findByRole("option", { name: "When Party1Title is answered" })
     );
-    // A first rule to fill in; its answers are its question's.
-    const answer = within(fields).getByRole("combobox", {
-      name: "Answer of rule 1 of Reference",
-    });
-    expect(answer.hasAttribute("disabled")).toBe(true);
     await user.click(
       within(fields).getByRole("combobox", {
-        name: "Question of rule 1 of Reference",
+        name: "Answer of paragraph 2 of Reference",
       })
     );
-    await user.click(
-      await screen.findByRole("option", { name: "Party1Title" })
-    );
-    await user.click(answer);
     await user.click(await screen.findByRole("option", { name: "Respondent" }));
     await user.click(
-      within(fields).getByLabelText("Text of rule 1 of Reference")
+      within(fields).getByLabelText("Text of paragraph 2 of Reference")
     );
     await user.paste("The respondent did not attend. [REASONS]");
-    // A second rule, then removed.
+    // A third, then removed.
     await user.click(
-      within(fields).getByRole("button", { name: "Add a rule" })
+      within(fields).getByRole("button", { name: "Add a paragraph" })
     );
     await user.click(
-      within(fields).getByRole("button", { name: "Remove rule 2 of Reference" })
+      within(fields).getByRole("button", {
+        name: "Remove paragraph 3 of Reference",
+      })
     );
     await user.click(within(fields).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0].fields[0]).toMatchObject({
-      type: "benchnotes",
-      source: "answer_text",
+      type: "written",
       rules: [
+        { field: "", answer: "", text: "The hearing took place." },
         {
           field: "Party1Title",
           answer: "Respondent",
@@ -610,19 +731,50 @@ describe("TemplatesEditor", () => {
         },
       ],
     });
-    // Other fields are saved with no rules.
+    // Other fields are saved with no paragraphs.
     expect(puts()[0].fields[1]).not.toHaveProperty("rules");
   });
 
-  it("shows a rule's answer as unchosen once its question changes, and a removed rule's choices go with it (DIAAT-411)", async () => {
+  it("offers a list question's items as the answers a paragraph depends on", async () => {
     serve([
       {
         ...UPLOADED,
         fields: [
           field("Reference", {
-            type: "benchnotes",
+            type: "written",
             required: false,
-            source: "answer_text",
+            rules: [{ field: "Party1Title", answer: "cvp", text: "By video." }],
+          }),
+          field("Party1Title", {
+            type: "dropdown",
+            options: [],
+            content_list: "hearings",
+          }),
+          UPLOADED.fields[2],
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    const answer = within(fields).getByRole("combobox", {
+      name: "Answer of paragraph 1 of Reference",
+    });
+    expect(answer.textContent).toBe("Video (CVP)");
+    await user.click(answer);
+    expect(
+      (await screen.findAllByRole("option")).map((o) => o.textContent)
+    ).toEqual(["Video (CVP)", "In person (retired)"]);
+  });
+
+  it("shows a paragraph's answer as unchosen once its question changes, and a removed paragraph's choices go with it (DIAAT-411)", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          field("Reference", {
+            type: "written",
+            required: false,
             rules: [
               { field: "Party1Title", answer: "Respondent", text: "One." },
               { field: "", answer: "", text: "" },
@@ -636,36 +788,39 @@ describe("TemplatesEditor", () => {
     const user = userEvent.setup();
     const fields = await open(user);
     const answerOf = (n: number) =>
-      within(fields).getByRole("combobox", {
-        name: `Answer of rule ${n} of Reference`,
+      within(fields).queryByRole("combobox", {
+        name: `Answer of paragraph ${n} of Reference`,
       });
-    const questionOf = (n: number) =>
+    const whenOf = (n: number) =>
       within(fields).getByRole("combobox", {
-        name: `Question of rule ${n} of Reference`,
+        name: `When paragraph ${n} of Reference prints`,
       });
-    expect(answerOf(1).textContent).toBe("Respondent");
+    expect(answerOf(1)?.textContent).toBe("Respondent");
 
-    await user.click(questionOf(1));
-    await user.click(await screen.findByRole("option", { name: "Agreed" }));
-    expect(answerOf(1).textContent).toBe("has the answer");
-
-    // Rule 1 removed: the blank rule takes its place, blank.
+    await user.click(whenOf(1));
     await user.click(
-      within(fields).getByRole("button", { name: "Remove rule 1 of Reference" })
+      await screen.findByRole("option", { name: "When Agreed is answered" })
     );
-    expect(questionOf(1).textContent).toBe("When the question");
-    expect(answerOf(1).textContent).toBe("has the answer");
+    expect(answerOf(1)?.textContent).toBe("with the answer");
+
+    // Paragraph 1 removed: the blank one takes its place, printed always.
+    await user.click(
+      within(fields).getByRole("button", {
+        name: "Remove paragraph 1 of Reference",
+      })
+    );
+    expect(whenOf(1).textContent).toBe("Always");
+    expect(answerOf(1)).toBeNull();
   });
 
-  it("inserts a question's answer into a rule's text where the cursor is (DIAAT-412)", async () => {
+  it("inserts a question's answer, or what BenchNotes knows, into a paragraph where the cursor is (DIAAT-412)", async () => {
     serve([
       {
         ...UPLOADED,
         fields: [
           field("Reference", {
-            type: "benchnotes",
+            type: "written",
             required: false,
-            source: "answer_text",
             rules: [
               { field: "Party1Title", answer: "Respondent", text: ", Counsel" },
             ],
@@ -683,12 +838,12 @@ describe("TemplatesEditor", () => {
     const user = userEvent.setup();
     const fields = await open(user);
     const text = within(fields).getByLabelText(
-      "Text of rule 1 of Reference"
+      "Text of paragraph 1 of Reference"
     ) as HTMLTextAreaElement;
     text.setSelectionRange(0, 0);
 
     const add = within(fields).getByRole("combobox", {
-      name: "Add a judge's answer to rule 1 of Reference",
+      name: "Add an answer or value to paragraph 1 of Reference",
     });
     // What it is for, read with it.
     expect(
@@ -696,44 +851,49 @@ describe("TemplatesEditor", () => {
         .getElementById(add.getAttribute("aria-describedby") ?? "")
         ?.textContent?.replace(/\s+/g, " ")
     ).toBe(
-      "Puts the judge's answer to another question into this text where your cursor is, for example their name or the hearing date. It shows here as {{tag}} and the answer replaces it in the document."
+      "Puts the judge's answer to another question, or something BenchNotes knows, into this text where your cursor is. It shows here as {{name}} and is replaced in the document."
     );
     await user.click(add);
-    // Only the questions the judge answers: not the dictated text, nor itself.
+    // The questions the judge answers (not the dictated text, nor itself), then what
+    // BenchNotes knows.
     expect(
       (await screen.findAllByRole("option")).map((o) => o.textContent)
-    ).toEqual(["First party", "Representative's name"]);
+    ).toEqual([
+      "First party",
+      "Representative's name",
+      "The signed-in judge's name",
+      "The jurisdiction's name",
+      "This year",
+      "Today's date",
+    ]);
     await user.click(
       screen.getByRole("option", { name: "Representative's name" })
     );
     expect(text.value).toBe("{{RepName}}, Counsel");
-    // The next answer goes after it, not at the end.
+    // The next goes after it, not at the end.
     await user.click(
       within(fields).getByRole("combobox", {
-        name: "Add a judge's answer to rule 1 of Reference",
+        name: "Add an answer or value to paragraph 1 of Reference",
       })
     );
-    await user.click(
-      await screen.findByRole("option", { name: "First party" })
-    );
-    expect(text.value).toBe("{{RepName}}{{Party1Title}}, Counsel");
+    await user.click(await screen.findByRole("option", { name: "Today's date" }));
+    expect(text.value).toBe("{{RepName}}{{Today}}, Counsel");
     await user.click(within(fields).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0].fields[0].rules[0].text).toBe(
-      "{{RepName}}{{Party1Title}}, Counsel"
+      "{{RepName}}{{Today}}, Counsel"
     );
   });
 
-  it("inserts an answer at the end of a saved rule's text the admin has not clicked into (DIAAT-412)", async () => {
+  it("inserts an answer at the end of a saved paragraph the admin has not clicked into (DIAAT-412)", async () => {
     serve([
       {
         ...UPLOADED,
         fields: [
           field("Reference", {
-            type: "benchnotes",
+            type: "written",
             required: false,
-            source: "answer_text",
             rules: [
               { field: "Party1Title", answer: "Respondent", text: "Counsel: " },
             ],
@@ -748,7 +908,7 @@ describe("TemplatesEditor", () => {
 
     await user.click(
       within(fields).getByRole("combobox", {
-        name: "Add a judge's answer to rule 1 of Reference",
+        name: "Add an answer or value to paragraph 1 of Reference",
       })
     );
     await user.click(
@@ -757,7 +917,7 @@ describe("TemplatesEditor", () => {
     expect(
       (
         within(fields).getByLabelText(
-          "Text of rule 1 of Reference"
+          "Text of paragraph 1 of Reference"
         ) as HTMLTextAreaElement
       ).value
     ).toBe("Counsel: {{RepName}}");
@@ -774,16 +934,15 @@ describe("TemplatesEditor", () => {
       true,
     ],
     ["replaces a selection, past the limit", "x".repeat(10000), [0, 10], false],
-  ] as const)("keeps a rule's text within its limit when an answer is inserted: %s (DIAAT-412)", async (_, saved, selection, inserted) => {
+  ] as const)("keeps a paragraph within its limit when an answer is inserted: %s (DIAAT-412)", async (_, saved, selection, inserted) => {
     vi.mocked(toast.error).mockClear();
     serve([
       {
         ...UPLOADED,
         fields: [
           field("Reference", {
-            type: "benchnotes",
+            type: "written",
             required: false,
-            source: "answer_text",
             rules: [
               { field: "Party1Title", answer: "Respondent", text: saved },
             ],
@@ -796,13 +955,13 @@ describe("TemplatesEditor", () => {
     const user = userEvent.setup();
     const fields = await open(user);
     const text = within(fields).getByLabelText(
-      "Text of rule 1 of Reference"
+      "Text of paragraph 1 of Reference"
     ) as HTMLTextAreaElement;
     if (selection) text.setSelectionRange(selection[0], selection[1]);
 
     await user.click(
       within(fields).getByRole("combobox", {
-        name: "Add a judge's answer to rule 1 of Reference",
+        name: "Add an answer or value to paragraph 1 of Reference",
       })
     );
     await user.click(
@@ -816,7 +975,7 @@ describe("TemplatesEditor", () => {
     } else {
       expect(text.value).toBe(saved);
       expect(toast.error).toHaveBeenCalledWith(
-        "The rule's text is too long to add another answer."
+        "The paragraph is too long to add more to it."
       );
     }
   });
@@ -1008,7 +1167,7 @@ describe("TemplatesEditor", () => {
     let loaded: () => void = () => undefined;
     request.mockImplementation(
       async (endpoint: string, options?: RequestInit) => {
-        if ((options?.method ?? "GET") === "GET")
+        if (endpoint === "/admin/jurisdictions/ET/templates" && !options?.method)
           await new Promise<void>((resolve) => (loaded = resolve));
         return fake?.(endpoint, options) as ReturnType<
           typeof apiClient.request

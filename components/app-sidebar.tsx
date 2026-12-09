@@ -1,6 +1,6 @@
 "use client";
 
-import { Gavel, Plus, Scale, Shield } from "lucide-react";
+import { Gavel, List, Plus, Scale, Shield } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -28,7 +28,11 @@ import {
 
 import type { DocumentContent } from "@/lib/admin-api";
 
-type Category = "hearing-types" | "legal-frameworks" | "anonymity";
+type Category =
+  | "hearing-types"
+  | "legal-frameworks"
+  | "anonymity"
+  | "content-lists";
 
 export type Selection = {
   category: Category;
@@ -50,9 +54,23 @@ const SECTIONS: {
   { key: "hearing-types", label: "Hearing Types", icon: Gavel },
   { key: "legal-frameworks", label: "Legal Frameworks", icon: Scale },
   { key: "anonymity", label: "Anonymity", icon: Shield },
+  { key: "content-lists", label: "Content lists", icon: List },
 ];
 
-function getItems(content: DocumentContent, key: Category) {
+/** A content list of the jurisdiction's own, as the sidebar names it. */
+export interface SidebarList {
+  id: string;
+  name: string;
+}
+
+function getItems(
+  content: DocumentContent,
+  key: Category,
+  lists: SidebarList[] = []
+) {
+  if (key === "content-lists") {
+    return lists.map((l) => ({ id: l.id, label: l.name }));
+  }
   if (key === "hearing-types") {
     return content.hearing_types.map((h) => ({ id: h.id, label: h.title }));
   }
@@ -65,6 +83,7 @@ function getItems(content: DocumentContent, key: Category) {
 function getCategoryLabel(category: Category): string {
   if (category === "hearing-types") return "Hearing Types";
   if (category === "legal-frameworks") return "Legal Frameworks";
+  if (category === "content-lists") return "Content lists";
   return "Anonymity";
 }
 
@@ -73,21 +92,27 @@ export function AppSidebar({
   selection,
   onItemSelect,
   frameworksOnly = false,
+  contentLists,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   documentContent: DocumentContent;
   selection: Selection | null;
   onItemSelect: (sel: Selection) => void;
-  /** DIAAT-415: a jurisdiction without the IAC decision template edits only its legal frameworks. */
+  /** DIAAT-415: a jurisdiction without the IAC decision template edits only its
+   * legal frameworks, and its own content lists. */
   frameworksOnly?: boolean;
+  /** The jurisdiction's own content lists; absent from an API from before them. */
+  contentLists?: SidebarList[];
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const sections = useMemo(
     () =>
-      frameworksOnly
-        ? SECTIONS.filter((section) => section.key === "legal-frameworks")
-        : SECTIONS,
-    [frameworksOnly]
+      SECTIONS.filter((section) =>
+        section.key === "content-lists"
+          ? contentLists !== undefined
+          : !frameworksOnly || section.key === "legal-frameworks"
+      ),
+    [frameworksOnly, contentLists]
   );
 
   const searchResults = useMemo<SearchResult[]>(() => {
@@ -95,7 +120,7 @@ export function AppSidebar({
     if (!query) return [];
 
     return sections.flatMap((section) =>
-      getItems(documentContent, section.key)
+      getItems(documentContent, section.key, contentLists)
         .filter((item) => item.label.toLowerCase().includes(query))
         .map((item) => ({
           id: item.id,
@@ -103,13 +128,14 @@ export function AppSidebar({
           category: section.key,
         }))
     );
-  }, [documentContent, searchQuery, sections]);
+  }, [documentContent, searchQuery, sections, contentLists]);
 
   const resultsByCategory = useMemo(() => {
     const grouped: Record<Category, SearchResult[]> = {
       "hearing-types": [],
       "legal-frameworks": [],
       anonymity: [],
+      "content-lists": [],
     };
 
     for (const result of searchResults) {
@@ -179,11 +205,13 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarMenu>
             {sections.map((section) => {
-              const items = getItems(documentContent, section.key);
+              const items = getItems(
+                documentContent,
+                section.key,
+                contentLists
+              );
               const Icon = section.icon;
-              const canAdd =
-                section.key === "hearing-types" ||
-                section.key === "legal-frameworks";
+              const canAdd = section.key !== "anonymity";
 
               return (
                 <SidebarMenuItem key={section.key}>
@@ -233,7 +261,9 @@ export function AppSidebar({
                             Add{" "}
                             {section.key === "hearing-types"
                               ? "hearing type"
-                              : "framework"}
+                              : section.key === "content-lists"
+                                ? "list"
+                                : "framework"}
                           </button>
                         </SidebarMenuSubButton>
                       </SidebarMenuSubItem>

@@ -1,0 +1,317 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import AdminPage from "@/app/admin/page";
+import type { MeResponse } from "@/lib/access/types";
+import type { ContentList } from "@/lib/admin-api";
+import { apiClient } from "@/lib/api-client";
+import { jurisdictionContextValue } from "@/lib/jurisdiction-context";
+import { ME } from "../access-helpers";
+import { DT } from "../jurisdiction-helpers";
+
+// Content lists: a jurisdiction's Legal Text Manager keeps lists of wording its
+// templates choose from and print (Hearing types, Documents considered...), with parts
+// and items of their own, and no release.
+
+let mockContext = jurisdictionContextValue(DT);
+const mockPersona: MeResponse = ME.legalTextManager;
+vi.mock("@/providers/access", async () =>
+  (await import("../access-helpers")).mockAccessModule(() => mockPersona)
+);
+vi.mock("@/providers/jurisdiction", () => ({
+  useJurisdiction: () => mockContext,
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
+vi.mock("@/components/admin/jurisdictions-panel", () => ({
+  JurisdictionsPanel: () => <div>Jurisdictions panel</div>,
+}));
+vi.mock("@/components/editor/admin-editor", () => ({
+  AdminEditor: ({ value }: { value: string }) => <div>{value}</div>,
+}));
+
+import { toast } from "sonner";
+
+const request = vi.mocked(apiClient.request);
+
+vi.stubGlobal("matchMedia", (query: string) => ({
+  matches: false,
+  media: query,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+}));
+// Radix Select uses DOM APIs jsdom does not have.
+Element.prototype.scrollIntoView ??= vi.fn();
+Element.prototype.hasPointerCapture ??= vi.fn(() => false);
+Element.prototype.releasePointerCapture ??= vi.fn();
+Element.prototype.setPointerCapture ??= vi.fn();
+
+// A jurisdiction without the decision template: its legal frameworks and its lists.
+const WORDING = {
+  jurisdiction: { code: "DT", name: "Decision Tribunal" },
+  has_legal_wording: true,
+  decision_template: false,
+  hearing_types: [],
+  legal_frameworks: [
+    {
+      id: "credibility",
+      title: "Credibility",
+      rank: 1,
+      content: "Credibility text",
+      issues: [],
+    },
+  ],
+  anonymity: { statuses: [] },
+};
+
+const HEARINGS: ContentList = {
+  id: "hearings",
+  name: "Hearing types",
+  built_in: false,
+  parts: [
+    { id: "wording", name: "Wording", tag: "Wording", kind: "long_text" },
+    { id: "rooms", name: "Rooms", tag: "Rooms", kind: "lines" },
+  ],
+  items: [
+    {
+      id: "cvp",
+      title: "Video (CVP)",
+      values: { wording: "By video.", rooms: ["1", "2"] },
+      retired: false,
+    },
+    { id: "paper", title: "On the papers", values: {}, retired: false },
+  ],
+  used_by: ["DT decision"],
+  parts_used_by: { wording: ["DT decision"] },
+};
+
+const FRAMEWORKS: ContentList = {
+  id: "legal_frameworks",
+  name: "Legal frameworks",
+  built_in: true,
+  parts: [],
+  items: [],
+  used_by: [],
+  parts_used_by: {},
+};
+
+/** A fake of the API: the wording, the lists, and each change to them. */
+function serve(lists: ContentList[] = [FRAMEWORKS, HEARINGS]) {
+  let current = lists;
+  request.mockImplementation(
+    async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? "GET";
+      if (/\/templates$/.test(endpoint)) return { data: [], status: 200 };
+      if (endpoint === "/admin/document-content")
+        return { data: WORDING, status: 200 };
+      if (endpoint === "/admin/document-content/lists" && method === "GET")
+        return { data: { lists: current }, status: 200 };
+      if (endpoint === "/admin/document-content/lists" && method === "POST") {
+        const body = JSON.parse(String(options?.body));
+        const created: ContentList = {
+          id: "documents",
+          name: body.name,
+          built_in: false,
+          parts: body.parts.map(
+            (p: { name: string; kind: string }, i: number) => ({
+              ...p,
+              id: `p${i}`,
+              tag: p.name.replace(/\s/g, ""),
+            })
+          ),
+          items: [],
+          used_by: [],
+          parts_used_by: {},
+        };
+        current = [...current, created];
+        return { data: created, status: 201 };
+      }
+      if (method === "PUT" && endpoint.endsWith("/order"))
+        return { data: undefined, status: 204 };
+      if (method === "PUT" && endpoint.includes("/items/")) {
+        const body = JSON.parse(String(options?.body));
+        return {
+          data: { id: endpoint.split("/").pop(), ...body },
+          status: 200,
+        };
+      }
+      if (method === "DELETE" && endpoint.includes("/items/"))
+        return {
+          error:
+            "A judge's unfinished decision has chosen this item, so it cannot be deleted yet. Retire it instead.",
+          status: 409,
+        };
+      throw new Error(`Unexpected ${method} ${endpoint}`);
+    }
+  );
+}
+
+const calls = (method: string) =>
+  request.mock.calls
+    .filter(([, o]) => o?.method === method)
+    .map(([endpoint, o]) => [
+      endpoint,
+      o?.body ? JSON.parse(String(o.body)) : undefined,
+    ]);
+
+describe("Admin area: content lists", () => {
+  beforeEach(() => {
+    mockContext = jurisdictionContextValue(DT, [DT]);
+    request.mockReset();
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
+  });
+
+  it("lists the jurisdiction's own lists, and shows what templates use", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    // Its own lists only: the built-in ones are edited in their own sections.
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    expect(
+      screen.queryByRole("button", { name: "Legal frameworks" })
+    ).toBeNull();
+    expect(
+      screen.getByText(/Templates choose from this list: “DT decision”/)
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Delete list/ }).matches(":disabled")
+    ).toBe(true);
+    // A part a template prints keeps its kind and stays.
+    expect(
+      screen
+        .getByRole("combobox", { name: "Kind of Wording" })
+        .matches(":disabled")
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Remove Wording" })
+        .matches(":disabled")
+    ).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Remove Rooms" }).matches(":disabled")
+    ).toBe(false);
+  });
+
+  it("adds a list with its parts", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(await screen.findByRole("button", { name: /Add list/ }));
+    await user.click(screen.getByLabelText("Name"));
+    await user.paste("Documents considered");
+    await user.click(screen.getByLabelText("Name of part 1"));
+    await user.paste("Text");
+    await user.click(screen.getByRole("button", { name: /Add part/ }));
+    await user.click(screen.getByLabelText("Name of part 2"));
+    await user.paste("Pages");
+    await user.click(screen.getByRole("combobox", { name: "Kind of Pages" }));
+    await user.click(await screen.findByRole("option", { name: "Lines" }));
+    await user.click(screen.getByRole("button", { name: /Save list/ }));
+
+    await waitFor(() => expect(calls("POST")).toHaveLength(1));
+    expect(calls("POST")[0]).toEqual([
+      "/admin/document-content/lists",
+      {
+        name: "Documents considered",
+        parts: [
+          { name: "Text", kind: "long_text" },
+          { name: "Pages", kind: "lines" },
+        ],
+      },
+    ]);
+    // It opens, ready for its items.
+    expect(
+      await screen.findByRole("heading", { name: "Documents considered" })
+    ).toBeTruthy();
+    expect(screen.getByText("Word box tag: Pages")).toBeTruthy();
+  });
+
+  it("edits an item's parts, lines one per line, and retires it", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const form = screen.getByRole("group", { name: "Edit “Video (CVP)”" });
+    expect(
+      (within(form).getByLabelText(/^Rooms/) as HTMLTextAreaElement).value
+    ).toBe("1\n2");
+    await user.click(within(form).getByLabelText(/^Rooms/));
+    await user.paste("\n 3 \n");
+    await user.click(within(form).getByLabelText(/^Retired/));
+    await user.click(within(form).getByRole("button", { name: /Save item/ }));
+
+    await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    expect(calls("PUT")[0]).toEqual([
+      "/admin/document-content/lists/hearings/items/cvp",
+      {
+        title: "Video (CVP)",
+        retired: true,
+        values: { wording: "By video.", rooms: ["1", "2", "3"] },
+      },
+    ]);
+  });
+
+  it("puts items in a new order as a whole", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Move On the papers up" })
+    );
+    await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    expect(calls("PUT")[0]).toEqual([
+      "/admin/document-content/lists/hearings/order",
+      { item_ids: ["paper", "cvp"] },
+    ]);
+  });
+
+  it("says why an item a draft chose cannot be deleted", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "On the papers" }));
+    await user.click(screen.getByRole("button", { name: /Delete item/ }));
+    // Asked twice: an item's wording cannot be got back.
+    expect(calls("DELETE")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("Retire it instead")
+      )
+    );
+  });
+
+  it("shows no lists against an API from before them", async () => {
+    request.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/admin/document-content")
+        return { data: WORDING, status: 200 };
+      if (endpoint === "/admin/document-content/lists")
+        return { error: "Not Found", status: 404 };
+      return { data: [], status: 200 };
+    });
+    render(<AdminPage />);
+
+    expect(
+      await screen.findByRole("button", { name: "Credibility" })
+    ).toBeTruthy();
+    expect(screen.queryByText("Content lists")).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});

@@ -23,7 +23,9 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -46,32 +48,34 @@ import {
   signedOffText,
   signOffToSend,
 } from "@/lib/sign-off";
+import { BUILT_IN_VALUES } from "@/lib/template-values";
 import {
-  ANSWER_TYPES,
   type AdminTemplate,
+  ANSWER_TYPES,
   type AnswerRule,
-  BENCHNOTES_SOURCES,
-  type BenchNotesSource,
   deleteTemplate,
-  FIELD_TYPES,
-  type FieldTypeChoice,
+  FIELD_TYPE_GROUPS,
+  fetchContentLists,
   fetchSharedTemplates,
-  isAsked,
   fetchTemplates,
+  isAsked,
   LIST_TYPES,
   ownValue,
+  PRINT_AS,
+  type PrintAs,
+  partKind,
   type SharedTemplate,
   type StartedFrom,
   saveTemplate,
   startFromSharedTemplate,
   TEMPLATE_STAGES,
+  type TemplateContentList,
   type TemplateField,
   type TemplateFieldType,
   TemplateRefusedError,
   type TemplateStage,
   type TemplateValues,
-  typeChange,
-  typeChoice,
+  TITLE_PART,
   uploadTemplate,
 } from "@/lib/templates-api";
 
@@ -86,6 +90,10 @@ import {
  * DIAAT-336: a template can be shared as a base, and an admin of any jurisdiction can
  * start one of their own from a copy of it, then change it as their jurisdiction needs.
  * The copy is theirs: later changes to the shared one do not change it.
+ *
+ * A Choose one or Choose several question can offer the items of one of the
+ * jurisdiction's content lists, which its Legal Text Manager keeps in Document Content
+ * with no release; a From a list box prints a part of the items chosen.
  */
 
 const DOCX_ACCEPT =
@@ -129,6 +137,9 @@ export function TemplatesEditor({ code }: { code: string }) {
   // Each template's sample details for its preview, by id: kept while its field list
   // reopens after a save, so a fix can be previewed again with the same details.
   const [samples, setSamples] = useState<Record<string, TemplateValues>>({});
+  // The jurisdiction's content lists, for questions to choose from and boxes to print.
+  const [lists, setLists] = useState<TemplateContentList[]>([]);
+  const [listsReady, setListsReady] = useState(false);
   useJurisdictionSwitchGuard({
     busy: uploading || restoring || starting,
     unsaved: false,
@@ -155,6 +166,24 @@ export function TemplatesEditor({ code }: { code: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchContentLists(code).then(
+      (found) => {
+        if (cancelled) return;
+        setLists(found);
+        setListsReady(true);
+      },
+      (err) => {
+        if (!cancelled)
+          toast.error(`The content lists could not be loaded: ${message(err)}`);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [code]);
 
   /** A template saved, given a new file or added: from the API's answer, not a
    * reload (which could fail and leave a stale version in the editor). */
@@ -343,6 +372,8 @@ export function TemplatesEditor({ code }: { code: string }) {
           key={`${current.id}:${current.version}`}
           code={code}
           template={current}
+          lists={lists}
+          listsReady={listsReady}
           locked={uploading || restoring || starting}
           onStateChange={setEditor}
           onSaved={applySaved}
@@ -391,6 +422,8 @@ export function TemplatesEditor({ code }: { code: string }) {
 function TemplateFieldsEditor({
   code,
   template,
+  lists,
+  listsReady,
   locked,
   onStateChange,
   onSaved,
@@ -400,6 +433,9 @@ function TemplateFieldsEditor({
 }: {
   code: string;
   template: AdminTemplate;
+  lists: TemplateContentList[];
+  /** Whether the lists have loaded: until then a list a field names is not missing. */
+  listsReady: boolean;
   /** Another template is being uploaded or started from a shared one (it opens when
    * done), or this one is going back to an earlier version (it reopens): nothing here
    * can be changed meanwhile. */
@@ -438,10 +474,23 @@ function TemplateFieldsEditor({
   const fileInput = useRef<HTMLInputElement>(null);
 
   const linked = new Set(fields.map((f) => f.tag));
-  // DIAAT-412: the questions whose answers a rule's text can print.
+  // DIAAT-412: the questions whose answers written text can print.
   const answerable = fields.flatMap((f) =>
     isAsked(f.type) ? [{ tag: f.tag, label: f.label || f.tag }] : []
   );
+  // DIAAT-411: the questions written text can depend on, with their answers.
+  const questionsFor = (tag: string): Question[] =>
+    fields.flatMap((o) =>
+      o.tag !== tag && ANSWER_TYPES.includes(o.type)
+        ? [
+            {
+              tag: o.tag,
+              label: o.label || o.tag,
+              answers: answersOf(o, lists, ownValue(optionText, o.tag) ?? ""),
+            },
+          ]
+        : []
+    );
   const unlinked = template.boxes.filter((b) => !linked.has(b.key));
   const form = JSON.stringify({
     name,
@@ -498,7 +547,6 @@ function TemplateFieldsEditor({
         type,
         required: true,
         options: box.options,
-        source: null,
       },
     ]);
     setOptionText((all) => ({ ...all, [box.key]: box.options.join("\n") }));
@@ -520,22 +568,7 @@ function TemplateFieldsEditor({
         sign_off,
         ...(canShare && { shared_as_base: shared }),
         version: template.version,
-        fields: fields.map((f) => ({
-          ...f,
-          options: LIST_TYPES.includes(f.type)
-            ? (ownValue(optionText, f.tag) ?? "")
-                .split("\n")
-                .map((o) => o.trim())
-                .filter(Boolean)
-            : [],
-          source: f.type === "benchnotes" ? f.source : null,
-          prefill: f.type === "text" ? f.prefill : undefined,
-          hide_label: isAsked(f.type) && f.hide_label ? true : undefined,
-          rules:
-            f.type === "benchnotes" && f.source === "answer_text"
-              ? (f.rules ?? [])
-              : undefined,
-        })),
+        fields: fields.map((f) => fieldToSave(f, optionText)),
       });
       setRefused(null);
       toast.success(`Saved ${saved.name}`);
@@ -751,19 +784,29 @@ function TemplateFieldsEditor({
                   </TableCell>
                   <TableCell className="align-top">
                     <Select
-                      value={typeChoice(f)}
+                      value={f.type}
                       onValueChange={(v) =>
-                        update(f.tag, typeChange(v as FieldTypeChoice))
+                        update(f.tag, {
+                          type: v as TemplateFieldType,
+                          // Written text starts with a paragraph to write.
+                          ...(v === "written" &&
+                            !f.rules?.length && { rules: [NEW_RULE] }),
+                        })
                       }
                     >
                       <SelectTrigger aria-label={`Type of ${f.label || f.tag}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {FIELD_TYPES.map((t) => (
-                          <SelectItem key={t.value} value={t.value}>
-                            {t.label}
-                          </SelectItem>
+                        {FIELD_TYPE_GROUPS.map((group) => (
+                          <SelectGroup key={group.label}>
+                            <SelectLabel>{group.label}</SelectLabel>
+                            {group.types.map((t) => (
+                              <SelectItem key={t.value} value={t.value}>
+                                {t.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
                         ))}
                       </SelectContent>
                     </Select>
@@ -795,44 +838,16 @@ function TemplateFieldsEditor({
                   <TableCell className="align-top">
                     <FieldConfiguration
                       field={f}
+                      fields={fields}
+                      lists={lists}
+                      listsReady={listsReady}
                       options={ownValue(optionText, f.tag) ?? ""}
                       onOptions={(text) =>
                         setOptionText((all) => ({ ...all, [f.tag]: text }))
                       }
-                      onSource={(source) =>
-                        update(f.tag, {
-                          source,
-                          // DIAAT-411: a first rule to fill in.
-                          ...(source === "answer_text" &&
-                            !f.rules?.length && { rules: [NEW_RULE] }),
-                        })
-                      }
-                      questions={fields.flatMap((o) =>
-                        o.tag !== f.tag && ANSWER_TYPES.includes(o.type)
-                          ? [
-                              {
-                                tag: o.tag,
-                                label: o.label || o.tag,
-                                answers:
-                                  o.type === "yes_no"
-                                    ? YES_NO_ANSWERS
-                                    : (ownValue(optionText, o.tag) ?? "")
-                                        .split("\n")
-                                        .map((line) => line.trim())
-                                        .filter(Boolean)
-                                        .map((line) => ({
-                                          value: line,
-                                          label: line,
-                                        })),
-                              },
-                            ]
-                          : []
-                      )}
-                      onRules={(rules) => update(f.tag, { rules })}
+                      onChange={(change) => update(f.tag, change)}
+                      questions={questionsFor(f.tag)}
                       answerable={answerable}
-                      onEmptyText={(text) =>
-                        update(f.tag, { empty_text: text || null })
-                      }
                     />
                   </TableCell>
                   <TableCell className="align-top">
@@ -1068,7 +1083,7 @@ function SharedTemplatePicker({
   );
 }
 
-/** A question a box's text can depend on (DIAAT-411), and its answers as saved. */
+/** A question written text can depend on (DIAAT-411), and its answers as saved. */
 interface Question {
   tag: string;
   label: string;
@@ -1081,103 +1096,238 @@ const YES_NO_ANSWERS = [
 ];
 
 const NEW_RULE: AnswerRule = { field: "", answer: "", text: "" };
-// The API's limit on a rule's text.
+// The API's limit on a paragraph's text.
 const RULE_TEXT_LIMIT = 10000;
+// Select values for no choice: Radix gives "" no item.
+const TYPED = "typed";
+const ALWAYS = "always";
+const NO_HEADING = "none";
+
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+/** A field as it is saved: only the settings of its type. */
+function fieldToSave(
+  f: TemplateField,
+  optionText: Record<string, string>
+): TemplateField {
+  const choice = LIST_TYPES.includes(f.type);
+  const listed = choice && Boolean(f.content_list);
+  const printing = f.type === "from_list" || listed;
+  const kept = (value: string | null | undefined) =>
+    value?.trim() ? value.trim() : undefined;
+  return {
+    ...f,
+    options: choice && !listed ? lines(ownValue(optionText, f.tag) ?? "") : [],
+    source: null,
+    // BenchNotes fills it: the judge is never asked.
+    required: isAsked(f.type) ? f.required : false,
+    prefill: f.type === "text" && f.prefill ? f.prefill : undefined,
+    hide_label: isAsked(f.type) && f.hide_label ? true : undefined,
+    rules: f.type === "written" ? (f.rules ?? []) : undefined,
+    content_list: listed ? f.content_list : undefined,
+    question: f.type === "from_list" ? (f.question ?? "") : undefined,
+    part: printing && f.part !== TITLE_PART ? f.part || undefined : undefined,
+    print_as:
+      f.type === "multi_select" || f.type === "from_list"
+        ? f.print_as || undefined
+        : undefined,
+    heading: printing ? f.heading || undefined : undefined,
+    text_before: choice || printing ? kept(f.text_before) : undefined,
+    empty_text: choice || printing ? kept(f.empty_text) : undefined,
+  };
+}
+
+/** A question's answers, as written text depends on them: a list's items by id. */
+function answersOf(
+  f: TemplateField,
+  lists: TemplateContentList[],
+  optionText: string
+): { value: string; label: string }[] {
+  if (f.type === "yes_no") return YES_NO_ANSWERS;
+  if (f.content_list) {
+    const list = lists.find((l) => l.id === f.content_list);
+    return (list?.items ?? []).map((item) => ({
+      value: item.id,
+      label: item.retired ? `${item.title} (retired)` : item.title,
+    }));
+  }
+  return lines(optionText).map((line) => ({ value: line, label: line }));
+}
 
 function FieldConfiguration({
   field,
+  fields,
+  lists,
+  listsReady,
   options,
   onOptions,
-  onSource,
-  onEmptyText,
+  onChange,
   questions,
-  onRules,
   answerable,
 }: {
   field: TemplateField;
+  fields: TemplateField[];
+  lists: TemplateContentList[];
+  listsReady: boolean;
   options: string;
   onOptions: (text: string) => void;
-  onSource: (source: BenchNotesSource) => void;
-  onEmptyText: (text: string) => void;
+  onChange: (change: Partial<TemplateField>) => void;
   questions: Question[];
-  onRules: (rules: AnswerRule[]) => void;
-  /** The questions the judge answers, whose answers a rule's text can print. */
+  /** The questions the judge answers, whose answers written text can print. */
   answerable: { tag: string; label: string }[];
 }) {
   const name = field.label || field.tag;
   // Not from the tag, which can hold spaces (an ID reference list would split it).
   const hintId = useId();
   if (LIST_TYPES.includes(field.type)) {
+    const list = lists.find((l) => l.id === field.content_list);
     return (
-      <div className="space-y-1">
-        <span className="text-sm">Configured list</span>
-        <Textarea
-          aria-label={`Options for ${name}`}
-          aria-describedby={hintId}
-          rows={Math.min(8, Math.max(3, options.split("\n").length))}
-          value={options}
-          onChange={(e) => onOptions(e.target.value)}
-        />
-        <span id={hintId} className="block text-xs text-muted-foreground">
-          One option per line, in order.
-        </span>
+      <div className="space-y-2">
+        <div className="space-y-1">
+          <Label htmlFor={`${hintId}-from`} className="text-xs">
+            Options
+          </Label>
+          <Select
+            value={field.content_list ?? TYPED}
+            onValueChange={(v) =>
+              onChange({
+                content_list: v === TYPED ? null : v,
+                // What it printed of the other options goes with them.
+                part: null,
+                heading: null,
+                print_as: null,
+                text_before: null,
+                empty_text: null,
+              })
+            }
+          >
+            <SelectTrigger
+              id={`${hintId}-from`}
+              aria-label={`Options of ${name}`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={TYPED}>Typed here</SelectItem>
+              {lists.length > 0 && (
+                <SelectGroup>
+                  <SelectLabel>The items of a content list</SelectLabel>
+                  {lists.map((l) => (
+                    <SelectItem key={l.id} value={l.id}>
+                      {l.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+              {field.content_list && !list && (
+                <SelectItem value={field.content_list}>
+                  {listsReady
+                    ? "A list this jurisdiction no longer has"
+                    : "A content list (loading)"}
+                </SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+        {field.content_list ? (
+          <>
+            <p className="text-xs text-muted-foreground">
+              Judges choose by the items' titles, in the list's order. The Legal
+              Text Manager keeps the list in Document Content.
+            </p>
+            <PrintSettings
+              name={name}
+              field={field}
+              list={list}
+              listsReady={listsReady}
+              onChange={onChange}
+            />
+          </>
+        ) : (
+          <>
+            <Textarea
+              aria-label={`Options for ${name}`}
+              aria-describedby={hintId}
+              rows={Math.min(8, Math.max(3, options.split("\n").length))}
+              value={options}
+              onChange={(e) => onOptions(e.target.value)}
+            />
+            <span id={hintId} className="block text-xs text-muted-foreground">
+              One option per line, in order.
+            </span>
+            {field.type === "multi_select" && (
+              <PrintAsSelect name={name} field={field} onChange={onChange} />
+            )}
+          </>
+        )}
       </div>
     );
   }
-  if (field.type === "legal_issues") {
-    return (
-      <span className="text-sm">
-        Existing Legal Issues / Legal Framework capability
-      </span>
+  if (field.type === "from_list") {
+    const onLists = fields.filter(
+      (o) =>
+        LIST_TYPES.includes(o.type) && o.content_list && o.tag !== field.tag
     );
-  }
-  if (field.type === "benchnotes") {
+    const question = onLists.find((o) => o.tag === field.question);
+    const list = lists.find((l) => l.id === question?.content_list);
     return (
       <div className="space-y-2">
-        <Select
-          value={field.source ?? undefined}
-          onValueChange={(v) => onSource(v as BenchNotesSource)}
-        >
-          <SelectTrigger aria-label={`What BenchNotes fills ${name} with`}>
-            <SelectValue placeholder="Choose" />
-          </SelectTrigger>
-          <SelectContent>
-            {BENCHNOTES_SOURCES.map((s) => (
-              <SelectItem key={s.value} value={s.value}>
-                {s.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {field.source === "legal_framework" && (
-          <div className="space-y-1">
-            <Label htmlFor={`${hintId}-empty`} className="text-xs">
-              When no legal framework is chosen, print
-            </Label>
-            <Input
-              id={`${hintId}-empty`}
-              aria-describedby={hintId}
-              maxLength={2000}
-              value={field.empty_text ?? ""}
-              onChange={(e) => onEmptyText(e.target.value)}
-            />
-            <span id={hintId} className="block text-xs text-muted-foreground">
-              Prints the Legal Text Manager's text of each legal framework the
-              judge chooses, in their order. Left blank, the line is removed
-              when none is chosen.
-            </span>
-          </div>
-        )}
-        {field.source === "answer_text" && (
-          <AnswerRules
+        <div className="space-y-1">
+          <Label htmlFor={`${hintId}-question`} className="text-xs">
+            Prints the items chosen in
+          </Label>
+          <Select
+            value={field.question || undefined}
+            onValueChange={(v) =>
+              onChange({ question: v, part: null, heading: null })
+            }
+          >
+            <SelectTrigger
+              id={`${hintId}-question`}
+              aria-label={`Question whose items ${name} prints`}
+            >
+              <SelectValue placeholder="Choose a question" />
+            </SelectTrigger>
+            <SelectContent>
+              {onLists.map((o) => (
+                <SelectItem key={o.tag} value={o.tag}>
+                  {o.label || o.tag}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {onLists.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Make another box a Choose one or Choose several question on a
+              content list first.
+            </p>
+          )}
+        </div>
+        {question && (
+          <PrintSettings
             name={name}
-            rules={field.rules ?? []}
-            questions={questions}
-            onRules={onRules}
-            answerable={answerable}
+            field={field}
+            list={list}
+            listsReady={listsReady}
+            onChange={onChange}
           />
         )}
       </div>
+    );
+  }
+  if (field.type === "written") {
+    return (
+      <AnswerRules
+        name={name}
+        rules={field.rules ?? []}
+        questions={questions}
+        onRules={(rules) => onChange({ rules })}
+        answerable={answerable}
+      />
     );
   }
   if (field.type === "dictated") {
@@ -1188,15 +1338,187 @@ function FieldConfiguration({
       </span>
     );
   }
-  if (typeChoice(field) === "judge_name") {
+  if (field.type === "text") {
     // DIAAT-340: as the IAC's form does for its first judge.
     return (
-      <span className="text-sm">
-        The form starts with the signed-in judge's name. They can change it.
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id={`${hintId}-judge`}
+          checked={field.prefill === "judge_name"}
+          onCheckedChange={(value) =>
+            onChange({ prefill: value === true ? "judge_name" : null })
+          }
+        />
+        <Label htmlFor={`${hintId}-judge`} className="text-xs font-normal">
+          Start with the signed-in judge's name (they can change it)
+        </Label>
+      </div>
+    );
+  }
+  if (field.type === "long_text") {
+    return (
+      <span className="text-sm text-muted-foreground">
+        The judge can write several paragraphs.
       </span>
     );
   }
   return <span className="text-sm text-muted-foreground">No list needed</span>;
+}
+
+/** How a box prints a list's items: which part, laid out how, with what before it,
+ * and what when nothing is chosen. */
+function PrintSettings({
+  name,
+  field,
+  list,
+  listsReady,
+  onChange,
+}: {
+  name: string;
+  field: TemplateField;
+  list: TemplateContentList | undefined;
+  listsReady: boolean;
+  onChange: (change: Partial<TemplateField>) => void;
+}) {
+  const id = useId();
+  const kind = partKind(list, field.part);
+  const headings = (list?.parts ?? []).filter((p) => p.kind === "short_text");
+  const kindLabel = {
+    short_text: "short text",
+    long_text: "long text",
+    lines: "lines",
+  };
+  return (
+    <div className="space-y-2">
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-part`} className="text-xs">
+          Prints
+        </Label>
+        <Select
+          value={field.part || TITLE_PART}
+          onValueChange={(v) => onChange({ part: v, heading: null })}
+        >
+          <SelectTrigger id={`${id}-part`} aria-label={`What ${name} prints`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={TITLE_PART}>Their titles</SelectItem>
+            {list?.parts.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name} ({kindLabel[p.kind]})
+              </SelectItem>
+            ))}
+            {field.part && field.part !== TITLE_PART && !kind && (
+              <SelectItem value={field.part}>
+                {listsReady
+                  ? "A part the list no longer has"
+                  : "A part of the list (loading)"}
+              </SelectItem>
+            )}
+          </SelectContent>
+        </Select>
+      </div>
+      {kind === "long_text" ? (
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-heading`} className="text-xs">
+            Heading above each item, in bold
+          </Label>
+          <Select
+            value={field.heading || NO_HEADING}
+            onValueChange={(v) =>
+              onChange({ heading: v === NO_HEADING ? null : v })
+            }
+          >
+            <SelectTrigger
+              id={`${id}-heading`}
+              aria-label={`Heading of ${name}`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_HEADING}>No heading</SelectItem>
+              <SelectItem value={TITLE_PART}>Its title</SelectItem>
+              {headings.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : (
+        // Choose one has one answer: nothing several to lay out.
+        field.type !== "dropdown" && (
+          <PrintAsSelect name={name} field={field} onChange={onChange} />
+        )
+      )}
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-before`} className="text-xs">
+          Text before it (optional)
+        </Label>
+        <Input
+          id={`${id}-before`}
+          maxLength={2000}
+          value={field.text_before ?? ""}
+          onChange={(e) => onChange({ text_before: e.target.value || null })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-empty`} className="text-xs">
+          When nothing is chosen, print (optional)
+        </Label>
+        <Input
+          id={`${id}-empty`}
+          aria-describedby={`${id}-empty-hint`}
+          maxLength={2000}
+          value={field.empty_text ?? ""}
+          onChange={(e) => onChange({ empty_text: e.target.value || null })}
+        />
+        <span
+          id={`${id}-empty-hint`}
+          className="block text-xs text-muted-foreground"
+        >
+          Left blank, the line is removed when nothing is chosen.
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function PrintAsSelect({
+  name,
+  field,
+  onChange,
+}: {
+  name: string;
+  field: TemplateField;
+  onChange: (change: Partial<TemplateField>) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id} className="text-xs">
+        Several chosen print
+      </Label>
+      <Select
+        value={field.print_as ?? "comma"}
+        onValueChange={(v) =>
+          onChange({ print_as: v === "comma" ? null : (v as PrintAs) })
+        }
+      >
+        <SelectTrigger id={id} aria-label={`How ${name} prints several`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PRINT_AS.map((p) => (
+            <SelectItem key={p.value} value={p.value}>
+              {p.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
 }
 
 /** DIAAT-438: the question stays on the judge's form, without its title. */
@@ -1226,9 +1548,9 @@ function HideTitle({
 }
 
 /**
- * DIAAT-411: the rules of a box whose text depends on the judge's answers, as the
- * IAC's decision adds its rule 28 paragraphs. Each prints its text when its question
- * has its answer, in this order; with none applying, the box's line is removed.
+ * DIAAT-411: the paragraphs of a box of text written here, in the order printed. Each
+ * prints always, or only when a question has an answer, as the IAC's decision adds
+ * its rule 28 paragraphs; with none printed, the box's line is removed.
  */
 function AnswerRules({
   name,
@@ -1269,7 +1591,7 @@ function AnswerRules({
     const placeholder = `{{${tag}}}`;
     const next = `${text.slice(0, start)}${placeholder}${text.slice(end)}`;
     if (next.length > RULE_TEXT_LIMIT) {
-      toast.error("The rule's text is too long to add another answer.");
+      toast.error("The paragraph is too long to add more to it.");
       return;
     }
     caret.current = { index, at: start + placeholder.length };
@@ -1278,58 +1600,61 @@ function AnswerRules({
   return (
     <div className="space-y-3">
       <p id={hintId} className="text-xs text-muted-foreground">
-        Prints each rule's text when the judge gives its answer, in this order.
-        With none applying, the line is removed. Use **bold**, lists and
-        [placeholders] for the judge to complete. An added answer prints as its
-        own box would (a date as 12 February 2026, a yes/no question as Yes or
-        No). Left empty, it prints nothing, nor the comma next to it.
+        Prints each paragraph in this order: always, or only when the judge
+        gives an answer. With none printed, the line is removed. Use **bold**,
+        lists and [placeholders] for the judge to complete. An added answer
+        prints as its own box would (a date as 12 February 2026, a yes/no
+        question as Yes or No). Left empty, it prints nothing, nor the comma
+        next to it.
       </p>
-      {questions.length === 0 && (
-        <p className="text-xs text-muted-foreground">
-          Link a box to a dropdown, list or yes/no question for a rule to depend
-          on.
-        </p>
-      )}
       {rules.map((rule, index) => {
-        const label = `rule ${index + 1} of ${name}`;
+        const label = `paragraph ${index + 1} of ${name}`;
         const question = questions.find((q) => q.tag === rule.field);
         return (
-          // Rules have no identity of their own; editing one keeps its place.
+          // Paragraphs have no identity of their own; editing one keeps its place.
           <fieldset key={index} className="space-y-2 rounded-md border p-2">
             <legend className="px-1 text-xs font-medium">
-              Rule {index + 1}
+              Paragraph {index + 1}
             </legend>
             <Select
-              value={rule.field}
-              onValueChange={(field) => change(index, { field, answer: "" })}
+              value={rule.field || ALWAYS}
+              onValueChange={(field) =>
+                change(index, {
+                  field: field === ALWAYS ? "" : field,
+                  answer: "",
+                })
+              }
             >
-              <SelectTrigger aria-label={`Question of ${label}`}>
-                <SelectValue placeholder="When the question" />
+              <SelectTrigger aria-label={`When ${label} prints`}>
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={ALWAYS}>Always</SelectItem>
                 {questions.map((q) => (
                   <SelectItem key={q.tag} value={q.tag}>
-                    {q.label}
+                    When {q.label} is answered
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <Select
-              value={rule.answer}
-              onValueChange={(answer) => change(index, { answer })}
-              disabled={!question}
-            >
-              <SelectTrigger aria-label={`Answer of ${label}`}>
-                <SelectValue placeholder="has the answer" />
-              </SelectTrigger>
-              <SelectContent>
-                {question?.answers.map((answer) => (
-                  <SelectItem key={answer.value} value={answer.value}>
-                    {answer.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {rule.field && (
+              <Select
+                value={rule.answer}
+                onValueChange={(answer) => change(index, { answer })}
+                disabled={!question}
+              >
+                <SelectTrigger aria-label={`Answer of ${label}`}>
+                  <SelectValue placeholder="with the answer" />
+                </SelectTrigger>
+                <SelectContent>
+                  {question?.answers.map((answer) => (
+                    <SelectItem key={answer.value} value={answer.value}>
+                      {answer.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Textarea
               ref={(box) => {
                 // Until the admin places the cursor, an answer goes at the end.
@@ -1347,34 +1672,50 @@ function AnswerRules({
               value={rule.text}
               onChange={(e) => change(index, { text: e.target.value })}
             />
-            {answerable.length > 0 && (
-              <div className="space-y-1">
-                <Select value="" onValueChange={(tag) => insert(index, tag)}>
-                  <SelectTrigger
-                    aria-label={`Add a judge's answer to ${label}`}
-                    aria-describedby={`${hintId}-answer-${index}`}
-                  >
-                    <SelectValue placeholder="Add a judge's answer" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {answerable.map((q) => (
-                      <SelectItem key={q.tag} value={q.tag}>
-                        {q.label}
+            <div className="space-y-1">
+              <Select
+                value=""
+                // Prefixed: a question's tag can be the name of one of the values.
+                onValueChange={(choice) =>
+                  insert(index, choice.slice(choice.indexOf(":") + 1))
+                }
+              >
+                <SelectTrigger
+                  aria-label={`Add an answer or value to ${label}`}
+                  aria-describedby={`${hintId}-answer-${index}`}
+                >
+                  <SelectValue placeholder="Add an answer or value" />
+                </SelectTrigger>
+                <SelectContent>
+                  {answerable.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>The judge's answers</SelectLabel>
+                      {answerable.map((q) => (
+                        <SelectItem key={q.tag} value={`answer:${q.tag}`}>
+                          {q.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  <SelectGroup>
+                    <SelectLabel>What BenchNotes knows</SelectLabel>
+                    {BUILT_IN_VALUES.map((v) => (
+                      <SelectItem key={v.value} value={`value:${v.value}`}>
+                        {v.label}
                       </SelectItem>
                     ))}
-                  </SelectContent>
-                </Select>
-                <span
-                  id={`${hintId}-answer-${index}`}
-                  className="block text-xs text-muted-foreground"
-                >
-                  Puts the judge's answer to another question into this text
-                  where your cursor is, for example their name or the hearing
-                  date. It shows here as {"{{tag}}"} and the answer replaces it
-                  in the document.
-                </span>
-              </div>
-            )}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <span
+                id={`${hintId}-answer-${index}`}
+                className="block text-xs text-muted-foreground"
+              >
+                Puts the judge's answer to another question, or something
+                BenchNotes knows, into this text where your cursor is. It shows
+                here as {"{{name}}"} and is replaced in the document.
+              </span>
+            </div>
             <Button
               type="button"
               variant="ghost"
@@ -1395,7 +1736,7 @@ function AnswerRules({
         onClick={() => onRules([...rules, NEW_RULE])}
       >
         <Plus className="mr-1 h-4 w-4" aria-hidden />
-        Add a rule
+        Add a paragraph
       </Button>
     </div>
   );
