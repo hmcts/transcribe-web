@@ -43,6 +43,7 @@ export const UPLOAD_HEADERS = {
   audioDuration: "X-Audio-Duration-Seconds",
   hearingId: "X-Hearing-Id",
   hearingDate: "X-Hearing-Date",
+  caseReference: "X-Case-Reference",
 } as const;
 
 /**

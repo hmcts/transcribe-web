@@ -1,29 +1,37 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { toast } from "sonner";
 import { Button } from "@/components/recording/ui/button";
 import { describeRecordingLimit } from "@/lib/flags/runtime-flags";
+import { checkCaseReference } from "@/lib/recording/case-reference";
 import {
   formatHearingDate,
   isHearingDate,
   todayInLondon,
 } from "@/lib/recording/hearing-date";
-import { dateNamedIn } from "@/lib/recording/recording-name";
+import {
+  caseReferenceFromName,
+  dateNamedIn,
+} from "@/lib/recording/recording-name";
 import { audioTooLargeError } from "@/lib/recording/upload-limits";
 import { useMaxUploadBytes } from "@/lib/recording/use-max-upload-bytes";
 import { cn } from "@/lib/recording/utils";
 import { useMaxRecordingSeconds } from "@/providers/runtime-flags";
 
 interface AudioUploadProps {
-  // hearingDate is given only when askHearingDate is set.
-  onUpload: (file: File, hearingDate?: string) => void;
+  // hearingDate is given only when askHearingDate is set, caseReference only
+  // when askCaseReference is.
+  onUpload: (file: File, hearingDate?: string, caseReference?: string) => void;
   uploading?: boolean;
   // DIAAT-428: ask for the date of the hearing day the recording is of
   // (today unless changed).
   askHearingDate?: boolean;
+  // DIAAT-459: ask for the hearing's case reference once a file is chosen,
+  // filled in from its name.
+  askCaseReference?: boolean;
   submitLabel?: string;
 }
 
@@ -39,6 +47,7 @@ export function AudioUpload({
   onUpload,
   uploading = false,
   askHearingDate = false,
+  askCaseReference = false,
   submitLabel = "Transcribe a recording",
 }: AudioUploadProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -47,9 +56,22 @@ export function AudioUpload({
   const [namedDate, setNamedDate] = useState<string | null>(null);
   const hearingDate = namedDate ?? typedDate;
   const dateNoteId = useId();
+  const [caseReference, setCaseReference] = useState("");
+  const [caseReferenceError, setCaseReferenceError] = useState<string | null>(
+    null
+  );
+  // A new alert each time, so the message is read out on every refused
+  // submit, the same one too.
+  const [caseReferenceErrorShown, setCaseReferenceErrorShown] = useState(0);
+  const caseReferenceInput = useRef<HTMLInputElement>(null);
+  const caseReferenceId = useId();
+  const caseReferenceHintId = useId();
+  const caseReferenceErrorId = useId();
   const choose = useCallback((file: File | null) => {
     setSelectedFile(file);
     setNamedDate(file ? dateNamedIn(file.name) : null);
+    setCaseReference(file ? caseReferenceFromName(file.name) : "");
+    setCaseReferenceError(null);
   }, []);
   const maxRecording = describeRecordingLimit(useMaxRecordingSeconds());
   const maxUploadBytes = useMaxUploadBytes();
@@ -94,15 +116,28 @@ export function AudioUpload({
       choose(null);
       return;
     }
-    if (!askHearingDate) {
-      onUpload(selectedFile);
+    const checked = askCaseReference ? checkCaseReference(caseReference) : null;
+    setCaseReferenceError(checked && !checked.ok ? checked.error : null);
+    if (checked && !checked.ok) {
+      setCaseReferenceErrorShown((shown) => shown + 1);
+      caseReferenceInput.current?.focus();
       return;
     }
-    if (!isHearingDate(hearingDate)) {
+    if (askHearingDate && !isHearingDate(hearingDate)) {
       toast.error("Enter the date of the hearing.");
       return;
     }
-    onUpload(selectedFile, hearingDate);
+    if (checked) {
+      onUpload(
+        selectedFile,
+        askHearingDate ? hearingDate : undefined,
+        checked.caseReference
+      );
+    } else if (askHearingDate) {
+      onUpload(selectedFile, hearingDate);
+    } else {
+      onUpload(selectedFile);
+    }
   };
 
   return (
@@ -138,6 +173,48 @@ export function AudioUpload({
           </p>
         )}
       </div>
+
+      {askCaseReference && selectedFile && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={caseReferenceId} className="text-sm font-medium">
+            Case reference
+          </label>
+          <p id={caseReferenceHintId} className="text-xs text-muted-foreground">
+            Filled in from the file name. You can change it.
+          </p>
+          {caseReferenceError && (
+            <p
+              key={caseReferenceErrorShown}
+              id={caseReferenceErrorId}
+              role="alert"
+              className="text-sm font-medium text-destructive dark:text-red-400"
+            >
+              <span className="sr-only">Error: </span>
+              {caseReferenceError}
+            </p>
+          )}
+          <input
+            id={caseReferenceId}
+            ref={caseReferenceInput}
+            type="text"
+            value={caseReference}
+            onChange={(e) => setCaseReference(e.target.value)}
+            disabled={uploading}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={caseReferenceError !== null}
+            aria-describedby={
+              caseReferenceError
+                ? `${caseReferenceHintId} ${caseReferenceErrorId}`
+                : caseReferenceHintId
+            }
+            className={cn(
+              "w-full rounded-md border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary",
+              caseReferenceError ? "border-destructive" : "border-border"
+            )}
+          />
+        </div>
+      )}
 
       {askHearingDate && (
         <div className="flex flex-col gap-1">

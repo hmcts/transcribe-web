@@ -187,7 +187,11 @@ export function JobsTable({
               onClick={() => router.push(jobPath(job.id))}
               className="hover:bg-muted/30 transition-colors cursor-pointer"
             >
-              <td className="px-4 py-3 font-medium">{job.caseReference}</td>
+              <td className="px-4 py-3 font-medium">
+                <div className="max-w-64 wrap-anywhere">
+                  {job.caseReference}
+                </div>
+              </td>
               <td className="px-4 py-3 text-muted-foreground">
                 <div className="flex items-center gap-2 min-w-0">
                   <FileAudio className="size-4 shrink-0" />

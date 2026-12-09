@@ -1,6 +1,7 @@
 import "server-only";
 import type { BackendAuthContext } from "./auth-utils";
 import { multipartFileBody, type UploadFile } from "./multipart";
+import { automaticCaseReference } from "./recording-name";
 import type {
   AnnouncementLine,
   CorrectionEntry,
@@ -861,6 +862,24 @@ export async function setHearingDate(
   return toHearingSummary(body);
 }
 
+export async function setCaseReference(
+  hearingId: string,
+  caseReference: string,
+  auth: BackendAuthContext | null
+): Promise<HearingSummary> {
+  const response = await backendFetch(
+    `/api/v1/hearings/${encodeURIComponent(hearingId)}/case-reference`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ case_reference: caseReference }),
+    },
+    auth
+  );
+  const body: BackendHearingSummary = await response.json();
+  return toHearingSummary(body);
+}
+
 /** `GET /api/v1/hearings/{id}/history`: as getJobHistory, for every day of the hearing. */
 export async function getHearingHistory(
   hearingId: string,
@@ -1150,15 +1169,15 @@ export async function uploadAndSubmit(
   file: UploadFile,
   audioDurationSeconds: number | undefined,
   auth: BackendAuthContext | null,
-  hearing: HearingDayOptions = {}
+  hearing: HearingDayOptions = {},
+  caseReference?: string
 ): Promise<TranscriptionJob> {
   const { audio_url, blob_name } = await uploadAudio(file, auth);
   const filename = file.filename;
-  const caseReference = filename.replace(/\.[^.]+$/, "").replace(/_/g, "/");
   return submitJob(
     audio_url,
     {
-      caseReference,
+      caseReference: caseReference ?? automaticCaseReference(filename),
       tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
       audioFileName: filename,
     },

@@ -9,6 +9,7 @@ import { JobStatusBadge } from "@/components/recording/job-status/job-status-bad
 import { AddAudioPanel } from "@/components/recording/transcript/add-audio-panel";
 import { AnnouncementRow } from "@/components/recording/transcript/announcement-row";
 import { AudioPlayerBar } from "@/components/recording/transcript/audio-player-bar";
+import { ChangeCaseReference } from "@/components/recording/transcript/change-case-reference";
 import {
   ChangeHearingDate,
   DaySelector,
@@ -414,6 +415,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const requestQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [inFlight, setInFlight] = useState(0);
+  // Counted whether a change was made or refused: the API records both, and
+  // an open History reads its rows again for each.
+  const [changesAnswered, setChangesAnswered] = useState(0);
+  const answered = () => setChangesAnswered((count) => count + 1);
 
   // One request at a time, so a slower response can't put back an older copy
   // of the transcript. Each holds off a switch, which reloads the tab, until it
@@ -422,7 +427,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     setInFlight((count) => count + 1);
     const run = holdJurisdictionSwitch(
       requestQueue.current.then(request)
-    ).finally(() => setInFlight((count) => count - 1));
+    ).finally(() => {
+      setInFlight((count) => count - 1);
+      answered();
+    });
     requestQueue.current = run.catch(() => undefined);
     return run;
   };
@@ -689,10 +697,29 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     else await reloadHearing();
   };
 
+  const changeCaseReference = (caseReference: string) =>
+    enqueue(async () => {
+      const response = await recordingFetch(
+        apiPath(`/api/hearings/${hearingId}/case-reference`),
+        patchJson({ caseReference })
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(
+          body?.error ?? "The case reference could not be changed. Try again."
+        );
+      }
+      applyHearing({
+        ...hearingRef.current,
+        caseReference: (body.hearing as HearingSummary).caseReference,
+      });
+    });
+
   const deleteDay = async (day: HearingDay) => {
     const response = await recordingFetch(apiPath(`/api/jobs/${day.id}`), {
       method: "DELETE",
     });
+    answered();
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new Error(
@@ -703,8 +730,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     setDaySelection((current) => (current === day.id ? ALL_DAYS : current));
   };
 
-  const addDay = (job: TranscriptionJob) =>
+  const addDay = (job: TranscriptionJob) => {
     applyHearing(withNewDay(hearingRef.current, job));
+    answered();
+  };
 
   // A day still being prepared or transcribed is asked for again on its own,
   // as before hearings: a hearing read would be audited as a view each time.
@@ -739,6 +768,15 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     </Link>
   );
 
+  const caseReferenceLine = (spacing: string) => (
+    <div className={spacing}>
+      <ChangeCaseReference
+        caseReference={hearing.caseReference}
+        onSave={changeCaseReference}
+      />
+    </div>
+  );
+
   const onlyDay = days[0];
   const onlyDayStarted = startTime(onlyDay);
   const dateLine = !severalDays && (
@@ -761,6 +799,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
   const addAudio = multiDayHearings && (
     <AddAudioPanel
+      key="add-audio"
       hearingId={hearingId}
       onAdded={addDay}
       onBusyChange={setAddingAudio}
@@ -771,11 +810,19 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     const job = onlyDay;
     return (
       <main className="min-h-screen bg-background">
-        <div className="max-w-3xl mx-auto px-4 py-6">
+        {/* Keyed as in the transcript layout below, with the header in the
+            same order and the add-audio panel keyed, so a change being made
+            in the header, or a recording being added, is kept when the page
+            switches layout (the transcript arrives, a recording is added or
+            deleted). */}
+        <div key="hearing" className="max-w-3xl mx-auto px-4 py-6">
           {backLink}
 
           <p className="text-sm text-primary mb-1">{hearing.tribunal}</p>
-          <h1 className="text-3xl font-bold mb-4">{hearing.caseReference}</h1>
+          <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
+            {hearing.caseReference}
+          </h1>
+          {caseReferenceLine("mb-4")}
           {dateLine}
 
           <div className="flex items-center gap-3 mb-6">
@@ -1036,13 +1083,14 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           </div>
         ))}
 
-      <div className="max-w-5xl mx-auto px-4 py-6">
+      <div key="hearing" className="max-w-5xl mx-auto px-4 py-6">
         {backLink}
 
         <p className="text-sm text-primary mb-1">{hearing.tribunal}</p>
-        <h1 className={cn("text-3xl font-bold", dateLine ? "mb-2" : "mb-6")}>
+        <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
           {hearing.caseReference}
         </h1>
+        {caseReferenceLine(dateLine ? "mb-2" : "mb-6")}
         {dateLine}
 
         <div className="flex gap-6 items-start">
@@ -1234,7 +1282,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         {/* DIAAT-395: the hearing's audit history (who did what to it, in
             which role), for a context with recording.audit.read. Separate from
             the per-segment history above, which it leaves alone. */}
-        <RecordingHistory hearingId={hearingId} dayLabels={dayLabels} />
+        <RecordingHistory
+          hearingId={hearingId}
+          dayLabels={dayLabels}
+          revision={changesAnswered}
+        />
       </div>
     </main>
   );

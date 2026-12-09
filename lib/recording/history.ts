@@ -12,6 +12,8 @@ export interface HistoryEntry {
   outcome: string;
   // DIAAT-428: the recording day the row is about, if it is about one.
   job_id?: string | null;
+  // DIAAT-459: what a hearing.edit changed, "hearing_date" or "case_reference".
+  kind?: string | null;
 }
 
 export interface HistoryPage {
@@ -22,7 +24,10 @@ export interface HistoryPage {
 export const HISTORY_PAGE_SIZE = 20;
 
 /** What an audit action reads as. An action this release does not know is shown as the API sent it. */
-export function describeHistoryAction(action: string): string {
+export function describeHistoryAction(
+  action: string,
+  kind?: string | null
+): string {
   switch (action) {
     case "job.submit":
       return "Recording submitted";
@@ -43,7 +48,9 @@ export function describeHistoryAction(action: string): string {
     case "hearing.add_recording":
       return "Recording added";
     case "hearing.edit":
-      return "Hearing date changed";
+      return kind === "case_reference"
+        ? "Case reference changed"
+        : "Hearing date changed";
     case "hearing.delete":
       return "Hearing deleted";
     default:

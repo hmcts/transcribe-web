@@ -191,3 +191,119 @@ describe("AudioUpload date from the file name", () => {
     );
   });
 });
+
+// DIAAT-459: the hearing's case reference, filled in from the file's name.
+describe("AudioUpload case reference", () => {
+  const recorded = () =>
+    new File(
+      ["bytes"],
+      "audiostream0000_ABC1-000-1234567-2024_2026-12-01-14.05.30.000-UTC_0.mp4",
+      { type: "video/mp4" }
+    );
+  const field = () =>
+    screen.getByLabelText("Case reference") as HTMLInputElement;
+  const submit = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole("button", { name: "Transcribe a recording" }));
+
+  it("is asked for once a file is chosen, filled in from its name, and sent", async () => {
+    const onUpload = vi.fn();
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={onUpload} askCaseReference />);
+
+    expect(screen.queryByLabelText("Case reference")).toBeNull();
+    await user.upload(screen.getByLabelText("Audio file input"), recorded());
+
+    expect(field().value).toBe("1234567/2024");
+    expect(field().getAttribute("aria-describedby")).toBe(
+      screen.getByText("Filled in from the file name. You can change it.").id
+    );
+    await submit(user);
+    expect(onUpload).toHaveBeenCalledWith(
+      expect.any(File),
+      undefined,
+      "1234567/2024"
+    );
+  });
+
+  it("sends what is typed, less the spaces at its ends, with the date", async () => {
+    const onUpload = vi.fn();
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={onUpload} askCaseReference askHearingDate />);
+
+    await user.upload(screen.getByLabelText("Audio file input"), recorded());
+    await user.clear(field());
+    await user.type(field(), "  PA/12345/2026 ");
+    await submit(user);
+
+    expect(onUpload).toHaveBeenCalledWith(
+      expect.any(File),
+      "2026-12-01",
+      "PA/12345/2026"
+    );
+  });
+
+  it("is filled in again from the next file chosen", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askCaseReference />);
+
+    const input = screen.getByLabelText("Audio file input");
+    await user.upload(input, recorded());
+    await user.type(field(), " typed");
+    await user.upload(
+      input,
+      new File(["bytes"], "PA_50123_2024_hearing.mp3", { type: "audio/mpeg" })
+    );
+
+    expect(field().value).toBe("PA/50123/2024/hearing");
+  });
+
+  it.each([
+    ["", "Enter a case reference"],
+    ["x".repeat(201), "Case reference must be 200 characters or fewer"],
+  ])("does not send %j, says why and puts the cursor in the field", async (typed, error) => {
+    const onUpload = vi.fn();
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={onUpload} askCaseReference />);
+
+    await user.upload(screen.getByLabelText("Audio file input"), recorded());
+    fireEvent.change(field(), { target: { value: typed } });
+    await submit(user);
+
+    expect(onUpload).not.toHaveBeenCalled();
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    expect(field().getAttribute("aria-describedby")?.split(" ")).toContain(
+      screen.getByText(error).id
+    );
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("forgets the error once another file is chosen", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askCaseReference />);
+
+    const input = screen.getByLabelText("Audio file input");
+    await user.upload(input, recorded());
+    await user.clear(field());
+    await submit(user);
+    await user.upload(input, recorded());
+
+    expect(screen.queryByText("Enter a case reference")).toBeNull();
+    expect(field().getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("puts the error up as an alert, and again as a new one, so that it is read out each time", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askCaseReference />);
+
+    await user.upload(screen.getByLabelText("Audio file input"), recorded());
+    await user.clear(field());
+    await submit(user);
+    const first = screen.getByRole("alert");
+    expect(first.textContent).toBe("Error: Enter a case reference");
+    await submit(user);
+
+    const again = screen.getByRole("alert");
+    expect(again.textContent).toBe("Error: Enter a case reference");
+    expect(again).not.toBe(first);
+  });
+});

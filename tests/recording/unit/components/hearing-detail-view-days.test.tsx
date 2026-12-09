@@ -488,6 +488,143 @@ describe("with multi_day_hearings on", () => {
       )
     ).toBeDefined();
   });
+
+  const STILL_BEING_TRANSCRIBED = () =>
+    oneDayHearing(job("day-1", { status: "PROCESSING", segments: undefined }));
+  const caseReference = () =>
+    screen.getByLabelText("Case reference") as HTMLInputElement;
+  const typeCaseReference = async (
+    user: ReturnType<typeof userEvent.setup>
+  ) => {
+    await user.click(
+      screen.getByRole("button", { name: "Change case reference" })
+    );
+    await user.clear(caseReference());
+    await user.type(caseReference(), "PA/99999/2026");
+  };
+
+  it("keeps a date and a case reference being changed when the only recording's transcript arrives", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup();
+    render(<HearingDetailView initialHearing={STILL_BEING_TRANSCRIBED()} />);
+    await typeCaseReference(user);
+    await user.click(
+      screen.getByRole("button", { name: "Change date of day 1" })
+    );
+    fireEvent.change(screen.getByDisplayValue("2026-11-10"), {
+      target: { value: "2026-11-01" },
+    });
+    fetchMock.mockResolvedValue(ok({ job: job("day-1") }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(screen.getByText("Said on day-1.")).toBeDefined();
+    expect(screen.getByDisplayValue("2026-11-01")).toBeDefined();
+    expect(caseReference().value).toBe("PA/99999/2026");
+  });
+
+  it("keeps a case reference being changed when a recording is added while the only one is still being transcribed", async () => {
+    fetchMock.mockResolvedValue(
+      ok(
+        {
+          job: job("day-2", {
+            status: "PENDING",
+            segments: undefined,
+            hearingId: "day-1",
+            hearingDate: "2026-11-11",
+          }),
+        },
+        201
+      )
+    );
+    const user = userEvent.setup();
+    render(<HearingDetailView initialHearing={STILL_BEING_TRANSCRIBED()} />);
+    await typeCaseReference(user);
+
+    const panel = screen.getByRole("region", {
+      name: "Add audio to this hearing",
+    });
+    await user.upload(
+      within(panel).getByLabelText("Audio file input"),
+      new File(["bytes"], "day2.mp3", { type: "audio/mpeg" })
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Add to this hearing" })
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: /^Day 2,/ })
+    ).toBeDefined();
+    expect(caseReference().value).toBe("PA/99999/2026");
+  });
+
+  const addAudioPanel = () =>
+    screen.getByRole("region", { name: "Add audio to this hearing" });
+  const chooseRecordingToAdd = async (
+    user: ReturnType<typeof userEvent.setup>
+  ) => {
+    await user.upload(
+      within(addAudioPanel()).getByLabelText("Audio file input"),
+      new File(["bytes"], "day3.mp3", { type: "audio/mpeg" })
+    );
+    fireEvent.change(
+      within(addAudioPanel()).getByLabelText("Date of the hearing"),
+      { target: { value: "2026-11-12" } }
+    );
+  };
+  const expectRecordingToAddKept = () => {
+    expect(
+      within(addAudioPanel()).getByText("Selected: day3.mp3")
+    ).toBeDefined();
+    expect(
+      within(addAudioPanel()).getByDisplayValue("2026-11-12")
+    ).toBeDefined();
+  };
+
+  it("keeps a recording being added when the only recording's transcript arrives", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup();
+    render(<HearingDetailView initialHearing={STILL_BEING_TRANSCRIBED()} />);
+    await chooseRecordingToAdd(user);
+    fetchMock.mockResolvedValue(ok({ job: job("day-1") }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(screen.getByText("Said on day-1.")).toBeDefined();
+    expectRecordingToAddKept();
+  });
+
+  it("keeps a case reference being changed, and a recording being added, when the day left is still being transcribed", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: () => Promise.reject(),
+    });
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1"),
+          job("day-2", { status: "PROCESSING", segments: undefined }),
+        ])}
+      />
+    );
+    await typeCaseReference(user);
+    await chooseRecordingToAdd(user);
+
+    await user.click(screen.getByRole("button", { name: "Delete day 1" }));
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+    expect(
+      await screen.findByText(/Transcription is still in progress/)
+    ).toBeDefined();
+    expect(caseReference().value).toBe("PA/99999/2026");
+    expectRecordingToAddKept();
+  });
 });
 
 describe("a hearing whose first day is still being transcribed", () => {

@@ -11,10 +11,12 @@ import {
 /**
  * DIAAT-428: the hearing to add the recording to (none: a new hearing) and
  * the date of the day it is a recording of (none: today, as the API says).
+ * DIAAT-459: a new hearing's case reference (none: made from the file's name).
  */
 export interface UploadHearing {
   hearingId?: string;
   hearingDate?: string;
+  caseReference?: string;
 }
 
 /**
@@ -23,7 +25,7 @@ export interface UploadHearing {
  */
 export async function uploadRecording(
   file: File,
-  { hearingId, hearingDate }: UploadHearing = {}
+  { hearingId, hearingDate, caseReference }: UploadHearing = {}
 ): Promise<TranscriptionJob> {
   // Read duration in the browser before upload — the backend can't
   // determine it until Azure finishes, but the progress UI needs it up
@@ -40,6 +42,8 @@ export async function uploadRecording(
   if (hearingId !== undefined) extra[UPLOAD_HEADERS.hearingId] = hearingId;
   if (hearingDate !== undefined)
     extra[UPLOAD_HEADERS.hearingDate] = hearingDate;
+  if (caseReference !== undefined)
+    extra[UPLOAD_HEADERS.caseReference] = encodeURIComponent(caseReference);
   // The file goes as the raw request body, as exactly
   // application/octet-stream, never multipart/form-data: the only
   // shape Front Door's WAF lets through to this path
