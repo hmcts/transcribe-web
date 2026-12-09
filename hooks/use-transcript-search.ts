@@ -12,6 +12,7 @@ import {
   indexDay,
   marksBySection,
   NO_MATCHES,
+  placeInDay,
   placeOfAnchor,
   type ResultAnchor,
   type SearchHit,
@@ -79,6 +80,10 @@ interface ResultPlace {
   anchor: ResultAnchor;
 }
 
+export function resultKey(hit: SearchHit): string {
+  return `${hit.dayId}:${hit.sectionId}:${hit.from}`;
+}
+
 export interface TranscriptSearch {
   query: string | null;
   valid: boolean;
@@ -92,6 +97,7 @@ export interface TranscriptSearch {
   clear: () => void;
   retry: (dayId: string) => void;
   hit: (place: number) => SearchHit;
+  placeOf: (key: string) => number | null;
   choose: (place: number) => SearchHit;
   stepTo: (by: 1 | -1) => number;
   marksFor: (dayId: string) => ReadonlyMap<string, SectionMarks> | undefined;
@@ -276,6 +282,24 @@ export function useTranscriptSearch(
     [dayAt, dayIndexes, dayMatches, firstPlaces]
   );
 
+  const placeOf = useCallback(
+    (key: string) => {
+      const day = days.findIndex((d) => key.startsWith(`${d.id}:`));
+      const index = dayIndexes[day];
+      if (!index) return null;
+      const inDay = key.slice(index.dayId.length + 1);
+      const sectionEnd = inDay.lastIndexOf(":");
+      const place = placeInDay(
+        index,
+        dayMatches[day],
+        inDay.slice(0, sectionEnd),
+        Number(inDay.slice(sectionEnd + 1))
+      );
+      return place < 0 ? null : firstPlaces[day] + place;
+    },
+    [days, dayIndexes, dayMatches, firstPlaces]
+  );
+
   const choose = useCallback(
     (place: number) => {
       const day = dayAt(place);
@@ -378,6 +402,7 @@ export function useTranscriptSearch(
     clear,
     retry,
     hit,
+    placeOf,
     choose,
     stepTo,
     marksFor: (dayId) => marks.get(dayId),

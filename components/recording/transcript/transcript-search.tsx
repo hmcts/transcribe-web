@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
   useEffect,
   useId,
   useRef,
@@ -30,6 +31,20 @@ export interface SearchResultLine {
   after: string;
 }
 
+interface LineInList {
+  key: string;
+  index: number;
+}
+
+// From the page, not from focus and blur events: a line keeps focus while
+// its window is in the background, where those events say otherwise.
+function lineWithFocus(list: HTMLOListElement | null): LineInList | null {
+  const line = document.activeElement?.closest<HTMLElement>("[data-result]");
+  const key = line?.dataset.result;
+  if (!list || key === undefined) return null;
+  return { key, index: Array.prototype.indexOf.call(list.children, line) };
+}
+
 export interface SearchProblem {
   key: string;
   text: string;
@@ -45,7 +60,8 @@ interface TranscriptSearchProps {
   progress?: string;
   problems: readonly SearchProblem[];
   announcement: string;
-  lines: (count: number) => SearchResultLine[];
+  lines: (from: number, count: number) => SearchResultLine[];
+  placeOf: (key: string) => number | null;
   onSearch: (query: string) => void;
   onStep: (by: 1 | -1) => void;
   onChoose: (place: number) => void;
@@ -83,6 +99,7 @@ export function TranscriptSearch({
   problems,
   announcement,
   lines,
+  placeOf,
   onSearch,
   onStep,
   onChoose,
@@ -96,6 +113,8 @@ export function TranscriptSearch({
   const [draft, setDraft] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const [shown, setShown] = useState(RESULTS_PER_PAGE);
+  const [listFrom, setListFrom] = useState(0);
+  const [firstListed, setFirstListed] = useState<string | null>(null);
   const searching = query !== null;
 
   useEffect(() => {
@@ -108,18 +127,25 @@ export function TranscriptSearch({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (searching && draft === query && total > 0) {
-      onStep(1);
-      return;
-    }
+    // A click leaves focus where it was in Safari, and a line with focus
+    // would hold the new search's list where the last one was.
+    if (lineWithFocus(list.current)) field.current?.focus();
     setShown(RESULTS_PER_PAGE);
+    setListFrom(0);
+    setFirstListed(null);
     onSearch(draft);
   };
 
-  const stepBack = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter" || !event.shiftKey) return;
+  // Enter in the field steps through the results of the query searched, as
+  // Search always searches.
+  const step = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Safari sends the Enter that ends a composition after it, as keyCode 229.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key !== "Enter" || composing) return;
+    const stepping = searching && draft === query && total > 0;
+    if (!stepping && !event.shiftKey) return;
     event.preventDefault();
-    if (searching && draft === query && total > 0) onStep(-1);
+    if (stepping) onStep(event.shiftKey ? -1 : 1);
   };
 
   // Clear, Try again and the last "Show more" take themselves away: focus goes
@@ -136,7 +162,35 @@ export function TranscriptSearch({
     setShown((count) => count + RESULTS_PER_PAGE);
   };
 
-  const listed = listOpen ? lines(Math.min(shown, total)) : [];
+  // Results come in above the lines listed, or among them, as each day is
+  // searched. The list keeps the line with focus where it is, or else its
+  // first line, and offers those pushed above it: so focus never goes, and
+  // it never lists more than the judge has asked to see.
+  const anchor = listOpen
+    ? (lineWithFocus(list.current) ??
+      (firstListed === null ? null : { key: firstListed, index: 0 }))
+    : null;
+  const anchorPlace = anchor ? placeOf(anchor.key) : null;
+  const unanchored = listFrom < total ? listFrom : 0;
+  const from =
+    anchor && anchorPlace !== null
+      ? Math.max(0, anchorPlace - anchor.index)
+      : unanchored;
+  if (from !== listFrom) setListFrom(from);
+  const listed = listOpen ? lines(from, Math.min(shown, total - from)) : [];
+  const firstLine = listed[0]?.key ?? null;
+  if (firstLine !== firstListed) setFirstListed(firstLine);
+
+  const showEarlier = (event: MouseEvent<HTMLButtonElement>) => {
+    // A click leaves focus where it was in Safari, and a line with focus
+    // holds the list where it is.
+    event.currentTarget.focus();
+    const earlier = Math.min(RESULTS_PER_PAGE, from);
+    firstNewLine.current = 0;
+    setListFrom(from - earlier);
+    setFirstListed(null);
+    setShown(listed.length + earlier);
+  };
 
   return (
     <div className="border-b border-border bg-background px-4 py-2">
@@ -156,7 +210,7 @@ export function TranscriptSearch({
           value={draft}
           maxLength={MAX_QUERY_LENGTH}
           onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={stepBack}
+          onKeyDown={step}
           className="h-9 w-56 max-w-full rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <Button type="submit" size="sm">
@@ -199,7 +253,13 @@ export function TranscriptSearch({
                 variant="link"
                 aria-expanded={listOpen}
                 aria-controls={listId}
-                onClick={() => setListOpen((open) => !open)}
+                onClick={(event) => {
+                  // A click leaves focus where it was in Safari: on a line,
+                  // it would go with the list.
+                  event.currentTarget.focus();
+                  setListOpen((open) => !open);
+                  setListFrom(0);
+                }}
               >
                 {listOpen ? "Hide results" : "Show all results"}
               </Button>
@@ -239,6 +299,16 @@ export function TranscriptSearch({
           data-search-results=""
           className="mt-2 max-h-[min(18rem,40vh)] overflow-y-auto"
         >
+          {from > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              onClick={showEarlier}
+            >
+              Show {Math.min(RESULTS_PER_PAGE, from)} earlier
+            </Button>
+          )}
           <ol
             ref={list}
             // biome-ignore lint/a11y/noRedundantRoles: Safari leaves a list out for VoiceOver once its markers are styled away, as Tailwind's reset does
@@ -247,7 +317,7 @@ export function TranscriptSearch({
             className="divide-y divide-border rounded-md border border-border"
           >
             {listed.map((line) => (
-              <li key={line.key}>
+              <li key={line.key} data-result={line.key}>
                 <button
                   type="button"
                   onClick={() => onChoose(line.place)}
@@ -278,9 +348,10 @@ export function TranscriptSearch({
               </li>
             ))}
           </ol>
-          {total > listed.length && (
+          {total > from + listed.length && (
             <Button type="button" size="sm" variant="link" onClick={showMore}>
-              Show {Math.min(RESULTS_PER_PAGE, total - listed.length)} more
+              Show {Math.min(RESULTS_PER_PAGE, total - from - listed.length)}{" "}
+              more
             </Button>
           )}
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import {
+  resultKey,
   type TranscriptSearch,
   useTranscriptSearch,
 } from "@/hooks/use-transcript-search";
@@ -132,4 +133,20 @@ it("keeps a result gone to while an edit before it is still being taken in", asy
 
   expect(page.clickedBeforeEffects).toBe(true);
   expect(page.search?.current).toBe(2);
+});
+
+it("finds a result by its key, and none for a key no result has", async () => {
+  const shown = document.body.appendChild(document.createElement("div"));
+  container = shown;
+  root = createRoot(shown);
+  root.render(<Page />);
+  await settled();
+  page.search?.search("court");
+  await settled();
+  const search = page.search;
+  if (!search) throw new Error("the page has not rendered");
+
+  expect(search.placeOf(resultKey(search.hit(1)))).toBe(1);
+  expect(search.placeOf("day-1:s2:5")).toBeNull();
+  expect(search.placeOf("day-2:s2:4")).toBeNull();
 });

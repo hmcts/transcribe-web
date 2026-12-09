@@ -8,6 +8,7 @@ import {
   MAX_QUERY_LENGTH,
   marksBySection,
   marksWithin,
+  placeInDay,
   placeOfAnchor,
   type ResultAnchor,
   searchDay,
@@ -78,6 +79,19 @@ describe("searchPattern", () => {
   it("counts no accent or other unseen character as a letter", () => {
     expect(searchPattern("\u0301\u0301")).toBeNull();
     expect(searchPattern("a\u00ad\u200d")).toBeNull();
+  });
+
+  it.each([
+    ["an emoji", "\ud83d\ude00"],
+    ["two emoji", "\ud83d\ude00\ud83d\ude00"],
+    ["a letter and an emoji", "a\ud83d\ude00"],
+    ["a letter written in two UTF-16 units", "\ud835\udc00"],
+  ])("counts %s as fewer than two letters or digits", (_, query) => {
+    expect(searchPattern(query)).toBeNull();
+  });
+
+  it("counts a letter written in two UTF-16 units as one", () => {
+    expect(searchPattern("\ud835\udc00b")).not.toBeNull();
   });
 
   it("treats pattern characters as punctuation", () => {
@@ -306,6 +320,30 @@ describe("a match's place", () => {
     ]);
     expect(short.before).toBe("w0 ");
     expect(short.after).toBe(" w2");
+  });
+});
+
+describe("a match found again by where it starts", () => {
+  const segments = [
+    section("s1", "the court sat", 0),
+    section("s2", "the court rose", 30),
+  ];
+  const index = indexDay("day-1", segments);
+  const pattern = searchPattern("court");
+  if (!pattern) throw new Error("no pattern for court");
+  const matches = searchDay(index, pattern);
+
+  it("is found by its section and where it starts there", () => {
+    const hit = hitAt(index, matches, 1);
+    expect(placeInDay(index, matches, hit.sectionId, hit.from)).toBe(1);
+  });
+
+  it.each([
+    ["a section the day does not have", "s3", 4],
+    ["a place in its section where no match starts", "s2", 5],
+    ["a place in its section after every match", "s2", 10],
+  ])("is not found at %s", (_, sectionId, from) => {
+    expect(placeInDay(index, matches, sectionId, from)).toBe(-1);
   });
 });
 

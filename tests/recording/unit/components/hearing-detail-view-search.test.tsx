@@ -58,6 +58,18 @@ const DAY_1 = [
   section("d1-s3", "Judge", "Is the court ready to begin?", 70),
 ];
 
+// "court" is said once in each of `count` sections.
+function courtSections(day: number, count: number): TranscriptSegment[] {
+  return Array.from({ length: count }, (_, i) =>
+    section(
+      `d${day}-s${i}`,
+      "Judge",
+      `The court sat on day ${day}, part ${i}.`,
+      10 * i
+    )
+  );
+}
+
 // "court" is said at 0:24.
 function courtDay(n: number): TranscriptSegment[] {
   return [
@@ -161,6 +173,35 @@ function loadAudio(container: HTMLElement) {
   fireEvent(audio, new Event("loadedmetadata"));
 }
 
+// jsdom does not play: each <audio> here plays and pauses as it is told.
+function playAudio() {
+  const playing = new WeakSet<HTMLMediaElement>();
+  const spies = [
+    vi
+      .spyOn(HTMLMediaElement.prototype, "paused", "get")
+      .mockImplementation(function (this: HTMLMediaElement) {
+        return !playing.has(this);
+      }),
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      if (!playing.has(this)) {
+        playing.add(this);
+        this.dispatchEvent(new Event("play"));
+      }
+      return Promise.resolve();
+    }),
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      if (playing.delete(this)) this.dispatchEvent(new Event("pause"));
+    }),
+  ];
+  return () => {
+    for (const spy of spies) spy.mockRestore();
+  };
+}
+
 describe("searching a hearing of one day", () => {
   it("marks every match in the text as shown, and goes to the first in the text and the audio", async () => {
     const user = userEvent.setup();
@@ -212,6 +253,22 @@ describe("searching a hearing of one day", () => {
 
     await user.click(stripButton("Previous"));
     expect(count("Result 2 of 2")).toBeDefined();
+  });
+
+  it("searches again, from the first result, when Search is pressed again", async () => {
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView initialHearing={oneDayHearing(job("day-1", DAY_1))} />
+    );
+    await user.type(searchField(), "th{Enter}");
+    await waitFor(() => expect(count("Result 1 of 3")).toBeDefined());
+    await user.click(stripButton("Next"));
+    expect(count("Result 2 of 3")).toBeDefined();
+
+    await user.click(stripButton("Search"));
+
+    await waitFor(() => expect(count("Result 1 of 3")).toBeDefined());
+    expect(announced()).toBe("Result 1 of 3, 0:12, Judge");
   });
 
   it("steps with Enter, and back with Shift+Enter, in the field", async () => {
@@ -679,6 +736,73 @@ describe("the current result once the transcript has changed", () => {
 });
 
 describe("searching a hearing of several days", () => {
+  it("keeps the result with focus where it is, and offers those it moves up out of the list, as a day between two drawn days comes in", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-2": job("day-2", courtSections(2, 30)) };
+    let releaseDay2: () => void = () => undefined;
+    gates["day-2"] = new Promise((resolve) => {
+      releaseDay2 = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", courtSections(1, 40)),
+          job("day-2"),
+          job("day-3", courtSections(3, 60)),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 100 so far")).toBeDefined());
+    await user.click(stripButton("Show all results"));
+    const lines = () =>
+      within(within(strip()).getByRole("list")).getAllByRole("button");
+    const last = lines()[99];
+    last.focus();
+
+    await act(async () => releaseDay2());
+
+    await waitFor(() => expect(count("Result 1 of 130")).toBeDefined());
+    expect(document.activeElement).toBe(last);
+    expect(lines()[99]).toBe(last);
+    expect(
+      within(strip()).getByRole("button", { name: "Show 30 earlier" })
+    ).toBeDefined();
+  });
+
+  it("keeps the results it lists, and focus, as an earlier day's come in, and offers those", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-1": job("day-1", DAY_1) };
+    let releaseDay1: () => void = () => undefined;
+    gates["day-1"] = new Promise((resolve) => {
+      releaseDay1 = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1"), job("day-2", courtDay(2))])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(within(searchForm()).getByText(/^Result 1 of 1/)).toBeDefined()
+    );
+    await user.click(stripButton("Show all results"));
+    const lines = () =>
+      within(within(strip()).getByRole("list")).getAllByRole("button");
+    lines()[0].focus();
+
+    await act(async () => releaseDay1());
+
+    await waitFor(() => expect(count("Result 3 of 3")).toBeDefined());
+    expect(lines()).toHaveLength(1);
+    expect(document.activeElement).toBe(lines()[0]);
+    await user.click(
+      within(strip()).getByRole("button", { name: "Show 2 earlier" })
+    );
+    expect(lines()).toHaveLength(3);
+    expect(document.activeElement).toBe(lines()[0]);
+  });
+
   it("fetches no other day until asked to search", async () => {
     render(
       <HearingDetailView
@@ -1018,6 +1142,40 @@ describe("searching a hearing of several days", () => {
 
     expect(await screen.findByText("Searching day 3 of 3…")).toBeDefined();
     consoleError.mockRestore();
+  });
+
+  it("counts the day being searched among all the days, past one still being transcribed", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-3": job("day-3", courtDay(3)) };
+    gates["day-3"] = new Promise<void>(() => undefined);
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2", undefined, { status: "PROCESSING" }),
+          job("day-3"),
+        ])}
+      />
+    );
+
+    await user.type(searchField(), "court{Enter}");
+
+    expect(await screen.findByText("Searching day 3 of 3…")).toBeDefined();
+  });
+
+  it("counts the first day of the hearing when that is the day being searched", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-1": job("day-1", courtDay(1)) };
+    gates["day-1"] = new Promise<void>(() => undefined);
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1"), job("day-2", courtDay(2))])}
+      />
+    );
+
+    await user.type(searchField(), "court{Enter}");
+
+    expect(await screen.findByText("Searching day 1 of 2…")).toBeDefined();
   });
 
   it("does not go to a result that turns up after a search that found none", async () => {
@@ -1825,5 +1983,213 @@ describe("the days a search loads", () => {
 
     await user.click(stripButton("Next"));
     expect(drawnDays()).toEqual(["day-1"]);
+  });
+});
+
+describe("the player once a result on another day is gone to", () => {
+  let stopPlaying: () => void;
+  beforeEach(() => {
+    stopPlaying = playAudio();
+  });
+  afterEach(() => stopPlaying());
+
+  // Day 1 says "court" at 0:13 and 1:12, and each day after it at 0:24; a
+  // result is gone to 2 seconds before.
+  async function searchedFromDay1(others: number, playing: boolean) {
+    const user = userEvent.setup();
+    const after = Array.from({ length: others }, (_, i) => `day-${i + 2}`);
+    jobs = Object.fromEntries(
+      after.map((id, i) => [id, job(id, courtDay(i + 2))])
+    );
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          ...after.map((id) => job(id)),
+        ])}
+      />
+    );
+    loadAudio(container);
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(count(`Result 1 of ${2 + others}`)).toBeDefined()
+    );
+    if (playing) await user.click(screen.getByRole("button", { name: "Play" }));
+    return {
+      user,
+      audio: () => audioOf(container),
+      load: () => loadAudio(container),
+      last: after[after.length - 1],
+    };
+  }
+
+  // The search keeps only the index of the last day, so going to its result
+  // downloads it again.
+  async function goneToTheLastDay(playing: boolean) {
+    const searched = await searchedFromDay1(DAYS_KEPT_WHOLE + 1, playing);
+    let release: () => void = () => undefined;
+    gates[searched.last] = new Promise((resolve) => {
+      release = resolve;
+    });
+    await searched.user.click(stripButton("Previous"));
+    return { ...searched, release: () => act(async () => release()) };
+  }
+
+  it.each([
+    [
+      "plays on from the result once its audio has loaded, as the player was playing",
+      true,
+    ],
+    [
+      "stays paused at the result once its audio has loaded, as the player was paused",
+      false,
+    ],
+  ])("%s", async (_, playing) => {
+    const { user, audio, load } = await searchedFromDay1(1, playing);
+
+    await user.click(stripButton("Previous"));
+    expect(audio().paused).toBe(true);
+    load();
+
+    expect(audio().currentTime).toBe(22);
+    expect(audio().paused).toBe(!playing);
+  });
+
+  it.each([
+    [
+      "plays on from a result on a day downloaded again, once it is in and its audio has loaded, as the player was playing",
+      true,
+    ],
+    [
+      "stays paused at a result on a day downloaded again, as the player was paused",
+      false,
+    ],
+  ])("%s", async (_, playing) => {
+    const { audio, load, last, release } = await goneToTheLastDay(playing);
+
+    await release();
+    await waitFor(() => expect(currentDay()).toBe(last));
+    load();
+
+    expect(audio().currentTime).toBe(22);
+    expect(audio().paused).toBe(!playing);
+  });
+
+  it("plays on from a result stepped to before the last one's audio has loaded", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+
+    await user.click(stripButton("Previous"));
+    await user.click(stripButton("Previous"));
+    load();
+
+    expect(audio().currentTime).toBe(70);
+    expect(audio().paused).toBe(false);
+  });
+
+  it("plays on from a result stepped to while the last one's day downloads", async () => {
+    const { user, audio, load } = await goneToTheLastDay(true);
+
+    await user.click(stripButton("Next"));
+    await waitFor(() => expect(currentDay()).toBe("day-1"));
+    load();
+
+    expect(audio().currentTime).toBe(11);
+    expect(audio().paused).toBe(false);
+  });
+
+  it("stays paused when the judge plays and pauses the player while the result's audio loads", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+
+    await user.click(stripButton("Previous"));
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    load();
+
+    expect(audio().currentTime).toBe(22);
+    expect(audio().paused).toBe(true);
+  });
+
+  it("plays on from where the judge skips to while the result's audio loads", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+
+    await user.click(stripButton("Previous"));
+    await user.click(
+      screen.getByRole("button", { name: "Skip forward 10 seconds" })
+    );
+    load();
+
+    expect(audio().currentTime).toBe(32);
+    expect(audio().paused).toBe(false);
+  });
+
+  it("warns, and shows the player paused, when the browser will not play on", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { user, audio, load } = await searchedFromDay1(1, true);
+    const refused = new DOMException("Not allowed", "NotAllowedError");
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(refused);
+
+    await user.click(stripButton("Previous"));
+    await act(async () => load());
+
+    expect(audio().paused).toBe(true);
+    expect(screen.getByRole("button", { name: "Play" })).toBeDefined();
+    expect(warn).toHaveBeenCalledWith(
+      "Audio playback failed to start",
+      refused
+    );
+    warn.mockRestore();
+  });
+
+  it("does not play on from the next result once the result's audio has failed to load", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+
+    await user.click(stripButton("Previous"));
+    fireEvent(audio(), new Event("error"));
+    await user.click(stripButton("Next"));
+    load();
+
+    expect(audio().currentTime).toBe(11);
+    expect(audio().paused).toBe(true);
+  });
+
+  it("does not play on to a result on a day whose audio has failed, as that day shows no player to pause", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+    await user.click(stripButton("Previous"));
+    fireEvent(audio(), new Event("error"));
+    await user.click(stripButton("Next"));
+    load();
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    expect(audio().paused).toBe(false);
+
+    await user.click(stripButton("Previous"));
+    load();
+
+    expect(audio().paused).toBe(true);
+  });
+
+  it("stays paused at a result on another day once the player has stopped by itself", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+    await user.click(stripButton("Next"));
+    act(() => audio().pause());
+
+    await user.click(stripButton("Next"));
+    load();
+
+    expect(audio().currentTime).toBe(22);
+    expect(audio().paused).toBe(true);
+  });
+
+  it("stays paused at the next result once the player, played on from a result, has stopped by itself", async () => {
+    const { user, audio, load } = await searchedFromDay1(1, true);
+    await user.click(stripButton("Previous"));
+    load();
+    expect(audio().paused).toBe(false);
+    act(() => audio().pause());
+
+    await user.click(stripButton("Next"));
+    load();
+
+    expect(audio().currentTime).toBe(11);
+    expect(audio().paused).toBe(true);
   });
 });

@@ -14,6 +14,7 @@ const APOSTROPHE = 0x27;
 const SECTION_BREAK = 0;
 const APOSTROPHES = new Set([0x27, 0x2bc, 0x2018, 0x2019, 0x201b, 0xff07]);
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}]/u;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/gu;
 // Unseen within a word, so skipped there as a precomposed letter's accent is:
 // an accent stored as a mark of its own (e + U+0301), as text pasted from some
 // sources has it, a soft hyphen and the joiners.
@@ -108,7 +109,7 @@ export function searchPattern(query: string): RegExp | null {
     .split(" ")
     .filter((word) => word.length > 0);
   const letters = words.reduce(
-    (count, word) => count + word.replaceAll("'", "").length,
+    (count, word) => count + (word.match(LETTER_OR_NUMBER)?.length ?? 0),
     0
   );
   if (letters < MIN_QUERY_LETTERS) return null;
@@ -329,6 +330,20 @@ export function hitAt(
     match: index.shown.slice(start, end),
     after: firstWords(index.shown.slice(end, sectionTo), CONTEXT_WORDS),
   };
+}
+
+/** Which of a day's matches starts `from` into the given section, or -1. */
+export function placeInDay(
+  index: DayIndex,
+  matches: DayMatches,
+  sectionId: string,
+  from: number
+): number {
+  const section = index.sectionIds.indexOf(sectionId);
+  if (section < 0) return -1;
+  const start = index.sectionStarts[section] + from;
+  const place = firstAtOrAfter(matches.starts, start);
+  return matches.starts[place] === start ? place : -1;
 }
 
 /**

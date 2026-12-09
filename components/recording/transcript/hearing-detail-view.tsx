@@ -29,7 +29,7 @@ import {
 } from "@/components/recording/transcript/transcript-search";
 import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
-import { useTranscriptSearch } from "@/hooks/use-transcript-search";
+import { resultKey, useTranscriptSearch } from "@/hooks/use-transcript-search";
 import { probeForRefusal } from "@/lib/access/refusals";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
@@ -101,6 +101,17 @@ const SYNC_HIGHLIGHT_STORAGE_KEY = "batch:syncHighlight";
 
 interface HearingDetailViewProps {
   initialHearing: Hearing;
+}
+
+// play() returns a promise that can reject (e.g. a pause() interrupts it, or
+// the browser blocks autoplay, as it may when playing on from a result once
+// its audio loads: the player then shows paused) — the "error" listener
+// already handles genuine load failures, so this just avoids an unhandled
+// rejection showing up in the console.
+function startPlaying(audio: HTMLAudioElement) {
+  audio.play().catch((err) => {
+    console.warn("Audio playback failed to start", err);
+  });
 }
 
 /**
@@ -285,6 +296,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const audioCleanupRef = useRef<(() => void) | null>(null);
   // Where to go once another day's audio has loaded (a seek before then is lost).
   const pendingSeekRef = useRef<number | null>(null);
+  // And whether to play from there, as the player was playing when the judge
+  // went to a result on that day.
+  const playOnLoadRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
@@ -341,11 +355,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         el.currentTime = pending;
         setPosition(pending);
       }
+      if (playOnLoadRef.current) {
+        playOnLoadRef.current = false;
+        startPlaying(el);
+      }
     };
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     const onError = () => {
       pendingSeekRef.current = null;
+      playOnLoadRef.current = false;
       setAudioFailedDayId(activeDayRef.current);
       // The element only says it failed: if the API refused because the tab's context is stale or
       // the account was deactivated, ask again with fetch so the stale-tab or account notice shows.
@@ -370,14 +389,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const togglePlay = () => {
     const audio = audioElRef.current;
     if (!audio) return;
+    // The judge's own play or pause wins over playing on from a result.
+    playOnLoadRef.current = false;
     if (audio.paused) {
-      // play() returns a promise that can reject (e.g. a pause() interrupts
-      // it, or the browser blocks autoplay) — the "error" listener already
-      // handles genuine load failures, so this just avoids an unhandled
-      // rejection showing up in the console.
-      audio.play().catch((err) => {
-        console.warn("Audio playback failed to start", err);
-      });
+      startPlaying(audio);
     } else {
       audio.pause();
     }
@@ -396,14 +411,20 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   // Puts the player (and the sidebar) on another day, at `time` once its
-  // audio has loaded.
-  const selectDay = (dayId: string, time = 0) => {
+  // audio has loaded. It plays on from there only where the judge can pause
+  // it: not on a day whose audio has failed, as that day shows no player.
+  const selectDay = (dayId: string, time = 0, play = false) => {
+    const playOn = play && dayId !== audioFailedDayId;
     if (dayId === activeDay.id) {
       seekTo(time);
+      if (playOn && pendingSeekRef.current !== null) {
+        playOnLoadRef.current = true;
+      }
       return;
     }
     audioElRef.current?.pause();
     pendingSeekRef.current = time;
+    playOnLoadRef.current = playOn;
     activeDayRef.current = dayId;
     setActiveDayId(dayId);
     setPlaying(false);
@@ -437,7 +458,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     });
 
   const searchDayIds = useRef(new Set<string>());
-  const pendingHitRef = useRef<SearchHit | null>(null);
+  const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
   const jumpToFirstResult = useRef(false);
   // A day the judge picks, or a place they seek to, takes over from a result
   // the search was still to go to.
@@ -552,6 +573,12 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   const goToResult = (place: number, alsoSay: readonly string[] = []) => {
+    // Plays on from this result if the player was playing, or was to play
+    // from the result gone to before it.
+    const play =
+      audioElRef.current?.paused === false ||
+      playOnLoadRef.current ||
+      pendingHitRef.current?.play === true;
     dropSearchJumps();
     const hit = search.choose(place);
     const result = `Result ${place + 1} of ${search.total}${search.complete ? "" : " so far"}, ${describeHit(hit).replaceAll(" · ", ", ")}`;
@@ -568,7 +595,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       }
       const searched = search.takeJob(day.id);
       if (!searched) {
-        pendingHitRef.current = hit;
+        pendingHitRef.current = { hit, play };
         retryTranscript(day.id);
         selectDay(day.id);
         letSearchDaysGo(day.id);
@@ -579,7 +606,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     }
     // In the player before the others go, or one let go could be loaded again
     // as the day played; drawn together, so none is drawn again on its way out.
-    selectDay(day.id, hit.seekTime);
+    selectDay(day.id, hit.seekTime, play);
     letSearchDaysGo(day.id);
     showDay(day.id);
     setMarkToShow((count) => count + 1);
@@ -655,14 +682,15 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   }, [search.total, search.complete, searchRuns]);
 
   useEffect(() => {
-    const hit = pendingHitRef.current;
-    if (!hit) return;
+    const pending = pendingHitRef.current;
+    if (!pending) return;
+    const { hit, play } = pending;
     const day = days.find((d) => d.id === hit.dayId);
     if (!day || failedDayIds.has(hit.dayId)) {
       pendingHitRef.current = null;
     } else if (hasTranscript(day)) {
       pendingHitRef.current = null;
-      selectDay(day.id, hit.seekTime);
+      selectDay(day.id, hit.seekTime, play);
       setMarkToShow((count) => count + 1);
     }
   });
@@ -1327,8 +1355,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     ? Object.fromEntries(days.map((day) => [day.id, dayName(day)]))
     : undefined;
 
-  const searchableDays = days.filter((day) => day.status === "COMPLETED");
-  const searchingPlace = searchableDays.findIndex(
+  const searchingPlace = days.findIndex(
     (day) => day.id === search.searchingDayId
   );
 
@@ -1378,7 +1405,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           complete={search.complete}
           progress={
             searchingPlace >= 0
-              ? `Searching ${countUnit(days)} ${searchingPlace + 1} of ${searchableDays.length}…`
+              ? `Searching ${countUnit(days)} ${searchingPlace + 1} of ${days.length}…`
               : undefined
           }
           problems={searchProblems}
@@ -1387,11 +1414,12 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               ? `${searchAnnouncement.text}\u00a0`
               : searchAnnouncement.text
           }
-          lines={(count) =>
-            Array.from({ length: count }, (_, place) => {
+          lines={(from, count) =>
+            Array.from({ length: count }, (_, line) => {
+              const place = from + line;
               const hit = search.hit(place);
               return {
-                key: `${hit.dayId}:${hit.sectionId}:${hit.from}`,
+                key: resultKey(hit),
                 place,
                 label: describeHit(hit),
                 before: hit.before,
@@ -1400,6 +1428,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               };
             })
           }
+          placeOf={search.placeOf}
           onSearch={startSearch}
           onStep={stepResult}
           onChoose={goToResult}

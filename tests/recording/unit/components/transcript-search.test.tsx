@@ -10,16 +10,53 @@ import {
 
 type Props = ComponentProps<typeof TranscriptSearch>;
 
-function lines(count: number): SearchResultLine[] {
-  return Array.from({ length: count }, (_, place) => ({
-    key: `day-1:s${place}:0`,
-    place,
-    label: `Day 1 · ${place}:00 · Judge`,
-    before: "… sitting in ",
-    match: "court",
-    after: ` number ${place} …`,
-  }));
+function lines(from: number, count: number): SearchResultLine[] {
+  return Array.from({ length: count }, (_, line) => {
+    const place = from + line;
+    return {
+      key: `day-1:s${place}:0`,
+      place,
+      label: `Day 1 · ${place}:00 · Judge`,
+      before: "… sitting in ",
+      match: "court",
+      after: ` number ${place} …`,
+    };
+  });
 }
+
+const placeOf = (key: string) => Number(key.split(":")[1].slice(1));
+
+// The lines of a search whose results are `results`, in order.
+function listing(results: SearchResultLine[]) {
+  const all = results.map((line, place) => ({ ...line, place }));
+  return {
+    total: all.length,
+    lines: (from: number, count: number) => all.slice(from, from + count),
+    placeOf: (key: string) => {
+      const place = all.findIndex((line) => line.key === key);
+      return place < 0 ? null : place;
+    },
+  };
+}
+
+function dayLine(day: number, n: number): SearchResultLine {
+  return {
+    key: `day-${day}:s${n}:0`,
+    place: 0,
+    label: `Day ${day} · ${n}:00 · Judge`,
+    before: "",
+    match: "court",
+    after: "",
+  };
+}
+
+const dayLines = (day: number, count: number) =>
+  Array.from({ length: count }, (_, n) => dayLine(day, n));
+
+const listedResults = () =>
+  within(screen.getByRole("list", { name: "Search results" })).getAllByRole(
+    "button"
+  );
 
 function renderStrip(overrides: Partial<Props> = {}) {
   const props: Props = {
@@ -31,6 +68,7 @@ function renderStrip(overrides: Partial<Props> = {}) {
     problems: [],
     announcement: "",
     lines,
+    placeOf,
     onSearch: vi.fn(),
     onStep: vi.fn(),
     onChoose: vi.fn(),
@@ -121,6 +159,33 @@ describe("the transcript search strip", () => {
     await user.type(field(), "s{Enter}");
 
     expect(props.onSearch).toHaveBeenLastCalledWith("courts");
+    expect(props.onStep).not.toHaveBeenCalled();
+  });
+
+  it("searches again when Search is pressed, rather than stepping", async () => {
+    const user = userEvent.setup();
+    const { props, update } = renderStrip();
+    await user.type(field(), "court{Enter}");
+    update({ query: "court", total: 3, current: 0 });
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(props.onSearch).toHaveBeenCalledTimes(2);
+    expect(props.onSearch).toHaveBeenLastCalledWith("court");
+    expect(props.onStep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Chrome and Firefox send it, while composing", { isComposing: true }],
+    ["Safari sends it, once the composition has ended", { keyCode: 229 }],
+  ])("does not step with the Enter that ends a composition, as %s", async (_, enter) => {
+    const user = userEvent.setup();
+    const { props, update } = renderStrip();
+    await user.type(field(), "court{Enter}");
+    update({ query: "court", total: 3, current: 0 });
+
+    fireEvent.keyDown(field(), { key: "Enter", ...enter });
+
     expect(props.onStep).not.toHaveBeenCalled();
   });
 
@@ -272,26 +337,336 @@ describe("the transcript search strip", () => {
     const day9 = "Day 9 · 0:24 · Judge";
     const { props, update } = renderStrip({
       query: "court",
-      total: 1,
       complete: false,
-      lines: () => [line("day-9:s1:0", day9, 0)],
+      ...listing([line("day-9:s1:0", day9, 0)]),
     });
     await user.click(screen.getByRole("button", { name: "Show all results" }));
     within(screen.getByRole("list", { name: "Search results" }))
       .getByRole("button")
       .focus();
 
-    update({
-      total: 2,
-      lines: () => [
+    update(
+      listing([
         line("day-1:s1:0", "Day 1 · 0:13 · Judge", 0),
         line("day-9:s1:0", day9, 1),
-      ],
-    });
+      ])
+    );
     await user.keyboard("{Enter}");
 
     expect(document.activeElement?.textContent).toContain(day9);
     expect(props.onChoose).toHaveBeenCalledWith(1);
+  });
+
+  it("keeps the results it lists, and focus, as a page of results from before them arrives, and offers those", async () => {
+    const user = userEvent.setup();
+    const line = (day: number, n: number, place: number) => ({
+      key: `day-${day}:s${n}:0`,
+      place,
+      label: `Day ${day} · ${n}:00 · Judge`,
+      before: "",
+      match: "court",
+      after: "",
+    });
+    const day9 = Array.from({ length: RESULTS_PER_PAGE }, (_, n) =>
+      line(9, n, n)
+    );
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing(day9),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    const results = () =>
+      within(screen.getByRole("list", { name: "Search results" })).getAllByRole(
+        "button"
+      );
+    results()[RESULTS_PER_PAGE - 1].focus();
+
+    update(
+      listing([
+        ...Array.from({ length: RESULTS_PER_PAGE + 5 }, (_, n) =>
+          line(1, n, n)
+        ),
+        ...day9.map((each, n) => ({
+          ...each,
+          place: RESULTS_PER_PAGE + 5 + n,
+        })),
+      ])
+    );
+
+    expect(results()).toHaveLength(RESULTS_PER_PAGE);
+    expect(results()[0].textContent).toContain("Day 9 · 0:00");
+    expect(document.activeElement?.textContent).toContain(
+      `Day 9 · ${RESULTS_PER_PAGE - 1}:00`
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: `Show ${RESULTS_PER_PAGE} earlier` })
+    );
+    expect(results()).toHaveLength(2 * RESULTS_PER_PAGE);
+    expect(results()[0].textContent).toContain("Day 1 · 5:00");
+    expect(document.activeElement).toBe(results()[0]);
+
+    await user.click(screen.getByRole("button", { name: "Show 5 earlier" }));
+    expect(results()).toHaveLength(2 * RESULTS_PER_PAGE + 5);
+    expect(results()[0].textContent).toContain("Day 1 · 0:00");
+    expect(screen.queryByRole("button", { name: /earlier$/ })).toBeNull();
+  });
+
+  it("lists from the start again once the list is hidden and shown", async () => {
+    const user = userEvent.setup();
+    const line = (n: number) => ({
+      key: `day-2:s${n}:0`,
+      place: n,
+      label: `Day 2 · ${n}:00 · Judge`,
+      before: "",
+      match: "court",
+      after: "",
+    });
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing([line(0)]),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    update(
+      listing([
+        { ...line(0), key: "day-1:s0:0", label: "Day 1 · 0:00 · Judge" },
+        { ...line(0), place: 1 },
+      ])
+    );
+    expect(
+      screen.getByRole("button", { name: "Show 1 earlier" })
+    ).toBeDefined();
+
+    await user.click(screen.getByRole("button", { name: "Hide results" }));
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+
+    const results = within(
+      screen.getByRole("list", { name: "Search results" })
+    ).getAllByRole("button");
+    expect(results).toHaveLength(2);
+    expect(results[0].textContent).toContain("Day 1 · 0:00");
+  });
+
+  it("keeps its place in the list when the first result it lists goes", async () => {
+    const user = userEvent.setup();
+    const line = (n: number, place = n) => ({
+      key: `day-1:s${n}:0`,
+      place,
+      label: `Day 1 · ${n}:00 · Judge`,
+      before: "",
+      match: "court",
+      after: "",
+    });
+    const all = Array.from({ length: RESULTS_PER_PAGE + 20 }, (_, n) =>
+      line(n)
+    );
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing(all.slice(RESULTS_PER_PAGE)),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    update(listing(all));
+    expect(
+      screen.getByRole("button", { name: `Show ${RESULTS_PER_PAGE} earlier` })
+    ).toBeDefined();
+
+    update(
+      listing(
+        all
+          .filter((_, n) => n !== RESULTS_PER_PAGE)
+          .map((each, place) => ({ ...each, place }))
+      )
+    );
+
+    const results = within(
+      screen.getByRole("list", { name: "Search results" })
+    ).getAllByRole("button");
+    expect(results[0].textContent).toContain(
+      `Day 1 · ${RESULTS_PER_PAGE + 1}:00`
+    );
+  });
+
+  it("keeps the result with focus where it is in the list as results come in among those listed, and offers those it moves up out of it", async () => {
+    const user = userEvent.setup();
+    const half = RESULTS_PER_PAGE / 2;
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing([...dayLines(1, half), ...dayLines(9, half)]),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    listedResults()[RESULTS_PER_PAGE - 10].focus();
+
+    update(
+      listing([
+        ...dayLines(1, half),
+        ...dayLines(5, RESULTS_PER_PAGE),
+        ...dayLines(9, half),
+      ])
+    );
+
+    expect(listedResults()).toHaveLength(RESULTS_PER_PAGE);
+    expect(document.activeElement).toBe(listedResults()[RESULTS_PER_PAGE - 10]);
+    expect(document.activeElement?.textContent).toContain(
+      `Day 9 · ${half - 10}:00`
+    );
+    expect(
+      screen.getByRole("button", { name: `Show ${RESULTS_PER_PAGE} earlier` })
+    ).toBeDefined();
+  });
+
+  it("keeps the result with focus, and lists from the first result, as results before it go", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({
+      query: "court",
+      ...listing(dayLines(1, 10)),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    listedResults()[5].focus();
+
+    update(listing(dayLines(1, 10).slice(3)));
+
+    expect(listedResults()).toHaveLength(7);
+    expect(listedResults()[0].textContent).toContain("Day 1 · 3:00");
+    expect(document.activeElement?.textContent).toContain("Day 1 · 5:00");
+  });
+
+  it("keeps its first result in place as results come in among those listed, once focus has left the list", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing([dayLine(1, 0), ...dayLines(9, 2)]),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    await user.click(listedResults()[2]);
+    await user.click(field());
+
+    update(listing([dayLine(1, 0), ...dayLines(5, 3), ...dayLines(9, 2)]));
+
+    expect(listedResults()[0].textContent).toContain("Day 1 · 0:00");
+    expect(screen.queryByRole("button", { name: /earlier$/ })).toBeNull();
+  });
+
+  it.each([
+    ["moves focus", (button: HTMLElement) => userEvent.click(button)],
+    [
+      "leaves focus on a result, as Safari's does",
+      async (button: HTMLElement) => {
+        fireEvent.click(button);
+      },
+    ],
+  ])("moves the list on with a click that %s", async (_, click) => {
+    const user = userEvent.setup();
+    const day9 = dayLines(9, RESULTS_PER_PAGE);
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing(day9),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    update(listing([...dayLines(1, 5), ...day9]));
+    listedResults()[RESULTS_PER_PAGE - 1].focus();
+
+    await click(screen.getByRole("button", { name: "Show 5 earlier" }));
+
+    expect(listedResults()).toHaveLength(RESULTS_PER_PAGE + 5);
+    expect(listedResults()[0].textContent).toContain("Day 1 · 0:00");
+
+    listedResults()[RESULTS_PER_PAGE].focus();
+    await click(screen.getByRole("button", { name: "Hide results" }));
+    update(listing([...dayLines(0, 1), ...dayLines(1, 5), ...day9]));
+    await click(screen.getByRole("button", { name: "Show all results" }));
+
+    expect(listedResults()[0].textContent).toContain("Day 0 · 0:00");
+  });
+
+  it.each([
+    [
+      "on Search, where its click puts it",
+      (button: HTMLElement) => userEvent.click(button),
+      () => screen.getByRole("button", { name: "Search" }),
+    ],
+    [
+      "in the field, as Safari's click leaves it on the result",
+      async (button: HTMLElement) => {
+        fireEvent.click(button);
+      },
+      field,
+    ],
+  ])("lists a search again from its first result when Search is clicked from a result, with focus %s", async (_, click, focused) => {
+    const user = userEvent.setup();
+    const { props, update } = renderStrip();
+    await user.type(field(), "court{Enter}");
+    const day9 = dayLines(9, RESULTS_PER_PAGE);
+    update({ query: "court", complete: false, ...listing(day9) });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    update(listing([...dayLines(1, 5), ...day9]));
+    listedResults()[11].focus();
+
+    await click(screen.getByRole("button", { name: "Search" }));
+    update(listing([...dayLines(1, 5), ...day9]));
+
+    expect(props.onSearch).toHaveBeenLastCalledWith("court");
+    expect(document.activeElement).toBe(focused());
+    expect(listedResults()[0].textContent).toContain("Day 1 · 0:00");
+    expect(listedResults()).toHaveLength(RESULTS_PER_PAGE);
+  });
+
+  it("counts the results it offers above and below those it lists", async () => {
+    const user = userEvent.setup();
+    const day9 = dayLines(9, RESULTS_PER_PAGE + 50);
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing(day9),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+
+    update(listing([...dayLines(1, 5), ...day9]));
+
+    expect(listedResults()[0].textContent).toContain("Day 9 · 0:00");
+    expect(
+      screen.getByRole("button", { name: "Show 5 earlier" })
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Show 50 more" })).toBeDefined();
+  });
+
+  it("lists from the first result again when every result it lists goes", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing(dayLines(9, 3)),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    update(listing([...dayLines(1, 5), ...dayLines(9, 3)]));
+    expect(
+      screen.getByRole("button", { name: "Show 5 earlier" })
+    ).toBeDefined();
+
+    update(listing(dayLines(1, 5)));
+
+    expect(listedResults()).toHaveLength(5);
+    expect(listedResults()[0].textContent).toContain("Day 1 · 0:00");
+    expect(screen.queryByRole("button", { name: /earlier$/ })).toBeNull();
+  });
+
+  it("keeps focus on its button as the list is hidden with a click that leaves focus on a result, as Safari's does", async () => {
+    const user = userEvent.setup();
+    renderStrip({ query: "court", ...listing(dayLines(1, 3)) });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    listedResults()[1].focus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide results" }));
+
+    expect(screen.queryByRole("list", { name: "Search results" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Show all results" })
+    );
   });
 
   it("moves focus to the first of the results Show more adds", async () => {
