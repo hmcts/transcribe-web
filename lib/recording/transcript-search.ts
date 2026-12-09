@@ -14,6 +14,8 @@ const APOSTROPHE = 0x27;
 const SECTION_BREAK = 0;
 const APOSTROPHES = new Set([0x27, 0x2bc, 0x2018, 0x2019, 0x201b, 0xff07]);
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}]/u;
+// Diacritics, but for the virama that with ෙ writes Sinhala's ේ.
+const ONLY_ACCENTS = /^[^\P{Diacritic}\u0dca]*$/u;
 const LETTER_OR_NUMBER = /[\p{L}\p{N}]/gu;
 // Unseen within a word, so skipped there as a precomposed letter's accent is:
 // an accent stored as a mark of its own (e + U+0301), as text pasted from some
@@ -41,7 +43,12 @@ function foldUnit(unit: number): number {
     if (UNSEEN_UNIT.test(character)) {
       folded = unit;
     } else if (WORD_CHARACTER.test(character)) {
-      const base = character.normalize("NFD").charAt(0).toLowerCase();
+      // Only accents come off, not the rest of a Hangul syllable or of a
+      // vowel sign written in two parts.
+      const parts = character.normalize("NFD");
+      const base = (
+        ONLY_ACCENTS.test(parts.slice(1)) ? parts.charAt(0) : character
+      ).toLowerCase();
       folded = base.length === 1 ? base.charCodeAt(0) : unit;
     }
   }
@@ -296,8 +303,9 @@ export interface SearchHit {
   speaker: string;
   time: number;
   seekTime: number;
-  // Where the match starts in its section's text as drawn.
-  from: number;
+  // Its place among its section's matches, which an edit to the section
+  // keeps unless the edit adds or takes away a match before it.
+  inSection: number;
   before: string;
   match: string;
   after: string;
@@ -325,25 +333,25 @@ export function hitAt(
     seekTime: Number.isNaN(pieceTime)
       ? sectionTime
       : Math.max(sectionTime, pieceTime - LEAD_IN_SECONDS),
-    from: start - sectionFrom,
+    inSection: place - firstAtOrAfter(matches.starts, sectionFrom),
     before: lastWords(index.shown.slice(sectionFrom, start), CONTEXT_WORDS),
     match: index.shown.slice(start, end),
     after: firstWords(index.shown.slice(end, sectionTo), CONTEXT_WORDS),
   };
 }
 
-/** Which of a day's matches starts `from` into the given section, or -1. */
+/** Which of a day's matches is the given one among its section's, or -1. */
 export function placeInDay(
   index: DayIndex,
   matches: DayMatches,
   sectionId: string,
-  from: number
+  inSection: number
 ): number {
   const section = index.sectionIds.indexOf(sectionId);
-  if (section < 0) return -1;
-  const start = index.sectionStarts[section] + from;
-  const place = firstAtOrAfter(matches.starts, start);
-  return matches.starts[place] === start ? place : -1;
+  if (section < 0 || inSection < 0) return -1;
+  const place =
+    firstAtOrAfter(matches.starts, index.sectionStarts[section]) + inSection;
+  return matches.starts[place] < sectionEnd(index, section) ? place : -1;
 }
 
 /**

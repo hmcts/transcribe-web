@@ -59,6 +59,11 @@ describe("foldForSearch", () => {
     expect(folded).toBe("cafe wyr's pa 05217   ok then");
   });
 
+  it("keeps a Hangul syllable and a vowel sign written in two parts whole", () => {
+    const text = "한국 학교 கொடி කේක";
+    expect(foldForSearch(text)).toBe(text);
+  });
+
   it("keeps a character beyond the basic plane as it is, so places still line up", () => {
     const text = "😀 Court 𝒜";
     const folded = foldForSearch(text);
@@ -177,6 +182,21 @@ describe("searching a day", () => {
     expect(find("the court", segments)).toHaveLength(1);
   });
 
+  it("tells apart words whose syllables or vowel signs begin the same", () => {
+    const korean = [section("s1", "학교 한국", 10)];
+    const tamil = [section("s1", "கெடி கொடி", 10)];
+    const sinhala = [section("s1", "කෙක කේක", 10)];
+
+    expect(find("한국", korean).map((hit) => hit.match)).toEqual(["한국"]);
+    expect(find("கொடி", tamil).map((hit) => hit.match)).toEqual(["கொடி"]);
+    expect(find("කේක", sinhala).map((hit) => hit.match)).toEqual(["කේක"]);
+  });
+
+  it("folds a compatibility ideograph in the text to what a query typed with it becomes", () => {
+    const text = "\uF900\uF900";
+    expect(find(text, [section("s1", text, 10)])).toHaveLength(1);
+  });
+
   it("ignores case, accents and the kind of apostrophe", () => {
     expect(find("CAFE", segments)).toHaveLength(1);
     expect(find("claimant's", segments).map((hit) => hit.match)).toEqual([
@@ -239,12 +259,13 @@ describe("searching a day", () => {
   });
 
   it("places a match right far into a long day", () => {
-    const [hit] = find("target", [
+    const index = indexDay("day-1", [
       section("s1", `${"court ".repeat(3000)}target`, 0),
     ]);
+    const matches = searchDay(index, searchPattern("target") as RegExp);
 
-    expect(hit.match).toBe("target");
-    expect(hit.from).toBe(3000 * 6);
+    expect(Array.from(matches.starts)).toEqual([3000 * 6]);
+    expect(hitAt(index, matches, 0).match).toBe("target");
   });
 });
 
@@ -323,7 +344,7 @@ describe("a match's place", () => {
   });
 });
 
-describe("a match found again by where it starts", () => {
+describe("a match found again by its place among its section's", () => {
   const segments = [
     section("s1", "the court sat", 0),
     section("s2", "the court rose", 30),
@@ -333,17 +354,37 @@ describe("a match found again by where it starts", () => {
   if (!pattern) throw new Error("no pattern for court");
   const matches = searchDay(index, pattern);
 
-  it("is found by its section and where it starts there", () => {
+  it("is found by its section and its place among the section's matches", () => {
     const hit = hitAt(index, matches, 1);
-    expect(placeInDay(index, matches, hit.sectionId, hit.from)).toBe(1);
+    expect(placeInDay(index, matches, hit.sectionId, hit.inSection)).toBe(1);
   });
 
   it.each([
-    ["a section the day does not have", "s3", 4],
-    ["a place in its section where no match starts", "s2", 5],
-    ["a place in its section after every match", "s2", 10],
-  ])("is not found at %s", (_, sectionId, from) => {
-    expect(placeInDay(index, matches, sectionId, from)).toBe(-1);
+    ["a section the day does not have", "s3", 0],
+    [
+      "a place after its section's last match, though the next has one",
+      "s1",
+      1,
+    ],
+    ["a place before its section's first match", "s2", -1],
+  ])("is not found at %s", (_, sectionId, inSection) => {
+    expect(placeInDay(index, matches, sectionId, inSection)).toBe(-1);
+  });
+
+  it("is found again in its section, not the next, once text before it there is taken out", () => {
+    const was = indexDay("day-1", [
+      section("s1", "so we court", 0),
+      section("s2", "court rose", 30),
+    ]);
+    const hit = hitAt(was, searchDay(was, pattern), 0);
+    const now = indexDay("day-1", [
+      section("s1", "court", 0),
+      section("s2", "court rose", 30),
+    ]);
+
+    expect(
+      placeInDay(now, searchDay(now, pattern), hit.sectionId, hit.inSection)
+    ).toBe(0);
   });
 });
 

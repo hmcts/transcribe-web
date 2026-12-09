@@ -150,3 +150,26 @@ it("finds a result by its key, and none for a key no result has", async () => {
   expect(search.placeOf("day-1:s2:5")).toBeNull();
   expect(search.placeOf("day-2:s2:4")).toBeNull();
 });
+
+it("finds a result by the same key once text before it in its section is edited", async () => {
+  const shown = document.body.appendChild(document.createElement("div"));
+  container = shown;
+  root = createRoot(shown);
+  root.render(<Page />);
+  await settled();
+  page.search?.search("court");
+  await settled();
+  const key = page.search ? resultKey(page.search.hit(1)) : "";
+
+  page.setDays?.([
+    dayOf([
+      THREE_COURTS[0],
+      section("s2", "Yes. The court has read the bundle."),
+      THREE_COURTS[2],
+    ]),
+  ]);
+  await settled();
+
+  expect(page.search?.placeOf(key)).toBe(1);
+  expect(page.search ? resultKey(page.search.hit(1)) : "").toBe(key);
+});

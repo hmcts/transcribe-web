@@ -81,7 +81,7 @@ interface ResultPlace {
 }
 
 export function resultKey(hit: SearchHit): string {
-  return `${hit.dayId}:${hit.sectionId}:${hit.from}`;
+  return `${hit.dayId}:${hit.sectionId}:${hit.inSection}`;
 }
 
 export interface TranscriptSearch {
