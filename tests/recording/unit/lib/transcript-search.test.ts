@@ -476,6 +476,49 @@ describe("a result found again once its day's text has changed", () => {
     ).toEqual({ found: false, next: 1, previous: 0 });
   });
 
+  it("is found once a letter is put just after it", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "Is the courts ready?", 40), day[2]],
+        anchorOf(day, 1)
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it.each([
+    ["put in", "Court is ready.", "The court is ready."],
+    ["taken out", "The court is ready.", "Court is ready."],
+  ])("is found once words are %s before it at the start of its section", (_, was, now) => {
+    expect(
+      placeIn(
+        [day[0], section("s2", now, 40), day[2]],
+        anchorOf([day[0], section("s2", was, 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is gone once the repeats either side of it are cut, with Next and Previous passing no result", () => {
+    const repeated = section("s2", "The court, the court, the court.", 40);
+
+    expect(
+      placeIn(
+        [day[0], section("s2", "The court.", 40), day[2]],
+        anchorOf([day[0], repeated, day[2]], 2)
+      )
+    ).toEqual({ found: false, next: 2, previous: 1 });
+  });
+
+  it("is gone once an edit just after the match before it takes it away, and Next does not go back to that match", () => {
+    const twice = section("s2", "The court and the court staff.", 40);
+
+    expect(
+      placeIn(
+        [day[0], section("s2", "The courtroom staff.", 40), day[2]],
+        anchorOf([day[0], twice, day[2]], 2)
+      )
+    ).toEqual({ found: false, next: 2, previous: 1 });
+  });
+
   it("is found once the spaces within it are changed", () => {
     const theCourt = searchPattern("the court") as RegExp;
     const spaced = indexDay("day-1", [
