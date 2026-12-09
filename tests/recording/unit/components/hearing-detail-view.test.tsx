@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
 import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import type { TranscriptionJob } from "@/lib/recording/types";
-import { oneDayHearing } from "../hearing-fixtures";
+import { hearingOf, oneDayHearing } from "../hearing-fixtures";
 
 // DIAAT-236: the review panel sidebar must stay in view (position: sticky)
 // while scrolling a long transcript, rather than being anchored in normal
@@ -104,6 +104,137 @@ describe("HearingDetailView review panel sidebar", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("lets the player and search strip scroll with the page when they would take more than half the window", () => {
+    const reports: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(report: () => void) {
+          reports.push(report);
+        }
+        observe = () => undefined;
+        disconnect = () => undefined;
+      }
+    );
+    const windowHeight = window.innerHeight;
+    const page = document.documentElement;
+    try {
+      const { unmount } = render(
+        <HearingDetailView initialHearing={oneDayHearing(makeJob())} />
+      );
+      const sidebar = screen
+        .getByRole("heading", { name: /needs review/i })
+        .closest("aside");
+      const strip = screen
+        .getByRole("search", { name: "Transcript" })
+        .closest<HTMLElement>(".sticky");
+      expect(
+        screen
+          .getByRole("button", { name: "Skip back 10 seconds" })
+          .closest(".sticky")
+      ).toBe(strip);
+      Object.defineProperty(strip, "offsetHeight", {
+        configurable: true,
+        value: 200,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: 600,
+      });
+      for (const report of reports) report();
+      expect(strip?.style.position).toBe("");
+      expect(page.style.scrollPaddingTop).toBe("200px");
+
+      // Zoomed in, the window holds fewer CSS pixels.
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: 300,
+      });
+      window.dispatchEvent(new Event("resize"));
+      expect(strip?.style.position).toBe("static");
+      expect(sidebar?.style.getPropertyValue("--sticky-height")).toBe("0px");
+      expect(page.style.scrollPaddingTop).toBe("0px");
+
+      unmount();
+      expect(page.style.scrollPaddingTop).toBe("");
+    } finally {
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: windowHeight,
+      });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("gives a sidebar that appears later the strip's height measured before it", async () => {
+    const user = userEvent.setup();
+    const reports: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(report: () => void) {
+          reports.push(report);
+        }
+        observe = () => undefined;
+        disconnect = () => undefined;
+      }
+    );
+    try {
+      render(
+        <HearingDetailView
+          initialHearing={hearingOf([
+            makeJob({
+              id: "job-1",
+              accuracy: undefined,
+              lowConfidenceSegments: undefined,
+            }),
+            makeJob({ id: "job-2" }),
+          ])}
+        />
+      );
+      expect(
+        screen.queryByRole("heading", { name: /needs review/i })
+      ).toBeNull();
+      const strip = screen
+        .getByRole("search", { name: "Transcript" })
+        .closest<HTMLElement>(".sticky");
+      Object.defineProperty(strip, "offsetHeight", {
+        configurable: true,
+        value: 150,
+      });
+      for (const report of reports) report();
+
+      const day2 = document.getElementById("day-job-2-heading")
+        ?.parentElement as HTMLElement;
+      await user.click(
+        within(day2).getByRole("button", { name: "Listen to this day" })
+      );
+
+      const sidebar = screen
+        .getByRole("heading", { name: /needs review/i })
+        .closest("aside");
+      expect(sidebar?.style.getPropertyValue("--sticky-height")).toBe("150px");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("plays at the speed chosen", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <HearingDetailView initialHearing={oneDayHearing(makeJob())} />
+    );
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Playback speed" }),
+      "1.5"
+    );
+
+    expect(
+      (container.querySelector("audio") as HTMLAudioElement).playbackRate
+    ).toBe(1.5);
   });
 
   it("omits the sidebar entirely when there is no accuracy data", () => {

@@ -6,11 +6,8 @@ import {
 } from "@/lib/recording/transcript-search";
 import { cn } from "@/lib/recording/utils";
 
-/**
- * How a match, or the part of one, is marked: yellow, the current one stronger
- * and outlined (DIAAT-462). A match drawn in parts is rounded and outlined only
- * at its ends, so it reads as one.
- */
+// A match drawn in parts is rounded and outlined only at its ends, so it reads
+// as one.
 export function markClassName({
   current,
   opens,
@@ -37,7 +34,6 @@ interface MarkedTextProps {
   marks: SectionMarks;
 }
 
-/** Text with the search's matches marked in it (DIAAT-462). */
 export function MarkedText({ text, at, marks }: MarkedTextProps) {
   const within = marksWithin(marks, at, text.length);
   if (within.length === 0) return text;

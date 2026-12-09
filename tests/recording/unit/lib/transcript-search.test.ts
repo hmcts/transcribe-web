@@ -54,6 +54,13 @@ describe("foldForSearch", () => {
     expect(folded).toHaveLength(text.length);
     expect(folded).toBe("cafe wyr's pa 05217   ok then");
   });
+
+  it("keeps a character beyond the basic plane as it is, so places still line up", () => {
+    const text = "😀 Court 𝒜";
+    const folded = foldForSearch(text);
+    expect(folded).toHaveLength(text.length);
+    expect(folded).toBe("😀 court 𝒜");
+  });
 });
 
 describe("searchPattern", () => {
@@ -88,11 +95,34 @@ describe("searching a day", () => {
     ]);
   });
 
+  it("finds a word typed with its accents as marks of their own", () => {
+    const segments = [section("s1", "The résumé was filed.", 10)];
+
+    expect(find("re\u0301sume\u0301", segments)).toHaveLength(1);
+  });
+
   it("ignores case, accents and the kind of apostrophe", () => {
     expect(find("CAFE", segments)).toHaveLength(1);
     expect(find("claimant's", segments).map((hit) => hit.match)).toEqual([
       "claimant’s",
     ]);
+  });
+
+  it("finds a word in quotation marks, or beside an apostrophe that is not within a word", () => {
+    const quoted = [
+      section("s1", "He said ‘reasonable’ and then 'reasonable'.", 10),
+      section("s2", "'Cause the judges' bundle was late.", 40),
+    ];
+
+    expect(find("reasonable", quoted).map((hit) => hit.match)).toEqual([
+      "reasonable",
+      "reasonable",
+    ]);
+    expect(find("cause", quoted)).toHaveLength(1);
+    expect(find("judges bundle", quoted).map((hit) => hit.match)).toEqual([
+      "judges' bundle",
+    ]);
+    expect(find("‘reasonable’", quoted)).toHaveLength(2);
   });
 
   it("finds a phrase across words and across punctuation", () => {
@@ -118,6 +148,27 @@ describe("searching a day", () => {
       "s1",
       "s1",
     ]);
+  });
+
+  it("finds every match in a day with more of them than it first makes room for", () => {
+    const text = Array.from({ length: 100 }, () => "court").join(" ");
+    const pattern = searchPattern("court") as RegExp;
+    const matches = searchDay(
+      indexDay("day-1", [section("s1", text, 0)]),
+      pattern
+    );
+    const places = Array.from({ length: 100 }, (_, place) => place * 6);
+    expect(Array.from(matches.starts)).toEqual(places);
+    expect(Array.from(matches.ends)).toEqual(places.map((start) => start + 5));
+  });
+
+  it("places a match right far into a long day", () => {
+    const [hit] = find("target", [
+      section("s1", `${"court ".repeat(3000)}target`, 0),
+    ]);
+
+    expect(hit.match).toBe("target");
+    expect(hit.from).toBe(3000 * 6);
   });
 });
 
@@ -186,7 +237,11 @@ describe("a match's place", () => {
     expect(hit.before).toBe("…w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 ");
     expect(hit.match).toBe("target");
     expect(hit.after).toBe(" w16 w17 w18 w19 w20 w21 w22 w23 w24 w25…");
-    const [short] = find("w1", [section("s1", "w0 w1 w2", 0)]);
+    const [short] = find("w1", [
+      section("s0", "v0", 0),
+      section("s1", "w0 w1 w2", 10),
+      section("s2", "w3", 20),
+    ]);
     expect(short.before).toBe("w0 ");
     expect(short.after).toBe(" w2");
   });

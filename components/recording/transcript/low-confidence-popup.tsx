@@ -73,7 +73,7 @@ export function LowConfidencePopup({
         </span>
       ) : (
         <span className="mt-2 block text-muted-foreground">
-          Azure suggested no alternative readings. Check the highlighted text
+          Azure suggested no alternative readings. Check the underlined text
           against the audio.
         </span>
       )}

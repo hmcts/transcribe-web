@@ -23,6 +23,7 @@ import { NeedsReviewPanel } from "@/components/recording/transcript/needs-review
 import { RecordingHistory } from "@/components/recording/transcript/recording-history";
 import { TranscriptAccuracy } from "@/components/recording/transcript/transcript-accuracy";
 import {
+  QUERY_TOO_SHORT,
   type SearchProblem,
   TranscriptSearch,
 } from "@/components/recording/transcript/transcript-search";
@@ -66,7 +67,10 @@ import {
   startTime,
 } from "@/lib/recording/recording-label";
 import { RECORDING_HOME } from "@/lib/recording/routes";
-import type { SearchHit } from "@/lib/recording/transcript-search";
+import {
+  type SearchHit,
+  searchPattern,
+} from "@/lib/recording/transcript-search";
 import type {
   Hearing,
   HearingDay,
@@ -148,28 +152,44 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const hearingId = hearing.id;
   const days = hearing.days;
   const severalDays = days.length > 1;
-  const search = useTranscriptSearch(days);
-  const takeSearchedJob = search.takeJob;
-  // The player and the search strip stay at the top: the sidebar keeps clear.
-  // Their height is a CSS variable on the sidebar alone. As state it would
-  // draw every section again each time it changed; on the page, it would
-  // restyle every section.
+  // The sidebar clears the sticky player and search strip by a CSS variable
+  // set on the sidebar alone: as state, each change would draw every section
+  // again, and set on the page it would restyle every section. A result or a
+  // row scrolled to clears them by the page's scroll padding. Taller than half
+  // the window (a short one, or zoomed in), they would hide the transcript, so
+  // they scroll with the page instead. An open list of results is left out, or
+  // opening it would send the strip away.
   const stickyHeight = useRef<string | null>(null);
   const sidebar = useRef<HTMLElement | null>(null);
-  const stickyObserver = useRef<ResizeObserver | null>(null);
+  const stopFittingSticky = useRef<(() => void) | null>(null);
   const stickyRef = useCallback((element: HTMLDivElement | null) => {
-    stickyObserver.current?.disconnect();
-    stickyObserver.current = null;
+    stopFittingSticky.current?.();
+    stopFittingSticky.current = null;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      stickyHeight.current = `${element.offsetHeight}px`;
+    const page = document.documentElement;
+    const fit = () => {
+      const results = element.querySelector<HTMLElement>(
+        "[data-search-results]"
+      );
+      const sticks =
+        element.offsetHeight - (results?.offsetHeight ?? 0) <=
+        window.innerHeight / 2;
+      element.style.position = sticks ? "" : "static";
+      stickyHeight.current = `${sticks ? element.offsetHeight : 0}px`;
+      page.style.scrollPaddingTop = stickyHeight.current;
       sidebar.current?.style.setProperty(
         "--sticky-height",
         stickyHeight.current
       );
-    });
+    };
+    const observer = new ResizeObserver(fit);
     observer.observe(element);
-    stickyObserver.current = observer;
+    window.addEventListener("resize", fit);
+    stopFittingSticky.current = () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      page.style.scrollPaddingTop = "";
+    };
   }, []);
   const sidebarRef = useCallback((element: HTMLElement | null) => {
     sidebar.current = element;
@@ -210,6 +230,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const [loadingShown, setLoadingShown] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  const search = useTranscriptSearch(days, loadingShown, activeDay.id);
+  const takeSearchedJob = search.takeJob;
   const loadTranscript = useCallback(
     async (dayId: string) => {
       if (loadingDayIds.current.has(dayId)) return;
@@ -240,8 +262,13 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     },
     [applyJob, takeSearchedJob]
   );
+  // A day the search is downloading is taken from it once it lands: downloaded
+  // by both, it would be audited as viewed twice.
+  const searchLoadsActiveDay = search.searchingDayId === activeDay.id;
   const dayToLoad =
-    awaitingTranscript(activeDay) && !failedDayIds.has(activeDay.id)
+    awaitingTranscript(activeDay) &&
+    !failedDayIds.has(activeDay.id) &&
+    !searchLoadsActiveDay
       ? activeDay.id
       : null;
   useEffect(() => {
@@ -409,12 +436,24 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       return next;
     });
 
-  // Days loaded only to show a search result, until the judge chooses one.
   const searchDayIds = useRef(new Set<string>());
+  const pendingHitRef = useRef<SearchHit | null>(null);
+  const jumpToFirstResult = useRef(false);
+  // A day the judge picks, or a place they seek to, takes over from a result
+  // the search was still to go to.
+  const dropSearchJumps = () => {
+    pendingHitRef.current = null;
+    jumpToFirstResult.current = false;
+  };
+  const seekDay = (dayId: string, time: number) => {
+    dropSearchJumps();
+    selectDay(dayId, time);
+  };
 
   const chooseDays = (selection: DaySelection) => {
     setDaySelection(selection);
     const day = days.find((d) => d.id === selection);
+    if (day) dropSearchJumps();
     if (day && mayHaveTranscript(day)) {
       searchDayIds.current.delete(day.id);
       retryTranscript(day.id);
@@ -430,6 +469,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   const openDay = (dayId: string) => {
+    dropSearchJumps();
     searchDayIds.current.delete(dayId);
     retryTranscript(dayId);
     showDay(dayId);
@@ -441,7 +481,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   // move the audio position.
   const seekAndScrollToSegment = (day: HearingDay, time: number) => {
     showDay(day.id);
-    selectDay(day.id, time);
+    seekDay(day.id, time);
     const segment = day.segments?.find(
       (s) => time >= s.startTime && time < s.startTime + s.duration
     );
@@ -457,11 +497,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     }
   };
 
-  const [searchAnnouncement, setSearchAnnouncement] = useState("");
+  const [searchAnnouncement, setSearchAnnouncement] = useState({
+    text: "",
+    again: false,
+  });
+  // Words read out last time are read out again: a space no one hears is added
+  // or taken away, so that the region changes.
+  const announceSearch = (text: string) =>
+    setSearchAnnouncement((last) => ({ text, again: !last.again }));
+  const [searchRuns, setSearchRuns] = useState(0);
   const [markToShow, setMarkToShow] = useState(0);
-  // A result on a day whose transcript is still loading: gone to once it is.
-  const pendingHitRef = useRef<SearchHit | null>(null);
-  const jumpToFirstResult = useRef(false);
 
   const describeHit = (hit: SearchHit) => {
     const day = days.find((d) => d.id === hit.dayId);
@@ -474,22 +519,23 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       .join(" · ");
   };
 
-  // An editor open in a day holds a draft, which letting the day go would lose.
-  const editorOpenIn = (dayId: string) =>
-    Boolean(
-      document
-        .querySelector(`[data-day-id="${dayId}"]`)
-        ?.querySelector("input, textarea")
+  // A day the judge is in stays drawn: an editor open there holds a draft, and
+  // focus there would drop to the start of the page.
+  const judgeIsIn = (dayId: string) => {
+    const list = document.querySelector(`[data-day-id="${dayId}"]`);
+    return Boolean(
+      list?.querySelector("input, textarea") ||
+        list?.contains(document.activeElement)
     );
+  };
 
-  // Each day drawn costs about 200 MB, so the search keeps one day of its own:
-  // going on to a result on another day hands the last one back to the search.
-  // One with an editor open, or still loading, waits for the next result, as
-  // does every one while a change is saved: the answer would draw it again.
+  // Each day drawn costs about 200 MB, so the search keeps only its latest
+  // result's day drawn. One still loading, or any while a change is saved,
+  // waits for the next result: the answer would draw it again.
   const letSearchDaysGo = (dayId: string) => {
     if (saving) return;
     for (const searchDayId of [...searchDayIds.current]) {
-      if (searchDayId === dayId || editorOpenIn(searchDayId)) continue;
+      if (searchDayId === dayId || judgeIsIn(searchDayId)) continue;
       if (loadingDayIds.current.has(searchDayId)) continue;
       const day = hearingRef.current.days.find((d) => d.id === searchDayId);
       if (day && hasTranscript(day)) {
@@ -505,18 +551,18 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     }
   };
 
-  const goToResult = (place: number) => {
-    jumpToFirstResult.current = false;
-    pendingHitRef.current = null;
+  const goToResult = (place: number, alsoSay: readonly string[] = []) => {
+    dropSearchJumps();
     const hit = search.choose(place);
-    setSearchAnnouncement(
-      `Result ${place + 1} of ${search.total}${search.complete ? "" : " so far"}, ${describeHit(hit).replaceAll(" · ", ", ")}`
+    const result = `Result ${place + 1} of ${search.total}${search.complete ? "" : " so far"}, ${describeHit(hit).replaceAll(" · ", ", ")}`;
+    announceSearch(
+      alsoSay.length > 0 ? `${result}. ${alsoSay.join(" ")}` : result
     );
     const day = hearingRef.current.days.find((d) => d.id === hit.dayId);
     if (!day) return;
     if (!hasTranscript(day)) {
-      // A day the judge chose may not have its transcript yet: in the player,
-      // or still loading. It stays theirs.
+      // A day without its transcript yet, in the player or still loading, is
+      // one the judge chose: it stays theirs.
       if (day.id !== activeDay.id && !loadingDayIds.current.has(day.id)) {
         searchDayIds.current.add(day.id);
       }
@@ -545,17 +591,38 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     goToResult((from + by + search.total) % search.total);
   };
 
+  const searchProblems: SearchProblem[] = [
+    ...search.failedDayIds.map((dayId) => {
+      const day = days.find((d) => d.id === dayId);
+      return {
+        key: `failed-${dayId}`,
+        text: `${severalDays && day ? dayName(day) : "The transcript"} could not be searched.`,
+        onRetry: () => {
+          if (search.total === 0) jumpToFirstResult.current = true;
+          search.retry(dayId);
+        },
+      };
+    }),
+    ...search.inFlightDayIds.map((dayId) => {
+      const day = days.find((d) => d.id === dayId);
+      return {
+        key: `in-flight-${dayId}`,
+        text: `${day ? dayName(day) : "A day"} is still being transcribed and was not searched.`,
+      };
+    }),
+  ];
+
   const startSearch = (query: string) => {
     pendingHitRef.current = null;
     jumpToFirstResult.current = true;
-    setSearchAnnouncement("");
+    setSearchRuns((runs) => runs + 1);
+    announceSearch(searchPattern(query) ? "" : QUERY_TOO_SHORT);
     search.search(query);
   };
 
   const clearSearch = () => {
-    pendingHitRef.current = null;
-    jumpToFirstResult.current = false;
-    setSearchAnnouncement("");
+    dropSearchJumps();
+    announceSearch("");
     search.clear();
   };
 
@@ -567,15 +634,26 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   }, [markToShow]);
 
   // A jump can show another day, which is not done while rendering. More
-  // results arriving first only put the jump off.
+  // results arriving first only put the jump off. Each search starts a jump of
+  // its own, even one finding as many results as the last. Once a search is
+  // over with none found, a result a day or a correction brings later is not
+  // jumped to: the judge did not ask for it then.
   // biome-ignore lint/correctness/useExhaustiveDependencies: goes to the first result once per search
   useEffect(() => {
-    if (!jumpToFirstResult.current || search.total === 0) return;
+    if (!jumpToFirstResult.current) return;
+    if (search.total === 0) {
+      if (search.complete || !search.valid) jumpToFirstResult.current = false;
+      return;
+    }
     const timer = setTimeout(() => {
-      if (jumpToFirstResult.current) goToResult(0);
+      if (!jumpToFirstResult.current) return;
+      goToResult(
+        0,
+        search.complete ? searchProblems.map((problem) => problem.text) : []
+      );
     }, 0);
     return () => clearTimeout(timer);
-  }, [search.total]);
+  }, [search.total, search.complete, searchRuns]);
 
   useEffect(() => {
     const hit = pendingHitRef.current;
@@ -590,19 +668,26 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     }
   });
 
-  // Once, when the last day has been searched: the count is final then.
-  const searchQuery = search.query;
+  // When a search is over, the count is final: it is read out then, with what
+  // could not be searched, for each search and each Try again. A search that
+  // ends as it goes to its first result says what could not be searched with
+  // that result instead, as the result would be read out over it.
   const searchDone = search.complete;
   // biome-ignore lint/correctness/useExhaustiveDependencies: announces the count only when the search finishes
   useEffect(() => {
-    if (searchQuery === null || !searchDone) return;
+    const query = search.query;
+    if (query === null || !searchDone) return;
     const total = search.total;
-    setSearchAnnouncement(
-      total === 0
-        ? `No results found for “${searchQuery}”.`
-        : `${total} result${total === 1 ? "" : "s"} for “${searchQuery}”.`
+    if (total > 0 && jumpToFirstResult.current) return;
+    announceSearch(
+      [
+        total === 0
+          ? `No results found for “${query}”.`
+          : `${total} result${total === 1 ? "" : "s"} for “${query}”.`,
+        ...searchProblems.map((problem) => problem.text),
+      ].join(" ")
     );
-  }, [searchQuery, searchDone]);
+  }, [searchRuns, searchDone]);
 
   const [combining, setCombining] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -1138,7 +1223,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           <AnnouncementRow
             key={run[0].id}
             segments={run}
-            onSeek={canSeek ? (time) => selectDay(day.id, time) : undefined}
+            onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
             onMarkSpeech={
               transcriptAnnouncements
                 ? (line) => markSpeech(day.id, line)
@@ -1165,7 +1250,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         <TranscriptSegment
           key={segment.id}
           segment={segment}
-          onSeek={canSeek ? (time) => selectDay(day.id, time) : undefined}
+          onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
           onCorrect={(text) =>
             segmentAction(
               day.id,
@@ -1243,23 +1328,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     ? Object.fromEntries(days.map((day) => [day.id, dayName(day)]))
     : undefined;
 
-  const searchProblems: SearchProblem[] = [
-    ...search.failedDayIds.map((dayId) => {
-      const day = days.find((d) => d.id === dayId);
-      return {
-        key: `failed-${dayId}`,
-        text: `${severalDays && day ? dayName(day) : "The transcript"} could not be searched.`,
-        onRetry: () => search.retry(dayId),
-      };
-    }),
-    ...search.inFlightDayIds.map((dayId) => {
-      const day = days.find((d) => d.id === dayId);
-      return {
-        key: `in-flight-${dayId}`,
-        text: `${day ? dayName(day) : "A day"} is still being transcribed and was not searched.`,
-      };
-    }),
-  ];
+  const searchableDays = days.filter((day) => day.status === "COMPLETED");
+  const searchingPlace = searchableDays.findIndex(
+    (day) => day.id === search.searchingDayId
+  );
 
   return (
     <main className="min-h-screen bg-background">
@@ -1282,7 +1354,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               position={position}
               playing={playing}
               onTogglePlay={togglePlay}
-              onSeek={seekTo}
+              onSeek={(time) => {
+                dropSearchJumps();
+                seekTo(time);
+              }}
               onSpeedChange={(speed) => {
                 if (audioElRef.current) audioElRef.current.playbackRate = speed;
               }}
@@ -1303,16 +1378,21 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           current={search.current}
           complete={search.complete}
           progress={
-            search.searchingDayId
-              ? `Searching ${countUnit(days)} ${search.searched + 1} of ${search.searchable}…`
+            searchingPlace >= 0
+              ? `Searching ${countUnit(days)} ${searchingPlace + 1} of ${searchableDays.length}…`
               : undefined
           }
           problems={searchProblems}
-          announcement={searchAnnouncement}
+          announcement={
+            searchAnnouncement.again
+              ? `${searchAnnouncement.text}\u00a0`
+              : searchAnnouncement.text
+          }
           lines={(count) =>
             Array.from({ length: count }, (_, place) => {
               const hit = search.hit(place);
               return {
+                key: `${hit.dayId}:${hit.sectionId}:${hit.from}`,
                 place,
                 label: describeHit(hit),
                 before: hit.before,
@@ -1355,16 +1435,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                 onChange={chooseDays}
               />
             )}
-            {/* Reframe the highlighting as "review", not "error" (DIAAT-249):
-                a highlighted word had lower recognition confidence, not a
+            {/* Reframe the marking as "review", not "error" (DIAAT-249): an
+                underlined word had lower recognition confidence, not a
                 confirmed mistake. Only shown when the transcript actually
-                renders at least one low-confidence highlight, so clean/older
-                transcripts (or ones where every highlight was cleared) don't
-                show a caption referring to highlights that aren't there. */}
+                renders at least one low-confidence word, so clean/older
+                transcripts (or ones where every one was cleared) don't
+                show a caption referring to words that aren't there. */}
             {hasLowConfidenceHighlights && (
               <p className="text-sm text-muted-foreground mb-3">
-                Highlighted words had lower recognition confidence — review and
-                confirm or edit.
+                Words with a dotted underline had lower recognition confidence —
+                review and confirm or edit.
               </p>
             )}
             {actionError && (
@@ -1423,7 +1503,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                       <DayTranscriptNotLoaded
                         day={day}
                         loading={
-                          day.id === dayToLoad || loadingShown.has(day.id)
+                          day.id === dayToLoad ||
+                          loadingShown.has(day.id) ||
+                          (searchLoadsActiveDay && day.id === activeDay.id)
                         }
                         failed={failedDayIds.has(day.id)}
                         onLoad={() => openDay(day.id)}
@@ -1441,7 +1523,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               hasn't returned any confidence-scored segments for it (e.g. an
               older job predating this feature). Sticky so it stays in view
               while scrolling a long transcript (potentially ~15,000 words):
-              the `top` offset clears the sticky audio player bar above it,
+              the `top` offset clears the sticky player and search strip above it,
               and `max-h`/`overflow-y-auto` keep the panel itself from
               spilling past the bottom of the viewport if it ever has more
               content than fits (e.g. many low-confidence segments). It

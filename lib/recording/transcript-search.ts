@@ -14,6 +14,7 @@ const APOSTROPHE = 0x27;
 const SECTION_BREAK = 0;
 const APOSTROPHES = new Set([0x27, 0x2bc, 0x2018, 0x2019, 0x201b, 0xff07]);
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}]/u;
+const AT_WORD_START = "(?<![^ \\0])";
 
 // Folding keeps every string's length, so an offset in the folded text is the
 // same offset in the text as drawn. 0 means "not worked out yet".
@@ -51,27 +52,37 @@ function fromUnits(units: Uint16Array): string {
   return parts.join("");
 }
 
-/**
- * Case, accents and the kind of apostrophe ignored; every other character
- * that is not part of a word becomes a space.
- */
+function inWord(unit: number | undefined): boolean {
+  return (
+    unit !== undefined &&
+    unit !== SPACE &&
+    unit !== APOSTROPHE &&
+    unit !== SECTION_BREAK
+  );
+}
+
 export function foldForSearch(text: string): string {
   const units = new Uint16Array(text.length);
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
     units[i] = unit === SECTION_BREAK ? SECTION_BREAK : foldUnit(unit);
   }
+  // An apostrophe within a word is part of it (don't, claimant's); anywhere
+  // else it is a quotation mark.
+  for (let i = 0; i < units.length; i++) {
+    if (
+      units[i] === APOSTROPHE &&
+      !(inWord(units[i - 1]) && inWord(units[i + 1]))
+    ) {
+      units[i] = SPACE;
+    }
+  }
   return fromUnits(units);
 }
 
-/**
- * What the judge typed, as a pattern for a day's folded text: each word in
- * turn, any spaces or punctuation between them, starting at the start of a
- * word. Null for less than two letters or digits.
- */
 export function searchPattern(query: string): RegExp | null {
   const words = foldForSearch(
-    query.slice(0, MAX_QUERY_LENGTH).replaceAll("\0", " ")
+    query.normalize("NFC").slice(0, MAX_QUERY_LENGTH).replaceAll("\0", " ")
   )
     .split(" ")
     .filter((word) => word.length > 0);
@@ -83,13 +94,11 @@ export function searchPattern(query: string): RegExp | null {
   const escaped = words.map((word) =>
     word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   );
-  return new RegExp(`(?<![^ \\0])${escaped.join(" +")}`, "g");
+  return new RegExp(`${AT_WORD_START}${escaped.join(" +")}`, "g");
 }
 
-/** The text a day shows, for searching: one per day, built once. */
 export interface DayIndex {
   readonly dayId: string;
-  // Sections joined by a break, each section's pieces by a space.
   readonly shown: string;
   readonly folded: string;
   readonly sectionStarts: Int32Array;
@@ -101,7 +110,6 @@ export interface DayIndex {
   readonly pieceTimes: Float64Array;
 }
 
-/** An automated announcement is folded away, not part of the hearing (DIAAT-458). */
 export function indexDay(
   dayId: string,
   segments: readonly TranscriptSegment[]
@@ -115,6 +123,7 @@ export function indexDay(
   const pieceTimes: number[] = [];
   let offset = 0;
   for (const segment of segments) {
+    // A message from the hearing platform, folded away on the page (DIAAT-458).
     if (isAnnouncement(segment)) continue;
     if (sectionIds.length > 0) {
       parts.push(String.fromCharCode(SECTION_BREAK));
@@ -149,7 +158,6 @@ export function indexDay(
   };
 }
 
-/** Where each match starts and ends in the day's text. */
 export interface DayMatches {
   readonly starts: Int32Array;
   readonly ends: Int32Array;
@@ -185,7 +193,6 @@ export function searchDay(index: DayIndex, pattern: RegExp): DayMatches {
   return { starts: starts.slice(0, count), ends: ends.slice(0, count) };
 }
 
-// The last position in `sorted` holding a value no greater than `value`.
 function lastAtOrBefore(sorted: Int32Array, value: number): number {
   let low = 0;
   let high = sorted.length - 1;
@@ -230,18 +237,14 @@ function firstWords(text: string, count: number): string {
   return at < text.length && kept.length > 0 ? `${kept}…` : text.trimEnd();
 }
 
-/** One match, as the page shows and plays it. */
 export interface SearchHit {
   dayId: string;
   sectionId: string;
   speaker: string;
-  // When the match is said: its first word's time, else its section's start.
   time: number;
-  // Where the audio goes: a little before the match, never before its section.
   seekTime: number;
-  // The match in its section's text as drawn.
+  // Where the match starts in its section's text as drawn.
   from: number;
-  to: number;
   before: string;
   match: string;
   after: string;
@@ -273,17 +276,16 @@ export function hitAt(
       ? sectionTime
       : Math.max(sectionTime, pieceTime - LEAD_IN_SECONDS),
     from: start - sectionFrom,
-    to: end - sectionFrom,
     before: lastWords(index.shown.slice(sectionFrom, start), CONTEXT_WORDS),
     match: index.shown.slice(start, end),
     after: firstWords(index.shown.slice(end, sectionTo), CONTEXT_WORDS),
   };
 }
 
-/** The matches in one section, in its text as drawn. */
 export interface SectionMarks {
+  // In the section's text as drawn.
   readonly ranges: readonly (readonly [number, number])[];
-  // Which range is the current result, if one is.
+  // An index into `ranges`, not a result's place.
   readonly current?: number;
 }
 
@@ -312,7 +314,6 @@ export function marksBySection(
   return bySection;
 }
 
-/** A match, or the part of one, in a piece of text. */
 export interface MarkPiece {
   from: number;
   to: number;
@@ -322,7 +323,6 @@ export interface MarkPiece {
   closes: boolean;
 }
 
-/** The parts of a piece of text at `at` in its section that a mark covers. */
 export function marksWithin(
   marks: SectionMarks,
   at: number,

@@ -65,9 +65,9 @@ const LOW_CONFIDENCE_THRESHOLD = 0.65;
 type WordList = NonNullable<TranscriptSegmentType["words"]>;
 type WordCorrectionList = NonNullable<TranscriptSegmentType["wordCorrections"]>;
 
-// Unsure words are underlined with dots and corrected ones with a line, so only
-// search matches are filled (DIAAT-462). Both are drawn as a background: a
-// dotted underline would start its dots again at each word of a run.
+// Unsure and corrected words are underlined, so only search matches are
+// filled. The lines are backgrounds: a dotted underline would start its dots
+// again at each word of a run.
 const UNDERLINED = "rounded pb-1 box-decoration-clone bg-left-bottom";
 const UNSURE = `${UNDERLINED} bg-repeat-x bg-[length:4px_2px] bg-[radial-gradient(circle,var(--color-orange-600)_0.85px,transparent_1.15px)] dark:bg-[radial-gradient(circle,var(--color-orange-400)_0.85px,transparent_1.15px)]`;
 const CORRECTED = `${UNDERLINED} bg-no-repeat bg-[length:100%_2px] bg-[linear-gradient(var(--color-emerald-600),var(--color-emerald-600))] dark:bg-[linear-gradient(var(--color-emerald-400),var(--color-emerald-400))]`;
@@ -300,10 +300,9 @@ function Words({
     accepted
   );
   const offsets = searchMarks ? shownOffsets(tokens, runs) : undefined;
-  // Unmarked, a piece is its text and a space as two children, as before: a
-  // fragment for every word would cost 4 MB more for a 5-hour day. An
-  // underlined run ends at its last word, and the space after it is drawn
-  // outside it, so the line does not run on under the space.
+  // Unmarked, a piece is its text and a space as two children: a fragment for
+  // every word would cost 4 MB more for a 5-hour day. An underlined run ends
+  // at its last word, with the space after it outside, so the line stops there.
   const shown = (
     text: string,
     at: number | undefined,
@@ -385,13 +384,16 @@ function Words({
               data-corrected=""
               className={cn(
                 CORRECTED,
-                isSpoken && "bg-primary/30",
                 onCorrectRange &&
                   "cursor-pointer hover:bg-emerald-100 focus-visible:bg-emerald-100 dark:hover:bg-emerald-400/15 dark:focus-visible:bg-emerald-400/15",
                 overlapsHighlight && "ring-2 ring-amber-500"
               )}
             >
-              {shown(run.text, offsets?.runAt[runIndex], false)}
+              {/* Filled inside, so the underline keeps its contrast while the
+                  words are spoken. */}
+              <span className={isSpoken ? "rounded bg-primary/30" : undefined}>
+                {shown(run.text, offsets?.runAt[runIndex], false)}
+              </span>
             </span>
           );
           const space = spaceAfter(

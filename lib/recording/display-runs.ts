@@ -179,10 +179,6 @@ export interface ShownPiece {
   startTime?: number;
 }
 
-/**
- * A section's text in the pieces it is drawn in, each followed by a space:
- * display tokens, corrected runs, or one paragraph.
- */
 export function shownPieces(
   segment: Pick<
     TranscriptSegment,
@@ -213,10 +209,8 @@ export function piecesOfRuns(
   return pieces;
 }
 
-/**
- * Where each run, and each token of an original run, starts in the section's
- * text as drawn: the pieces in order, each followed by a space.
- */
+// Each piece is drawn followed by a space, and the search's index counts it
+// the same way, so a match's offsets are offsets in the text as drawn.
 export function shownOffsets(
   tokens: DisplayToken[],
   runs: Run[]

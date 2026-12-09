@@ -23,8 +23,9 @@ import type {
 } from "@/lib/recording/types";
 
 // A day fetched only for a search is kept whole, so showing it needs no second
-// download (and no second "Transcript viewed"), for this many days; beyond
-// that only its index is kept, which is a tenth of the size.
+// download (and no second "Transcript viewed"), for this many days and for the
+// day in the player, which the page waits for; beyond that only its index is
+// kept, which is a tenth of the size.
 export const DAYS_KEPT_WHOLE = 5;
 
 const indexes = new WeakMap<readonly TranscriptSegment[], DayIndex>();
@@ -59,10 +60,15 @@ function keptAs(
   fetched: ReadonlyMap<string, FetchedDay>,
   dayId: string,
   index: DayIndex,
-  job: TranscriptionJob
+  job: TranscriptionJob,
+  dayInPlayer: string
 ): FetchedDay {
   const kept = [...fetched].filter(([id, day]) => id !== dayId && day.job);
-  return { index, job: kept.length < DAYS_KEPT_WHOLE ? job : undefined };
+  return {
+    index,
+    job:
+      dayId === dayInPlayer || kept.length < DAYS_KEPT_WHOLE ? job : undefined,
+  };
 }
 
 /** A result by its place in its day, which stays put while other days join. */
@@ -72,16 +78,11 @@ interface ResultPlace {
 }
 
 export interface TranscriptSearch {
-  // As typed; null with no search.
   query: string | null;
-  // False when the query has too few letters or digits to search for.
   valid: boolean;
   total: number;
-  // Every day that can be searched has been.
   complete: boolean;
   current: number | null;
-  searched: number;
-  searchable: number;
   searchingDayId: string | undefined;
   failedDayIds: readonly string[];
   inFlightDayIds: readonly string[];
@@ -91,14 +92,14 @@ export interface TranscriptSearch {
   hit: (place: number) => SearchHit;
   choose: (place: number) => SearchHit;
   marksFor: (dayId: string) => ReadonlyMap<string, SectionMarks> | undefined;
-  // A day fetched for the search, handed over to be shown.
   takeJob: (dayId: string) => TranscriptionJob | undefined;
-  // A day no longer shown, handed back: kept as a day fetched for the search.
   keepJob: (job: TranscriptionJob) => void;
 }
 
 export function useTranscriptSearch(
-  days: readonly HearingDay[]
+  days: readonly HearingDay[],
+  pageLoadingDayIds: ReadonlySet<string>,
+  dayInPlayer: string
 ): TranscriptSearch {
   const [query, setQuery] = useState<string | null>(null);
   const [fetched, setFetched] = useState<ReadonlyMap<string, FetchedDay>>(
@@ -106,6 +107,9 @@ export function useTranscriptSearch(
   );
   const fetchedRef = useRef(fetched);
   fetchedRef.current = fetched;
+  const dayInPlayerRef = useRef(dayInPlayer);
+  dayInPlayerRef.current = dayInPlayer;
+  const [downloading, setDownloading] = useState<string | null>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [currentPlace, setCurrentPlace] = useState<ResultPlace | null>(null);
 
@@ -147,18 +151,34 @@ export function useTranscriptSearch(
   }, [dayMatches]);
   const total = firstPlaces[firstPlaces.length - 1];
 
-  const toFetch = pattern
-    ? days.find(
-        (day) =>
-          day.status === "COMPLETED" &&
-          !hasTranscript(day) &&
-          !fetched.has(day.id) &&
-          !failed.has(day.id)
-      )?.id
-    : undefined;
+  // A day the page is loading is searched once it has it: fetched by both, it
+  // would be downloaded, and audited as viewed, twice. So is a day being
+  // downloaded, whatever the search does meanwhile: the API audits a read the
+  // browser stops.
+  const toFetch =
+    downloading ??
+    (pattern
+      ? days.find(
+          (day) =>
+            day.status === "COMPLETED" &&
+            !hasTranscript(day) &&
+            !pageLoadingDayIds.has(day.id) &&
+            !fetched.has(day.id) &&
+            !failed.has(day.id)
+        )?.id
+      : undefined);
+  const complete =
+    pattern !== null &&
+    days.every(
+      (day, place) =>
+        day.status !== "COMPLETED" ||
+        dayIndexes[place] !== undefined ||
+        failed.has(day.id)
+    );
 
   useEffect(() => {
     if (!toFetch) return;
+    setDownloading(toFetch);
     const controller = new AbortController();
     void (async () => {
       try {
@@ -174,14 +194,19 @@ export function useTranscriptSearch(
         if (!job) throw new Error("Transcript load failed: no job");
         const index = indexOf(toFetch, job.segments ?? []);
         if (controller.signal.aborted) return;
+        const inPlayer = dayInPlayerRef.current;
         setFetched((current) =>
-          new Map(current).set(toFetch, keptAs(current, toFetch, index, job))
+          new Map(current).set(
+            toFetch,
+            keptAs(current, toFetch, index, job, inPlayer)
+          )
         );
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error("Failed to search a day's transcript", err);
         setFailed((ids) => new Set(ids).add(toFetch));
       }
+      setDownloading(null);
     })();
     return () => controller.abort();
   }, [toFetch]);
@@ -287,8 +312,12 @@ export function useTranscriptSearch(
 
   const keepJob = useCallback((job: TranscriptionJob) => {
     const index = indexOf(job.id, job.segments ?? []);
+    const inPlayer = dayInPlayerRef.current;
     setFetched((current) =>
-      new Map(current).set(job.id, keptAs(current, job.id, index, job))
+      new Map(current).set(
+        job.id,
+        keptAs(current, job.id, index, job, inPlayer)
+      )
     );
   }, []);
 
@@ -296,14 +325,12 @@ export function useTranscriptSearch(
     query,
     valid: pattern !== null,
     total,
-    complete: pattern !== null && toFetch === undefined,
+    complete,
     current,
-    searched: days.filter(
-      (day, place) => day.status === "COMPLETED" && dayIndexes[place]
-    ).length,
-    searchable: days.filter((day) => day.status === "COMPLETED").length,
     searchingDayId: toFetch,
-    failedDayIds: days.filter((day) => failed.has(day.id)).map((d) => d.id),
+    failedDayIds: days
+      .filter((day, place) => failed.has(day.id) && !dayIndexes[place])
+      .map((day) => day.id),
     inFlightDayIds: pattern ? days.filter(isInFlight).map((day) => day.id) : [],
     search,
     clear,

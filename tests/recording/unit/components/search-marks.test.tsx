@@ -1,5 +1,9 @@
+import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { markClassName } from "@/components/recording/transcript/search-marks";
+import {
+  MarkedText,
+  markClassName,
+} from "@/components/recording/transcript/search-marks";
 
 const classesOf = (current: boolean, opens: boolean, closes: boolean) =>
   markClassName({ current, opens, closes }).split(" ");
@@ -30,5 +34,33 @@ describe("markClassName", () => {
     expect(
       classesOf(false, false, false).filter((c) => c.startsWith("[clip-path"))
     ).toEqual([]);
+  });
+});
+
+describe("MarkedText", () => {
+  it("keeps the words around its marks, and says which is the current one", () => {
+    const text = "the claim and the claim here";
+    const { container } = render(
+      <p>
+        <MarkedText
+          text={text}
+          at={0}
+          marks={{
+            ranges: [
+              [4, 9],
+              [18, 23],
+            ],
+            current: 1,
+          }}
+        />
+      </p>
+    );
+
+    expect(container.textContent).toBe(text);
+    const marks = Array.from(container.querySelectorAll("mark"));
+    expect(marks.map((mark) => mark.textContent)).toEqual(["claim", "claim"]);
+    expect(
+      marks.map((mark) => mark.getAttribute("data-search-current"))
+    ).toEqual([null, ""]);
   });
 });

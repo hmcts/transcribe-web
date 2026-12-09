@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -8,13 +8,11 @@ import {
   TranscriptSearch,
 } from "@/components/recording/transcript/transcript-search";
 
-// DIAAT-462: the strip under the player that searches the transcript and
-// steps through the results.
-
 type Props = ComponentProps<typeof TranscriptSearch>;
 
 function lines(count: number): SearchResultLine[] {
   return Array.from({ length: count }, (_, place) => ({
+    key: `day-1:s${place}:0`,
     place,
     label: `Day 1 · ${place}:00 · Judge`,
     before: "… sitting in ",
@@ -60,7 +58,7 @@ describe("the transcript search strip", () => {
     for (const name of ["Previous", "Next", "Clear"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("searches for what was typed, by Enter or the button", async () => {
@@ -72,6 +70,15 @@ describe("the transcript search strip", () => {
 
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(props.onSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it("searches in the page, without sending the form", async () => {
+    const user = userEvent.setup();
+    const { props } = renderStrip();
+    await user.type(field(), "court");
+
+    expect(fireEvent.submit(form())).toBe(false);
+    expect(props.onSearch).toHaveBeenCalledWith("court");
   });
 
   it.each([
@@ -117,6 +124,33 @@ describe("the transcript search strip", () => {
     expect(props.onStep).not.toHaveBeenCalled();
   });
 
+  it("does not step back with Shift+Enter once the query is changed", async () => {
+    const user = userEvent.setup();
+    const { props, update } = renderStrip();
+    await user.type(field(), "court{Enter}");
+    update({ query: "court", total: 3, current: 0 });
+
+    await user.type(field(), "s");
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+
+    expect(props.onStep).not.toHaveBeenCalled();
+    expect(props.onSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches again for a query that found nothing, rather than stepping", async () => {
+    const user = userEvent.setup();
+    const { props, update } = renderStrip();
+    await user.type(field(), "zebra{Enter}");
+    update({ query: "zebra", total: 0 });
+
+    await user.type(field(), "{Enter}");
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+
+    expect(props.onSearch).toHaveBeenCalledTimes(2);
+    expect(props.onSearch).toHaveBeenLastCalledWith("zebra");
+    expect(props.onStep).not.toHaveBeenCalled();
+  });
+
   it("cannot step with no results", () => {
     renderStrip({ query: "zebra", total: 0 });
 
@@ -131,16 +165,38 @@ describe("the transcript search strip", () => {
     );
   });
 
-  it("clears the field and the search", async () => {
+  it("clears the field and the search, and closes the list of results", async () => {
     const user = userEvent.setup();
     const { props, update } = renderStrip();
     await user.type(field(), "court{Enter}");
     update({ query: "court", total: 3, current: 0 });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
 
     expect(props.onClear).toHaveBeenCalledTimes(1);
     expect((field() as HTMLInputElement).value).toBe("");
+    update({ query: null, total: 0, current: null });
+    await user.type(field(), "court{Enter}");
+    update({ query: "court", total: 3, current: 0 });
+    expect(screen.queryByRole("list", { name: "Search results" })).toBeNull();
+  });
+
+  it("shows no list while a search has found nothing, and shows it again once it finds some", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({ query: "court", total: 3, current: 0 });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+
+    await user.type(field(), "zebra{Enter}");
+    update({ query: "zebra", total: 0, current: null, complete: false });
+    expect(screen.queryByRole("list", { name: "Search results" })).toBeNull();
+
+    update({ query: "zebra", total: 1, current: null, complete: true });
+    expect(
+      within(screen.getByRole("list", { name: "Search results" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(1);
   });
 
   it("lists the results a page at a time, and goes to the one chosen", async () => {
@@ -154,12 +210,17 @@ describe("the transcript search strip", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.textContent).toBe("Hide results");
 
-    const list = () => screen.getByRole("list");
+    const list = () => screen.getByRole("list", { name: "Search results" });
     expect(within(list()).getAllByRole("listitem")).toHaveLength(
       RESULTS_PER_PAGE
     );
     const third = within(list()).getAllByRole("button")[2];
     expect(third.getAttribute("aria-current")).toBe("true");
+    expect(
+      within(list())
+        .getAllByRole("button")
+        .filter((line) => line.hasAttribute("aria-current"))
+    ).toEqual([third]);
     expect(within(third).getByText("court").tagName).toBe("MARK");
     expect(within(third).getByText("Day 1 · 2:00 · Judge")).toBeDefined();
 
@@ -174,6 +235,96 @@ describe("the transcript search strip", () => {
 
     await user.click(within(list()).getAllByRole("button")[7]);
     expect(props.onChoose).toHaveBeenCalledWith(7);
+  });
+
+  it("lists one page of results again for a new search", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({
+      query: "court",
+      total: RESULTS_PER_PAGE * 2,
+      current: 0,
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    await user.click(
+      screen.getByRole("button", { name: `Show ${RESULTS_PER_PAGE} more` })
+    );
+
+    await user.type(field(), "courts{Enter}");
+    update({ query: "courts", total: RESULTS_PER_PAGE * 2, current: 0 });
+
+    expect(
+      within(screen.getByRole("list", { name: "Search results" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(RESULTS_PER_PAGE);
+  });
+
+  it("keeps focus on a result as results from before it arrive", async () => {
+    const user = userEvent.setup();
+    const line = (key: string, label: string, place: number) => ({
+      key,
+      place,
+      label,
+      before: "",
+      match: "court",
+      after: "",
+    });
+    const day9 = "Day 9 · 0:24 · Judge";
+    const { props, update } = renderStrip({
+      query: "court",
+      total: 1,
+      complete: false,
+      lines: () => [line("day-9:s1:0", day9, 0)],
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    within(screen.getByRole("list", { name: "Search results" }))
+      .getByRole("button")
+      .focus();
+
+    update({
+      total: 2,
+      lines: () => [
+        line("day-1:s1:0", "Day 1 · 0:13 · Judge", 0),
+        line("day-9:s1:0", day9, 1),
+      ],
+    });
+    await user.keyboard("{Enter}");
+
+    expect(document.activeElement?.textContent).toContain(day9);
+    expect(props.onChoose).toHaveBeenCalledWith(1);
+  });
+
+  it("moves focus to the first of the results Show more adds", async () => {
+    const user = userEvent.setup();
+    renderStrip({ query: "court", total: RESULTS_PER_PAGE + 50, current: 0 });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+
+    await user.click(screen.getByRole("button", { name: "Show 50 more" }));
+
+    const lines = within(
+      screen.getByRole("list", { name: "Search results" })
+    ).getAllByRole("button");
+    expect(document.activeElement).toBe(lines[RESULTS_PER_PAGE]);
+  });
+
+  it("puts focus in the field when Try again or Clear is used, as each takes itself away", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    renderStrip({
+      query: "court",
+      total: 3,
+      current: 0,
+      problems: [
+        { key: "failed", text: "Day 2 could not be searched.", onRetry },
+      ],
+    });
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalled();
+    expect(document.activeElement).toBe(field());
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(document.activeElement).toBe(field());
   });
 
   it("shows how far the search has got", () => {
@@ -207,18 +358,17 @@ describe("the transcript search strip", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("announces through a status region only while searching", () => {
-    const { update } = renderStrip({ announcement: "Left over" });
-    expect(screen.queryByRole("status")).toBeNull();
+  it("has its status region before a search, so the first words put in it are read out", () => {
+    const { update } = renderStrip();
+    const region = screen.getByRole("status");
 
     update({
-      query: "court",
-      total: 3,
-      current: 0,
-      announcement: "Result 1 of 3, Day 1, 0:05, Judge",
+      query: "a",
+      valid: false,
+      announcement: "Enter at least 2 letters or numbers.",
     });
-    expect(screen.getByRole("status").textContent).toBe(
-      "Result 1 of 3, Day 1, 0:05, Judge"
-    );
+
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe("Enter at least 2 letters or numbers.");
   });
 });

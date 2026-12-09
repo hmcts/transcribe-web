@@ -1,7 +1,14 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { markClassName } from "@/components/recording/transcript/search-marks";
 import { Button } from "@/components/recording/ui/button";
 import {
@@ -11,8 +18,11 @@ import {
 import { cn } from "@/lib/recording/utils";
 
 export const RESULTS_PER_PAGE = 100;
+export const QUERY_TOO_SHORT = `Enter at least ${MIN_QUERY_LETTERS} letters or numbers.`;
 
 export interface SearchResultLine {
+  // Which result a line shows, wherever results that arrive later put it.
+  key: string;
   place: number;
   label: string;
   before: string;
@@ -52,9 +62,7 @@ function countText({
   TranscriptSearchProps,
   "query" | "valid" | "total" | "current" | "complete"
 >): string {
-  if (!valid) {
-    return `Enter at least ${MIN_QUERY_LETTERS} letters or numbers.`;
-  }
+  if (!valid) return QUERY_TOO_SHORT;
   const soFar = complete ? "" : " so far";
   if (total === 0) {
     return complete ? `No results found for “${query}”.` : "No results so far";
@@ -65,10 +73,6 @@ function countText({
   return `Result ${current + 1} of ${total}${soFar}`;
 }
 
-/**
- * Searches every day of the hearing's transcript and steps through the
- * results (DIAAT-462).
- */
 export function TranscriptSearch({
   query,
   valid,
@@ -86,10 +90,21 @@ export function TranscriptSearch({
 }: TranscriptSearchProps) {
   const fieldId = useId();
   const listId = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const firstNewLine = useRef<number | null>(null);
   const [draft, setDraft] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const [shown, setShown] = useState(RESULTS_PER_PAGE);
   const searching = query !== null;
+
+  useEffect(() => {
+    if (firstNewLine.current === null) return;
+    list.current
+      ?.querySelectorAll<HTMLButtonElement>(":scope > li > button")
+      [firstNewLine.current]?.focus();
+    firstNewLine.current = null;
+  });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -107,10 +122,18 @@ export function TranscriptSearch({
     if (searching && draft === query && total > 0) onStep(-1);
   };
 
+  // Clear, Try again and the last "Show more" take themselves away: focus goes
+  // on, not back to the start of the page.
   const clear = () => {
     setDraft("");
     setListOpen(false);
     onClear();
+    field.current?.focus();
+  };
+
+  const showMore = () => {
+    firstNewLine.current = listed.length;
+    setShown((count) => count + RESULTS_PER_PAGE);
   };
 
   const listed = listOpen ? lines(Math.min(shown, total)) : [];
@@ -127,6 +150,7 @@ export function TranscriptSearch({
           Search the transcript
         </label>
         <input
+          ref={field}
           id={fieldId}
           type="search"
           value={draft}
@@ -141,7 +165,7 @@ export function TranscriptSearch({
         </Button>
         {searching && (
           <>
-            <span className="text-sm">
+            <span className="min-w-0 text-sm wrap-anywhere">
               {countText({ query, valid, total, current, complete })}
             </span>
             <Button
@@ -199,29 +223,42 @@ export function TranscriptSearch({
                 size="sm"
                 variant="link"
                 className="h-auto p-0"
-                onClick={problem.onRetry}
+                onClick={() => {
+                  field.current?.focus();
+                  problem.onRetry?.();
+                }}
               >
                 Try again
               </Button>
             )}
           </p>
         ))}
-      {listOpen && (
-        <div id={listId} className="mt-2 max-h-72 overflow-y-auto">
-          <ol className="divide-y divide-border rounded-md border border-border">
+      {listOpen && total > 0 && (
+        <div
+          id={listId}
+          data-search-results=""
+          className="mt-2 max-h-[min(18rem,40vh)] overflow-y-auto"
+        >
+          <ol
+            ref={list}
+            // biome-ignore lint/a11y/noRedundantRoles: Safari leaves a list out for VoiceOver once its markers are styled away, as Tailwind's reset does
+            role="list"
+            aria-label="Search results"
+            className="divide-y divide-border rounded-md border border-border"
+          >
             {listed.map((line) => (
-              <li key={line.place}>
+              <li key={line.key}>
                 <button
                   type="button"
                   onClick={() => onChoose(line.place)}
                   aria-current={line.place === current ? "true" : undefined}
                   className={cn(
-                    "block w-full px-3 py-2 text-left text-sm hover:bg-foreground/5 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary",
+                    "group block w-full px-3 py-2 text-left text-sm hover:bg-foreground/5 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary",
                     line.place === current &&
                       "bg-yellow-50 dark:bg-yellow-400/10"
                   )}
                 >
-                  <span className="block text-xs text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground group-hover:text-foreground">
                     {line.label}
                   </span>
                   <span>
@@ -242,22 +279,15 @@ export function TranscriptSearch({
             ))}
           </ol>
           {total > listed.length && (
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              onClick={() => setShown((count) => count + RESULTS_PER_PAGE)}
-            >
+            <Button type="button" size="sm" variant="link" onClick={showMore}>
               Show {Math.min(RESULTS_PER_PAGE, total - listed.length)} more
             </Button>
           )}
         </div>
       )}
-      {searching && (
-        <p role="status" className="sr-only">
-          {announcement}
-        </p>
-      )}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </div>
   );
 }

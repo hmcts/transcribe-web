@@ -17,12 +17,10 @@ import type {
 } from "@/lib/recording/types";
 import { hearingOf, oneDayHearing } from "../hearing-fixtures";
 
-// DIAAT-462: searching every day of a hearing's transcript, and going to each
-// result in the text and in the audio.
-
+let multiDay = false;
 vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/providers/runtime-flags")>()),
-  useMultiDayHearings: () => false,
+  useMultiDayHearings: () => multiDay,
 }));
 
 function wordsOf(text: string, start: number): Word[] {
@@ -98,7 +96,6 @@ function respond(body: unknown, status = 200) {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let jobs: Record<string, TranscriptionJob | number>;
-// A day's response waits for its gate, when it has one.
 let gates: Record<string, Promise<void>>;
 
 async function serveJobs(url: string) {
@@ -119,6 +116,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  multiDay = false;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -137,14 +135,13 @@ const searchField = () =>
 const stripButton = (name: string) =>
   within(searchForm()).getByRole("button", { name });
 const count = (text: string) => within(searchForm()).getByText(text);
-const announced = () => within(strip()).getByRole("status").textContent;
+const announced = () => within(strip()).getByRole("status").textContent?.trim();
 const transcriptMarks = () =>
   Array.from(document.querySelectorAll<HTMLElement>("[data-day-id] mark"));
 const currentMark = () =>
   document.querySelector<HTMLElement>("mark[data-search-current]");
 const currentDay = () =>
   currentMark()?.closest("[data-day-id]")?.getAttribute("data-day-id");
-// The days whose sections are in the page, shown or not.
 const drawnDays = () =>
   Array.from(document.querySelectorAll("[data-day-id]")).map((list) =>
     list.getAttribute("data-day-id")
@@ -255,7 +252,24 @@ describe("searching a hearing of one day", () => {
     await user.type(searchField(), "a{Enter}");
 
     expect(count("Enter at least 2 letters or numbers.")).toBeDefined();
+    expect(announced()).toBe("Enter at least 2 letters or numbers.");
     expect(transcriptMarks()).toHaveLength(0);
+  });
+
+  it("reads out the same words again when they are said again", async () => {
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView initialHearing={oneDayHearing(job("day-1", DAY_1))} />
+    );
+    await user.type(searchField(), "madam{Enter}");
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    const region = within(strip()).getByRole("status");
+    const said = region.textContent;
+
+    await user.click(stripButton("Next"));
+
+    expect(region.textContent).not.toBe(said);
+    expect(announced()).toBe("Result 1 of 1, 0:42, Counsel");
   });
 
   it("says when nothing is found", async () => {
@@ -293,6 +307,57 @@ describe("searching a hearing of one day", () => {
     await user.clear(searchField());
     await user.type(searchField(), "adam{Enter}");
     expect(count("No results found for “adam”.")).toBeDefined();
+  });
+
+  it("goes to the first result of a new search that finds as many as the last", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <HearingDetailView initialHearing={oneDayHearing(job("day-1", DAY_1))} />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 2")).toBeDefined());
+    await user.click(stripButton("Next"));
+    expect(count("Result 2 of 2")).toBeDefined();
+
+    await user.clear(searchField());
+    await user.type(searchField(), "the{Enter}");
+
+    await waitFor(() => expect(count("Result 1 of 2")).toBeDefined());
+    expect(currentMark()?.textContent).toBe("the");
+    expect(currentMark()?.closest('[id="d1-s1"]')).not.toBeNull();
+    loadAudio(container);
+    expect(audioOf(container).currentTime).toBe(10);
+  });
+
+  it("marks a match running out of a corrected phrase, and one after it, where they are shown", async () => {
+    const user = userEvent.setup();
+    const corrected = [
+      section("d1-s1", "Judge", "The court will hear the appeal now.", 10, {
+        wordCorrections: [
+          { startWordIndex: 1, endWordIndex: 1, text: "tribunal" },
+        ],
+      }),
+    ];
+    render(
+      <HearingDetailView
+        initialHearing={oneDayHearing(job("day-1", corrected))}
+      />
+    );
+
+    await user.type(searchField(), "tribunal will{Enter}");
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    expect(transcriptMarks().map((mark) => mark.textContent)).toEqual([
+      "tribunal",
+      " ",
+      "will",
+    ]);
+
+    await user.clear(searchField());
+    await user.type(searchField(), "appeal{Enter}");
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    expect(transcriptMarks().map((mark) => mark.textContent)).toEqual([
+      "appeal",
+    ]);
   });
 });
 
@@ -337,6 +402,10 @@ describe("searching a hearing of several days", () => {
     await waitFor(() => expect(count("Result 1 of 2 so far")).toBeDefined());
     expect(screen.getByText("Searching day 2 of 3…")).toBeDefined();
     expect(jobReads()).toEqual(["/api/jobs/day-2"]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/jobs/day-2",
+      expect.objectContaining({ cache: "no-store" })
+    );
 
     releaseDay2();
 
@@ -344,6 +413,63 @@ describe("searching a hearing of several days", () => {
     expect(jobReads()).toEqual(["/api/jobs/day-2", "/api/jobs/day-3"]);
     expect(screen.queryByText(/^Searching/)).toBeNull();
     await waitFor(() => expect(announced()).toBe("4 results for “court”."));
+  });
+
+  it("steps through every result in turn when a later day has several", async () => {
+    const user = userEvent.setup();
+    jobs = {
+      "day-2": job("day-2", [
+        section("d2-s1", "Judge", "The court will rise.", 10),
+        section("d2-s2", "Counsel", "May it please the court.", 40),
+      ]),
+    };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 4")).toBeDefined());
+
+    for (const place of [2, 3, 4, 1]) {
+      await user.click(stripButton("Next"));
+      await waitFor(() => expect(count(`Result ${place} of 4`)).toBeDefined());
+    }
+    await user.click(stripButton("Previous"));
+    await waitFor(() => expect(count("Result 4 of 4")).toBeDefined());
+    expect(announced()).toBe("Result 4 of 4, Day 2, 0:44, Counsel");
+  });
+
+  it("keeps its results when the day of the current one is deleted", async () => {
+    multiDay = true;
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2", courtDay(2)),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 3")).toBeDefined());
+    await user.click(stripButton("Previous"));
+    await waitFor(() => expect(currentDay()).toBe("day-2"));
+
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? Promise.resolve({
+            ok: true,
+            status: 204,
+            json: () => Promise.reject(),
+          })
+        : serveJobs(url)
+    );
+    await user.click(screen.getByRole("button", { name: "Delete day 2" }));
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+    await waitFor(() => expect(count("2 results")).toBeDefined());
+    expect(currentMark()).toBeNull();
   });
 
   it("goes to the first result even when more arrive before it can", async () => {
@@ -373,6 +499,34 @@ describe("searching a hearing of several days", () => {
       vi.runOnlyPendingTimers();
     });
     expect(count("Result 1 of 3")).toBeDefined();
+  });
+
+  it("does not go to the first result when the judge picks a day before it could", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2", courtDay(2)),
+        ])}
+      />
+    );
+    fireEvent.change(searchField(), { target: { value: "court" } });
+    fireEvent.submit(searchForm());
+    expect(count("3 results")).toBeDefined();
+
+    fireEvent.click(
+      within(dayHeading("day-2")).getByRole("button", {
+        name: "Listen to this day",
+      })
+    );
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    expect(count("3 results")).toBeDefined();
+    expect(currentMark()).toBeNull();
+    expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-2");
   });
 
   it("goes to a result on another day without fetching that day again", async () => {
@@ -433,6 +587,375 @@ describe("searching a hearing of several days", () => {
     consoleError.mockRestore();
   });
 
+  it("lets a day it has started to download land when a day before it is searched again", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    jobs = { "day-2": 500, "day-3": job("day-3", courtDay(3)) };
+    let releaseDay3: () => void = () => undefined;
+    gates["day-3"] = new Promise((resolve) => {
+      releaseDay3 = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2"),
+          job("day-3"),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(jobReads()).toEqual(["/api/jobs/day-2", "/api/jobs/day-3"])
+    );
+
+    jobs["day-2"] = job("day-2", courtDay(2));
+    await user.click(
+      within(strip()).getByRole("button", { name: "Try again" })
+    );
+    await act(async () => releaseDay3());
+
+    await waitFor(() => expect(count("Result 1 of 4")).toBeDefined());
+    expect(jobReads()).toEqual([
+      "/api/jobs/day-2",
+      "/api/jobs/day-3",
+      "/api/jobs/day-2",
+    ]);
+    consoleError.mockRestore();
+  });
+
+  it("searches a day that could not be searched again for a new search", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    jobs = { "day-2": 500 };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(screen.getByText("Day 2 could not be searched.")).toBeDefined()
+    );
+
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    await user.clear(searchField());
+    await user.type(searchField(), "back{Enter}");
+
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    expect(screen.queryByText("Day 2 could not be searched.")).toBeNull();
+    expect(jobReads()).toEqual(["/api/jobs/day-2", "/api/jobs/day-2"]);
+    consoleError.mockRestore();
+  });
+
+  it("reads out what could not be searched with the count, and goes to what is found when it is searched again", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    jobs = { "day-2": 500 };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    await user.type(searchField(), "back{Enter}");
+    await waitFor(() =>
+      expect(announced()).toBe(
+        "No results found for “back”. Day 2 could not be searched."
+      )
+    );
+
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    await user.click(
+      within(strip()).getByRole("button", { name: "Try again" })
+    );
+
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    await waitFor(() => expect(currentDay()).toBe("day-2"));
+    consoleError.mockRestore();
+  });
+
+  it("counts the day being searched among all the days, past one that could not be searched", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    jobs = { "day-2": 500, "day-3": job("day-3", courtDay(3)) };
+    gates["day-3"] = new Promise<void>(() => undefined);
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2"),
+          job("day-3"),
+        ])}
+      />
+    );
+
+    await user.type(searchField(), "court{Enter}");
+
+    expect(await screen.findByText("Searching day 3 of 3…")).toBeDefined();
+    consoleError.mockRestore();
+  });
+
+  it("does not go to a result that turns up after a search that found none", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const user = userEvent.setup();
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2", undefined, { status: "PROCESSING" }),
+        ])}
+      />
+    );
+    await user.type(searchField(), "back{Enter}");
+    expect(count("No results found for “back”.")).toBeDefined();
+
+    // Day 2 finishes being transcribed, with a result in it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(count("1 result")).toBeDefined());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(count("1 result")).toBeDefined();
+    expect(currentMark()).toBeNull();
+    expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-1");
+  });
+
+  it("reads a day the page is loading once, and searches it once it is loaded", async () => {
+    const user = userEvent.setup();
+    jobs = {
+      "day-1": job("day-1", DAY_1),
+      "day-2": job("day-2", courtDay(2)),
+    };
+    let releaseDay1: () => void = () => undefined;
+    gates["day-1"] = new Promise((resolve) => {
+      releaseDay1 = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1"), job("day-2")])}
+      />
+    );
+    await waitFor(() => expect(jobReads()).toEqual(["/api/jobs/day-1"]));
+
+    await user.type(searchField(), "madam{Enter}");
+    await waitFor(() =>
+      expect(jobReads()).toEqual(["/api/jobs/day-1", "/api/jobs/day-2"])
+    );
+    expect(count("No results so far")).toBeDefined();
+    await act(async () => releaseDay1());
+
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    expect(jobReads()).toEqual(["/api/jobs/day-1", "/api/jobs/day-2"]);
+  });
+
+  it("stays where the judge moves the player while a search is still looking for a first result", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    let releaseDay2: () => void = () => undefined;
+    gates["day-2"] = new Promise((resolve) => {
+      releaseDay2 = resolve;
+    });
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    loadAudio(container);
+    await user.type(searchField(), "back{Enter}");
+    expect(count("No results so far")).toBeDefined();
+
+    await user.click(
+      screen.getByRole("button", { name: "Skip forward 10 seconds" })
+    );
+    await act(async () => releaseDay2());
+
+    await waitFor(() => expect(count("1 result")).toBeDefined());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(count("1 result")).toBeDefined();
+    expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-1");
+    expect(audioOf(container).currentTime).toBe(10);
+  });
+
+  it("reads a day the search is loading once when the judge opens it", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    let releaseDay2: () => void = () => undefined;
+    gates["day-2"] = new Promise((resolve) => {
+      releaseDay2 = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(jobReads()).toEqual(["/api/jobs/day-2"]));
+
+    await user.click(
+      screen.getByRole("button", { name: "Show the transcript of day 2" })
+    );
+    expect(screen.getByText("Loading the transcript...")).toBeDefined();
+    await act(async () => releaseDay2());
+
+    await waitFor(() => expect(drawnDays()).toContain("day-2"));
+    expect(jobReads()).toEqual(["/api/jobs/day-2"]);
+  });
+
+  it("stops saying a day could not be searched once it is loaded to be read", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    jobs = { "day-2": 500 };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(screen.getByText("Day 2 could not be searched.")).toBeDefined()
+    );
+
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    await user.click(
+      screen.getByRole("button", { name: "Show the transcript of day 2" })
+    );
+
+    await waitFor(() => expect(drawnDays()).toContain("day-2"));
+    expect(screen.queryByText("Day 2 could not be searched.")).toBeNull();
+    expect(count("Result 1 of 3")).toBeDefined();
+    consoleError.mockRestore();
+  });
+
+  it("keeps the strip in view with its results open, while it would be in view without them", async () => {
+    const reports: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(report: () => void) {
+          reports.push(report);
+        }
+        observe = () => undefined;
+        disconnect = () => undefined;
+      }
+    );
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 3")).toBeDefined());
+    await user.click(stripButton("Show all results"));
+    const sticky = searchForm().closest<HTMLElement>(".sticky");
+    const results = strip().querySelector("[data-search-results]");
+
+    Object.defineProperty(sticky, "offsetHeight", {
+      configurable: true,
+      value: window.innerHeight - 100,
+    });
+    Object.defineProperty(results, "offsetHeight", {
+      configurable: true,
+      value: window.innerHeight / 2,
+    });
+    for (const report of reports) report();
+
+    expect(sticky?.style.position).toBe("");
+    expect(document.documentElement.style.scrollPaddingTop).toBe(
+      `${window.innerHeight - 100}px`
+    );
+  });
+
+  it("says a day answered without its transcript could not be searched", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    fetchMock.mockImplementation(async (url: string) =>
+      url === "/api/jobs/day-2" ? respond({}) : serveJobs(url)
+    );
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+
+    await user.type(searchField(), "court{Enter}");
+
+    await waitFor(() =>
+      expect(screen.getByText("Day 2 could not be searched.")).toBeDefined()
+    );
+    expect(count("Result 1 of 2")).toBeDefined();
+    consoleError.mockRestore();
+  });
+
+  it("counts a day without sections as having no results", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-2": job("day-2", undefined) };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+
+    await user.type(searchField(), "court{Enter}");
+
+    await waitFor(() => expect(announced()).toBe("2 results for “court”."));
+    expect(screen.queryByText("Day 2 could not be searched.")).toBeNull();
+  });
+
+  it("does not count a download stopped as the page closes as a failure", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    jobs = { "day-2": job("day-2", courtDay(2)) };
+    let firstRead = true;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== "/api/jobs/day-2" || !firstRead) return serveJobs(url);
+      firstRead = false;
+      return new Promise((_, reject) =>
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The read was stopped.", "AbortError"))
+        )
+      );
+    });
+    const { unmount } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(jobReads()).toEqual(["/api/jobs/day-2"]));
+    const { signal } = fetchMock.mock.calls.find(
+      (call) => call[0] === "/api/jobs/day-2"
+    )?.[1] as RequestInit;
+
+    unmount();
+    await act(() => Promise.resolve());
+
+    expect(signal?.aborted).toBe(true);
+    expect(consoleError).not.toHaveBeenCalledWith(
+      "Failed to search a day's transcript",
+      expect.anything()
+    );
+    consoleError.mockRestore();
+  });
+
   it("says a day still being transcribed was not searched", async () => {
     const user = userEvent.setup();
     render(
@@ -450,12 +973,18 @@ describe("searching a hearing of several days", () => {
     expect(
       screen.getByText("Day 2 is still being transcribed and was not searched.")
     ).toBeDefined();
+    expect(announced()).toBe(
+      "Result 1 of 2, Day 1, 0:13, Judge. Day 2 is still being transcribed and was not searched."
+    );
   });
 
-  it("stops fetching days when the search is cleared", async () => {
+  it("lets a day it has started to download land when the search is cleared, and searches it the next time", async () => {
     const user = userEvent.setup();
     jobs = { "day-2": job("day-2", courtDay(2)) };
-    gates["day-2"] = new Promise<void>(() => undefined);
+    let releaseDay2: () => void = () => undefined;
+    gates["day-2"] = new Promise((resolve) => {
+      releaseDay2 = resolve;
+    });
     render(
       <HearingDetailView
         initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
@@ -466,12 +995,15 @@ describe("searching a hearing of several days", () => {
     const { signal } = fetchMock.mock.calls.find(
       (call) => call[0] === "/api/jobs/day-2"
     )?.[1] as RequestInit;
-    expect(signal?.aborted).toBe(false);
 
     await user.click(stripButton("Clear"));
-
-    expect(signal?.aborted).toBe(true);
+    expect(signal?.aborted).toBe(false);
     expect(screen.queryByText(/^Searching/)).toBeNull();
+    await act(async () => releaseDay2());
+    await user.type(searchField(), "court{Enter}");
+
+    await waitFor(() => expect(count("Result 1 of 3")).toBeDefined());
+    expect(jobReads()).toEqual(["/api/jobs/day-2"]);
   });
 
   it(`keeps ${DAYS_KEPT_WHOLE} days whole, and fetches a day beyond them again to show its result`, async () => {
@@ -513,6 +1045,87 @@ describe("searching a hearing of several days", () => {
     );
     loadAudio(container);
     expect(audioOf(container).currentTime).toBe(22);
+  });
+
+  it(`keeps the day in the player whole when it has kept ${DAYS_KEPT_WHOLE} days whole`, async () => {
+    const user = userEvent.setup();
+    const others = Array.from({ length: DAYS_KEPT_WHOLE + 1 }, (_, i) => i + 2);
+    const last = others[others.length - 1];
+    jobs = Object.fromEntries(
+      others.map((n) => [`day-${n}`, job(`day-${n}`, courtDay(n))])
+    );
+    let releaseLast: () => void = () => undefined;
+    gates[`day-${last}`] = new Promise((resolve) => {
+      releaseLast = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          ...others.map((n) => job(`day-${n}`)),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    const searchReads = others.map((n) => `/api/jobs/day-${n}`);
+    await waitFor(() => expect(jobReads()).toEqual(searchReads));
+
+    await user.click(
+      screen.getByRole("button", { name: `Show the transcript of day ${last}` })
+    );
+    await act(async () => releaseLast());
+
+    await waitFor(() => expect(drawnDays()).toContain(`day-${last}`));
+    expect(jobReads()).toEqual(searchReads);
+  });
+
+  it("goes nowhere later when the day of a result could not be loaded to show it", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const others = Array.from({ length: DAYS_KEPT_WHOLE + 1 }, (_, i) => i + 2);
+    const last = `day-${others[others.length - 1]}`;
+    jobs = Object.fromEntries(
+      others.map((n) => [`day-${n}`, job(`day-${n}`, courtDay(n))])
+    );
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          ...others.map((n) => job(`day-${n}`)),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(count(`Result 1 of ${2 + others.length}`)).toBeDefined()
+    );
+    const lastDay = jobs[last];
+    jobs[last] = 500;
+
+    await user.click(stripButton("Show all results"));
+    const lines = within(within(strip()).getByRole("list")).getAllByRole(
+      "button"
+    );
+    await user.click(lines[lines.length - 1]);
+    await screen.findByText("This transcript could not be loaded.");
+
+    jobs[last] = lastDay;
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    scrolled.mockClear();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(drawnDays()).toContain(last));
+    loadAudio(container);
+
+    expect(audioOf(container).getAttribute("src")).toBe(`/api/audio/${last}`);
+    expect(audioOf(container).currentTime).toBe(0);
+    expect(
+      scrolled.mock.contexts.filter(
+        (element) => (element as Element).tagName === "MARK"
+      )
+    ).toEqual([]);
+    consoleError.mockRestore();
   });
 });
 
@@ -646,6 +1259,41 @@ describe("the days a search loads", () => {
     expect(drawnDays()).toEqual(["day-1"]);
   });
 
+  it("keeps a day the judge has moved into when a later first result lets days go", async () => {
+    const user = userEvent.setup();
+    jobs["day-4"] = job("day-4", [
+      section("d4-s1", "Judge", "The interpreter has arrived.", 30),
+    ]);
+    let releaseDay4: () => void = () => undefined;
+    gates["day-4"] = new Promise((resolve) => {
+      releaseDay4 = resolve;
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2"),
+          job("day-3"),
+          job("day-4"),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 4 so far")).toBeDefined());
+    await user.click(stripButton("Previous"));
+    await waitFor(() => expect(currentDay()).toBe("day-3"));
+
+    await user.clear(searchField());
+    await user.type(searchField(), "interpreter{Enter}");
+    const inDay3 = within(drawnDay("day-3")).getAllByRole("button")[0];
+    inDay3.focus();
+    await act(async () => releaseDay4());
+
+    await waitFor(() => expect(currentDay()).toBe("day-4"));
+    expect(drawnDays()).toContain("day-3");
+    expect(document.activeElement).toBe(inDay3);
+  });
+
   it("keeps the days it loaded while a change is being saved", async () => {
     const user = userEvent.setup();
     jobs["day-2"] = job("day-2", [
@@ -690,6 +1338,68 @@ describe("the days a search loads", () => {
     await user.click(stripButton("Next"));
     await waitFor(() => expect(currentDay()).toBe("day-1"));
     expect(drawnDays()).toEqual(["day-1"]);
+  });
+
+  // Goes to the last result, on a day beyond those kept whole, and holds that
+  // day's download until `release` is called.
+  async function goToAResultWhoseDayIsLoading() {
+    const user = userEvent.setup();
+    const others = Array.from({ length: DAYS_KEPT_WHOLE + 1 }, (_, i) => i + 2);
+    const last = `day-${others[others.length - 1]}`;
+    jobs = Object.fromEntries(
+      others.map((n) => [`day-${n}`, job(`day-${n}`, courtDay(n))])
+    );
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          ...others.map((n) => job(`day-${n}`)),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(count(`Result 1 of ${2 + others.length}`)).toBeDefined()
+    );
+    let release: () => void = () => undefined;
+    gates[last] = new Promise((resolve) => {
+      release = resolve;
+    });
+    await user.click(stripButton("Previous"));
+    await waitFor(() => expect(jobReads()).toHaveLength(others.length + 1));
+    return { user, container, last, release: () => release() };
+  }
+
+  const scrolledToMarks = () =>
+    vi
+      .mocked(Element.prototype.scrollIntoView)
+      .mock.contexts.filter(
+        (element) => (element as Element).tagName === "MARK"
+      );
+
+  it.each([
+    [
+      "puts another day in the player",
+      () =>
+        within(dayHeading("day-1")).getByRole("button", {
+          name: "Listen to this day",
+        }),
+    ],
+    [
+      "goes to a section of another day",
+      () => within(drawnDay("day-1")).getByRole("button", { name: "0:40" }),
+    ],
+  ])("stays where the judge %s while the day of a result is loading", async (_, control) => {
+    const { user, container, last, release } =
+      await goToAResultWhoseDayIsLoading();
+
+    await user.click(control());
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await act(async () => release());
+
+    await waitFor(() => expect(drawnDays()).toContain(last));
+    expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-1");
+    expect(scrolledToMarks()).toEqual([]);
   });
 
   it("stays on a result chosen while the day of the one before was loading", async () => {

@@ -182,7 +182,6 @@ describe("TranscriptSegment", () => {
     return p;
   }
 
-  // The runs drawn as low-confidence, by their text.
   const unsureRuns = (root: HTMLElement) =>
     Array.from(
       root.querySelectorAll("[data-low-confidence]"),
@@ -595,6 +594,33 @@ describe("TranscriptSegment", () => {
         "afternoon"
       );
       expect(p.textContent).toBe("Good afternoon We are on the record. ");
+    });
+
+    it("fills a corrected phrase being spoken inside its underline", async () => {
+      const { container } = render(
+        <TranscriptSegment
+          segment={{
+            ...SEGMENT,
+            words: WORDS,
+            wordCorrections: [
+              { startWordIndex: 1, endWordIndex: 1, text: "afternoon" },
+            ],
+          }}
+          isActive
+          getCurrentTime={() => 0.7}
+        />
+      );
+      const corrected = () =>
+        wordsParagraph(container).querySelector<HTMLElement>(
+          "[data-corrected]"
+        );
+
+      await waitFor(() =>
+        expect(
+          corrected()?.querySelector(".bg-primary\\/30")?.textContent
+        ).toBe("afternoon")
+      );
+      expect(corrected()?.className).not.toContain("bg-primary/30");
     });
 
     it("prevents the default Space action on the corrected span", () => {
@@ -1088,7 +1114,9 @@ describe("TranscriptSegment", () => {
       // Still shows the confidence and a short explanation, not an empty popup.
       expect(popup.textContent).toMatch(/60%/);
       expect(
-        screen.getByText(/suggested no alternative readings/i)
+        screen.getByText(
+          /suggested no alternative readings\. check the underlined text/i
+        )
       ).toBeDefined();
       expect(screen.queryByText(/azure also heard/i)).toBeNull();
     });

@@ -146,7 +146,6 @@ export function withNewDay(hearing: Hearing, job: TranscriptionJob): Hearing {
   );
 }
 
-/** The hearing with a day's transcript let go, as if not loaded yet. */
 export function withoutTranscript(hearing: Hearing, dayId: string): Hearing {
   return {
     ...hearing,
