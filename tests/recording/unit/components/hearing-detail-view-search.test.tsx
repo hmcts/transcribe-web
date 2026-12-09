@@ -731,6 +731,40 @@ describe("searching a hearing of several days", () => {
     expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-1");
   });
 
+  it.each([
+    ["Next", "the first", "Result 1 of 2"],
+    ["Previous", "the last", "Result 2 of 2"],
+  ])("goes with %s to %s of the results that turned up after a search that found none", async (button, _, expected) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const user = userEvent.setup();
+    jobs = {
+      "day-2": job("day-2", [
+        section("d2-s1", "Judge", "We are back in court.", 20),
+        section("d2-s2", "Counsel", "Back to the bundle, please.", 50),
+      ]),
+    };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          job("day-2", undefined, { status: "PROCESSING" }),
+        ])}
+      />
+    );
+    await user.type(searchField(), "back{Enter}");
+    expect(count("No results found for “back”.")).toBeDefined();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(count("2 results")).toBeDefined());
+
+    await user.click(stripButton(button));
+
+    await waitFor(() => expect(count(expected)).toBeDefined());
+    expect(currentMark()).not.toBeNull();
+  });
+
   it("reads a day the page is loading once, and searches it once it is loaded", async () => {
     const user = userEvent.setup();
     jobs = {
