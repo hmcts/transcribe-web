@@ -108,6 +108,7 @@ export interface TranscriptSearch {
 export function useTranscriptSearch(
   days: readonly HearingDay[],
   pageLoadingDayIds: ReadonlySet<string>,
+  pageLoadedDayIds: ReadonlySet<string>,
   dayInPlayer: string
 ): TranscriptSearch {
   const [query, setQuery] = useState<string | null>(null);
@@ -128,6 +129,7 @@ export function useTranscriptSearch(
   );
 
   // Indexed at the first search, not when a day loads: most views never search.
+  // A day the page has loaded without segments has an empty transcript.
   const dayIndexes = useMemo(
     () =>
       days.map((day) =>
@@ -135,9 +137,10 @@ export function useTranscriptSearch(
           ? undefined
           : hasTranscript(day)
             ? indexOf(day.id, day.segments)
-            : fetched.get(day.id)?.index
+            : (fetched.get(day.id)?.index ??
+              (pageLoadedDayIds.has(day.id) ? indexDay(day.id, []) : undefined))
       ),
-    [days, fetched, pattern]
+    [days, fetched, pageLoadedDayIds, pattern]
   );
 
   const dayMatches = useMemo(
@@ -172,6 +175,7 @@ export function useTranscriptSearch(
             day.status === "COMPLETED" &&
             !hasTranscript(day) &&
             !pageLoadingDayIds.has(day.id) &&
+            !pageLoadedDayIds.has(day.id) &&
             !fetched.has(day.id) &&
             !failed.has(day.id)
         )?.id

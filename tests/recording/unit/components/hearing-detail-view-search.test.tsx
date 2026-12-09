@@ -1269,6 +1269,22 @@ describe("searching a hearing of several days", () => {
     expect(jobReads()).toEqual(["/api/jobs/day-1", "/api/jobs/day-2"]);
   });
 
+  it("searches a day the page has loaded with an empty transcript without reading it again", async () => {
+    const user = userEvent.setup();
+    jobs = { "day-1": job("day-1"), "day-2": job("day-2", courtDay(2)) };
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1"), job("day-2")])}
+      />
+    );
+    expect(await screen.findByText(/no content to display/i)).toBeDefined();
+
+    await user.type(searchField(), "court{Enter}");
+
+    await waitFor(() => expect(count("Result 1 of 1")).toBeDefined());
+    expect(jobReads()).toEqual(["/api/jobs/day-1", "/api/jobs/day-2"]);
+  });
+
   it("stays where the judge moves the player while a search is still looking for a first result", async () => {
     const user = userEvent.setup();
     jobs = { "day-2": job("day-2", courtDay(2)) };

@@ -55,7 +55,7 @@ const page: {
 
 function Page() {
   const [days, setDays] = useState(() => [dayOf(THREE_COURTS)]);
-  const search = useTranscriptSearch(days, NO_DAYS, "day-1");
+  const search = useTranscriptSearch(days, NO_DAYS, NO_DAYS, "day-1");
   page.search = search;
   page.setDays = setDays;
   page.drawn = days;

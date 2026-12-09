@@ -241,7 +241,12 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const [loadingShown, setLoadingShown] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const search = useTranscriptSearch(days, loadingShown, activeDay.id);
+  const search = useTranscriptSearch(
+    days,
+    loadingShown,
+    loadedDayIds,
+    activeDay.id
+  );
   const takeSearchedJob = search.takeJob;
   const loadTranscript = useCallback(
     async (dayId: string) => {
