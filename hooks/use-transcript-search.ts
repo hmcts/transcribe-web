@@ -5,12 +5,15 @@ import { apiPath } from "@/lib/recording/base-path";
 import { recordingFetch } from "@/lib/recording/browser-fetch";
 import { hasTranscript, isInFlight } from "@/lib/recording/hearing-days";
 import {
+  anchorAt,
   type DayIndex,
   type DayMatches,
   hitAt,
   indexDay,
   marksBySection,
   NO_MATCHES,
+  placeOfAnchor,
+  type ResultAnchor,
   type SearchHit,
   type SectionMarks,
   searchDay,
@@ -61,20 +64,19 @@ function keptAs(
   dayId: string,
   index: DayIndex,
   job: TranscriptionJob,
-  dayInPlayer: string
+  forPlayer: boolean
 ): FetchedDay {
   const kept = [...fetched].filter(([id, day]) => id !== dayId && day.job);
   return {
     index,
-    job:
-      dayId === dayInPlayer || kept.length < DAYS_KEPT_WHOLE ? job : undefined,
+    job: forPlayer || kept.length < DAYS_KEPT_WHOLE ? job : undefined,
   };
 }
 
 /** A result by its place in its day, which stays put while other days join. */
 interface ResultPlace {
   dayId: string;
-  start: number;
+  anchor: ResultAnchor;
 }
 
 export interface TranscriptSearch {
@@ -91,6 +93,7 @@ export interface TranscriptSearch {
   retry: (dayId: string) => void;
   hit: (place: number) => SearchHit;
   choose: (place: number) => SearchHit;
+  stepTo: (by: 1 | -1) => number;
   marksFor: (dayId: string) => ReadonlyMap<string, SectionMarks> | undefined;
   takeJob: (dayId: string) => TranscriptionJob | undefined;
   keepJob: (job: TranscriptionJob) => void;
@@ -194,11 +197,11 @@ export function useTranscriptSearch(
         if (!job) throw new Error("Transcript load failed: no job");
         const index = indexOf(toFetch, job.segments ?? []);
         if (controller.signal.aborted) return;
-        const inPlayer = dayInPlayerRef.current;
+        const forPlayer = toFetch === dayInPlayerRef.current;
         setFetched((current) =>
           new Map(current).set(
             toFetch,
-            keptAs(current, toFetch, index, job, inPlayer)
+            keptAs(current, toFetch, index, job, forPlayer)
           )
         );
       } catch (err) {
@@ -211,24 +214,46 @@ export function useTranscriptSearch(
     return () => controller.abort();
   }, [toFetch]);
 
-  const placeOf = useCallback(
-    (result: ResultPlace | null): number | null => {
-      if (!result) return null;
-      const day = days.findIndex((d) => d.id === result.dayId);
-      if (day === -1) return null;
-      const starts = dayMatches[day].starts;
-      let low = 0;
-      let high = starts.length;
-      while (low < high) {
-        const middle = (low + high) >> 1;
-        if (starts[middle] < result.start) low = middle + 1;
-        else high = middle;
-      }
-      return low < starts.length ? firstPlaces[day] + low : null;
-    },
-    [days, dayMatches, firstPlaces]
-  );
-  const current = placeOf(currentPlace);
+  // The result gone to or, once an edit has taken it away, the places Next
+  // and Previous go on to.
+  const { current, nextFrom, previousFrom } = useMemo((): {
+    current: number | null;
+    nextFrom: number | null;
+    previousFrom: number | null;
+  } => {
+    const day = currentPlace
+      ? days.findIndex((d) => d.id === currentPlace.dayId)
+      : -1;
+    const index = dayIndexes[day];
+    if (!currentPlace || !index) {
+      return { current: null, nextFrom: null, previousFrom: null };
+    }
+    const anchored = placeOfAnchor(index, dayMatches[day], currentPlace.anchor);
+    const first = firstPlaces[day];
+    return anchored.found
+      ? { current: first + anchored.place, nextFrom: null, previousFrom: null }
+      : {
+          current: null,
+          nextFrom: first + anchored.next,
+          previousFrom: first + anchored.previous,
+        };
+  }, [currentPlace, days, dayIndexes, dayMatches, firstPlaces]);
+
+  // Each edit is measured from the text the last one left, so that a result
+  // kept through one edit to its section is kept through the next. This can
+  // run after the judge has gone to another result, which then stands.
+  useEffect(() => {
+    if (current === null || !currentPlace) return;
+    const day = days.findIndex((d) => d.id === currentPlace.dayId);
+    const index = dayIndexes[day] as DayIndex;
+    if (index !== currentPlace.anchor.index) {
+      const anchored = {
+        dayId: currentPlace.dayId,
+        anchor: anchorAt(index, dayMatches[day], current - firstPlaces[day]),
+      };
+      setCurrentPlace((place) => (place === currentPlace ? anchored : place));
+    }
+  }, [current, currentPlace, days, dayIndexes, dayMatches, firstPlaces]);
 
   const dayAt = useCallback(
     (place: number) => {
@@ -256,11 +281,30 @@ export function useTranscriptSearch(
       const day = dayAt(place);
       setCurrentPlace({
         dayId: days[day].id,
-        start: dayMatches[day].starts[place - firstPlaces[day]],
+        anchor: anchorAt(
+          dayIndexes[day] as DayIndex,
+          dayMatches[day],
+          place - firstPlaces[day]
+        ),
       });
       return hit(place);
     },
-    [dayAt, days, dayMatches, firstPlaces, hit]
+    [dayAt, days, dayIndexes, dayMatches, firstPlaces, hit]
+  );
+
+  // With no current result, Next and Previous go on from where the last one
+  // was or, with none, to the first and the last.
+  const stepTo = useCallback(
+    (by: 1 | -1) => {
+      const to =
+        current !== null
+          ? current + by
+          : by === 1
+            ? (nextFrom ?? 0)
+            : (previousFrom ?? -1);
+      return (to + total) % total;
+    },
+    [current, nextFrom, previousFrom, total]
   );
 
   const marks = useMemo(() => {
@@ -310,14 +354,12 @@ export function useTranscriptSearch(
     return job;
   }, []);
 
+  // The page lets days go as it moves the player to another, before the move
+  // reaches this hook: the player's day here can be the one let go.
   const keepJob = useCallback((job: TranscriptionJob) => {
     const index = indexOf(job.id, job.segments ?? []);
-    const inPlayer = dayInPlayerRef.current;
     setFetched((current) =>
-      new Map(current).set(
-        job.id,
-        keptAs(current, job.id, index, job, inPlayer)
-      )
+      new Map(current).set(job.id, keptAs(current, job.id, index, job, false))
     );
   }, []);
 
@@ -337,6 +379,7 @@ export function useTranscriptSearch(
     retry,
     hit,
     choose,
+    stepTo,
     marksFor: (dayId) => marks.get(dayId),
     takeJob,
     keepJob,

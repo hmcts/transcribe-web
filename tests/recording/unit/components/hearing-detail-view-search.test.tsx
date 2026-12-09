@@ -361,6 +361,323 @@ describe("searching a hearing of one day", () => {
   });
 });
 
+describe("the current result once the transcript has changed", () => {
+  // "court" is said at 0:13, 0:41 and 1:12.
+  const THREE_COURTS = [
+    section("d1-s1", "Judge", "Good morning, the court will now sit.", 10),
+    section("d1-s2", "Counsel", "The court has read the bundle.", 40),
+    section("d1-s3", "Judge", "Is the court ready to begin?", 70),
+  ];
+  const row = (id: string) => document.getElementById(id) as HTMLElement;
+
+  async function onTheSecondResult(user: ReturnType<typeof userEvent.setup>) {
+    const view = render(
+      <HearingDetailView
+        initialHearing={oneDayHearing(job("day-1", THREE_COURTS))}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 3")).toBeDefined());
+    await user.click(stripButton("Next"));
+    expect(count("Result 2 of 3")).toBeDefined();
+    return view;
+  }
+
+  async function correct(
+    user: ReturnType<typeof userEvent.setup>,
+    id: string,
+    text: string,
+    sections: TranscriptSegment[] = THREE_COURTS,
+    dayId = "day-1"
+  ) {
+    const corrected = sections.map((s) =>
+      s.id === id ? { ...s, correctedText: text } : s
+    );
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "PATCH"
+        ? respond({ job: job(dayId, corrected) })
+        : serveJobs(url)
+    );
+    await user.click(
+      within(row(id)).getByRole("button", { name: "Edit section" })
+    );
+    const editor = screen.getByRole("textbox");
+    await user.clear(editor);
+    await user.type(editor, text);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(row(id).textContent).toContain(text));
+    return corrected;
+  }
+
+  it.each([
+    ["Next", "Result 2 of 2", "d1-s3", 70],
+    ["Previous", "Result 1 of 2", "d1-s1", 11],
+  ])("goes with %s to the result beside one corrected away", async (button, expected, id, seconds) => {
+    const user = userEvent.setup();
+    const { container } = await onTheSecondResult(user);
+
+    await correct(user, "d1-s2", "The panel has read the bundle.");
+    expect(count("2 results")).toBeDefined();
+    expect(currentMark()).toBeNull();
+
+    await user.click(stripButton(button));
+    expect(count(expected)).toBeDefined();
+    expect(currentMark()?.closest(`[id="${id}"]`)).not.toBeNull();
+    loadAudio(container);
+    expect(audioOf(container).currentTime).toBe(seconds);
+  });
+
+  // In d1-s2, "court" is at 46 and 73; cutting the greeting moves them to 4
+  // and 31, both before where the first was.
+  const GREETED = [
+    section("d1-s1", "Judge", "Court is in session.", 5),
+    section(
+      "d1-s2",
+      "Counsel",
+      "Good morning, everyone, and welcome back. The court has read it, and the court will sit.",
+      10
+    ),
+    section("d1-s3", "Judge", "Court rose.", 70),
+  ];
+
+  async function onAGreetedResult(
+    user: ReturnType<typeof userEvent.setup>,
+    nexts: number
+  ) {
+    render(
+      <HearingDetailView
+        initialHearing={oneDayHearing(job("day-1", GREETED))}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 4")).toBeDefined());
+    for (let step = 0; step < nexts; step += 1) {
+      await user.click(stripButton("Next"));
+    }
+    expect(count(`Result ${nexts + 1} of 4`)).toBeDefined();
+  }
+
+  it("goes with Next to the next section's result once the current one's section is cut short", async () => {
+    const user = userEvent.setup();
+    await onAGreetedResult(user, 2);
+
+    await correct(user, "d1-s2", "Agreed.", GREETED);
+    expect(count("2 results")).toBeDefined();
+    await user.click(stripButton("Next"));
+
+    expect(count("Result 2 of 2")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s3"]')).not.toBeNull();
+  });
+
+  it("keeps the current result when its own section is cut before it, and goes with Next to the one after it", async () => {
+    const user = userEvent.setup();
+    await onAGreetedResult(user, 1);
+
+    await correct(
+      user,
+      "d1-s2",
+      "The court has read it, and the court will sit.",
+      GREETED
+    );
+    expect(count("Result 2 of 4")).toBeDefined();
+    await user.click(stripButton("Next"));
+
+    expect(count("Result 3 of 4")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s2"]')).not.toBeNull();
+  });
+
+  it("keeps the current result when one save edits its section either side of it", async () => {
+    const user = userEvent.setup();
+    await onAGreetedResult(user, 1);
+
+    await correct(
+      user,
+      "d1-s2",
+      "Morning, everyone, and welcome back. The court has read it, and the court will now sit.",
+      GREETED
+    );
+
+    expect(count("Result 2 of 4")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s2"]')).not.toBeNull();
+  });
+
+  it("goes with Previous to the last result in a combined section it cannot find the current one in, passing none", async () => {
+    const user = userEvent.setup();
+    const [first, second, third] = [
+      section("d1-s1", "Judge", "Court is in session.", 5),
+      section("d1-s2", "Counsel", "The court, the court will sit.", 10),
+      section("d1-s3", "Judge", "Yes, the court rose.", 70),
+    ];
+    render(
+      <HearingDetailView
+        initialHearing={oneDayHearing(job("day-1", [first, second, third]))}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() => expect(count("Result 1 of 4")).toBeDefined());
+    await user.click(stripButton("Previous"));
+    expect(count("Result 4 of 4")).toBeDefined();
+    // As the API combines a section with words corrected: rebuilt from its
+    // words, without their punctuation.
+    const combined = job("day-1", [
+      first,
+      {
+        ...second,
+        id: "d1-s23",
+        text: `${second.text} ${third.text}`,
+        words: [...(second.words ?? []), ...(third.words ?? [])],
+        correctedText: "The court, the court will sit. right this court rose",
+        duration: 70,
+      },
+    ]);
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "POST" ? respond({ job: combined }) : serveJobs(url)
+    );
+    await user.click(
+      within(row("d1-s3")).getByRole("button", {
+        name: "Combine with section above",
+      })
+    );
+    await waitFor(() =>
+      expect(document.getElementById("d1-s23")).not.toBeNull()
+    );
+    expect(count("4 results")).toBeDefined();
+
+    await user.click(stripButton("Previous"));
+
+    expect(count("Result 4 of 4")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s23"]')).not.toBeNull();
+  });
+
+  it("keeps the current result through edits to its own section either side of it, one at a time", async () => {
+    const user = userEvent.setup();
+    await onAGreetedResult(user, 1);
+
+    const cutAfter = await correct(
+      user,
+      "d1-s2",
+      "Good morning, everyone, and welcome back. The court has read it.",
+      GREETED
+    );
+    expect(count("Result 2 of 3")).toBeDefined();
+    await correct(user, "d1-s2", "The court has read it.", cutAfter);
+
+    expect(count("Result 2 of 3")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s2"]')).not.toBeNull();
+  });
+
+  it.each([
+    ["shorter", "The court sits."],
+    ["longer", "Good morning to you all, the court will now sit."],
+  ])("keeps the current result when a section before it is made %s", async (_, text) => {
+    const user = userEvent.setup();
+    await onTheSecondResult(user);
+
+    await correct(user, "d1-s1", text);
+
+    expect(count("Result 2 of 3")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s2"]')).not.toBeNull();
+  });
+
+  it("keeps the current result in a section combined with the one before it", async () => {
+    const user = userEvent.setup();
+    await onTheSecondResult(user);
+    const [first, second, third] = THREE_COURTS;
+    const combined = job("day-1", [
+      {
+        ...first,
+        id: "d1-s12",
+        text: `${first.text} ${second.text}`,
+        words: [...(first.words ?? []), ...(second.words ?? [])],
+        duration: 50,
+      },
+      third,
+    ]);
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "POST" ? respond({ job: combined }) : serveJobs(url)
+    );
+
+    await user.click(
+      within(row("d1-s1")).getByRole("button", {
+        name: "Combine with section below",
+      })
+    );
+
+    await waitFor(() =>
+      expect(document.getElementById("d1-s12")).not.toBeNull()
+    );
+    expect(count("Result 2 of 3")).toBeDefined();
+    expect(currentMark()?.closest('[id="d1-s12"]')).not.toBeNull();
+    expect(transcriptMarks().indexOf(currentMark() as HTMLElement)).toBe(1);
+  });
+
+  describe("on a later day", () => {
+    // "court" is said twice on day 1, then once in each of these.
+    const DAY_2 = [
+      section("d2-s1", "Judge", "The court will sit.", 10),
+      section("d2-s2", "Counsel", "The court has read the bundle.", 40),
+      section("d2-s3", "Judge", "Is the court ready to begin?", 70),
+    ];
+
+    async function onDay2sSecondResult(
+      user: ReturnType<typeof userEvent.setup>
+    ) {
+      jobs = { "day-2": job("day-2", DAY_2) };
+      render(
+        <HearingDetailView
+          initialHearing={hearingOf([job("day-1", DAY_1), job("day-2")])}
+        />
+      );
+      await user.type(searchField(), "court{Enter}");
+      await waitFor(() => expect(count("Result 1 of 5")).toBeDefined());
+      for (const place of [2, 3, 4]) {
+        await user.click(stripButton("Next"));
+        await waitFor(() =>
+          expect(count(`Result ${place} of 5`)).toBeDefined()
+        );
+      }
+      await waitFor(() => expect(currentDay()).toBe("day-2"));
+    }
+
+    it.each([
+      ["Next", "Result 4 of 4", "d2-s3"],
+      ["Previous", "Result 3 of 4", "d2-s1"],
+    ])("goes with %s to the result beside one corrected away", async (button, expected, id) => {
+      const user = userEvent.setup();
+      await onDay2sSecondResult(user);
+
+      await correct(
+        user,
+        "d2-s2",
+        "The panel has read the bundle.",
+        DAY_2,
+        "day-2"
+      );
+      expect(count("4 results")).toBeDefined();
+      await user.click(stripButton(button));
+
+      await waitFor(() => expect(count(expected)).toBeDefined());
+      expect(currentMark()?.closest(`[id="${id}"]`)).not.toBeNull();
+    });
+
+    it("keeps the current result when its own section is edited", async () => {
+      const user = userEvent.setup();
+      await onDay2sSecondResult(user);
+
+      await correct(
+        user,
+        "d2-s2",
+        "Now the court has read the bundle.",
+        DAY_2,
+        "day-2"
+      );
+
+      expect(count("Result 4 of 5")).toBeDefined();
+      expect(currentMark()?.closest('[id="d2-s2"]')).not.toBeNull();
+    });
+  });
+});
+
 describe("searching a hearing of several days", () => {
   it("fetches no other day until asked to search", async () => {
     render(
@@ -732,8 +1049,8 @@ describe("searching a hearing of several days", () => {
   });
 
   it.each([
-    ["Next", "the first", "Result 1 of 2"],
-    ["Previous", "the last", "Result 2 of 2"],
+    ["Next", "the first", "Result 1 of 3"],
+    ["Previous", "the last", "Result 3 of 3"],
   ])("goes with %s to %s of the results that turned up after a search that found none", async (button, _, expected) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const user = userEvent.setup();
@@ -741,6 +1058,7 @@ describe("searching a hearing of several days", () => {
       "day-2": job("day-2", [
         section("d2-s1", "Judge", "We are back in court.", 20),
         section("d2-s2", "Counsel", "Back to the bundle, please.", 50),
+        section("d2-s3", "Judge", "We come back to it at two.", 80),
       ]),
     };
     render(
@@ -757,7 +1075,7 @@ describe("searching a hearing of several days", () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     vi.useRealTimers();
-    await waitFor(() => expect(count("2 results")).toBeDefined());
+    await waitFor(() => expect(count("3 results")).toBeDefined());
 
     await user.click(stripButton(button));
 
@@ -1111,6 +1429,42 @@ describe("searching a hearing of several days", () => {
 
     await waitFor(() => expect(drawnDays()).toContain(`day-${last}`));
     expect(jobReads()).toEqual(searchReads);
+  });
+
+  it(`keeps only the index of a day beyond the ${DAYS_KEPT_WHOLE} it keeps whole once the page lets it go`, async () => {
+    const user = userEvent.setup();
+    const others = Array.from({ length: DAYS_KEPT_WHOLE + 1 }, (_, i) => i + 2);
+    const last = `day-${others[others.length - 1]}`;
+    jobs = Object.fromEntries(
+      others.map((n) => [`day-${n}`, job(`day-${n}`, courtDay(n))])
+    );
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1", DAY_1),
+          ...others.map((n) => job(`day-${n}`)),
+        ])}
+      />
+    );
+    await user.type(searchField(), "court{Enter}");
+    await waitFor(() =>
+      expect(count(`Result 1 of ${2 + others.length}`)).toBeDefined()
+    );
+    const searchReads = others.map((n) => `/api/jobs/day-${n}`);
+
+    await user.click(stripButton("Previous"));
+    await waitFor(() => expect(currentDay()).toBe(last));
+    await user.click(stripButton("Next"));
+    await waitFor(() => expect(currentDay()).toBe("day-1"));
+    expect(drawnDays()).toEqual(["day-1"]);
+    await user.click(stripButton("Previous"));
+    await waitFor(() => expect(currentDay()).toBe(last));
+
+    expect(jobReads()).toEqual([
+      ...searchReads,
+      `/api/jobs/${last}`,
+      `/api/jobs/${last}`,
+    ]);
   });
 
   it("goes nowhere later when the day of a result could not be loaded to show it", async () => {

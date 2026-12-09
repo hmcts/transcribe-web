@@ -587,8 +587,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
   const stepResult = (by: 1 | -1) => {
     if (search.total === 0) return;
-    const from = search.current ?? (by === 1 ? -1 : 0);
-    goToResult((from + by + search.total) % search.total);
+    goToResult(search.stepTo(by));
   };
 
   const searchProblems: SearchProblem[] = [
