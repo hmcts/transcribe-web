@@ -1101,6 +1101,8 @@ const RULE_TEXT_LIMIT = 10000;
 // Select values for no choice: Radix gives "" no item.
 const TYPED = "typed";
 const ALWAYS = "always";
+// A paragraph's question, as its Select value: apart from ALWAYS, whatever the tag.
+const ASKED = "question:";
 const NO_HEADING = "none";
 
 const lines = (text: string) =>
@@ -1617,10 +1619,10 @@ function AnswerRules({
               Paragraph {index + 1}
             </legend>
             <Select
-              value={rule.field || ALWAYS}
+              value={rule.field ? `${ASKED}${rule.field}` : ALWAYS}
               onValueChange={(field) =>
                 change(index, {
-                  field: field === ALWAYS ? "" : field,
+                  field: field === ALWAYS ? "" : field.slice(ASKED.length),
                   answer: "",
                 })
               }
@@ -1631,7 +1633,7 @@ function AnswerRules({
               <SelectContent>
                 <SelectItem value={ALWAYS}>Always</SelectItem>
                 {questions.map((q) => (
-                  <SelectItem key={q.tag} value={q.tag}>
+                  <SelectItem key={q.tag} value={`${ASKED}${q.tag}`}>
                     When {q.label} is answered
                   </SelectItem>
                 ))}

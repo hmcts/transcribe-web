@@ -735,6 +735,53 @@ describe("TemplatesEditor", () => {
     expect(puts()[0].fields[1]).not.toHaveProperty("rules");
   });
 
+  it("lets a paragraph depend on a question tagged always", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        boxes: UPLOADED.boxes.map((b) =>
+          b.key === "Party1Title" ? { ...b, key: "always", label: "Agreed" } : b
+        ),
+        fields: UPLOADED.fields.map((f) =>
+          f.tag === "Party1Title"
+            ? { ...f, tag: "always", label: "Agreed", type: "yes_no", options: [] }
+            : f
+        ),
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    await user.click(
+      within(fields).getByRole("combobox", { name: "Type of Reference" })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Text written here" })
+    );
+    const when = within(fields).getByRole("combobox", {
+      name: "When paragraph 1 of Reference prints",
+    });
+    await user.click(when);
+    await user.click(
+      await screen.findByRole("option", { name: "When Agreed is answered" })
+    );
+    expect(when.textContent).toBe("When Agreed is answered");
+    await user.click(
+      within(fields).getByRole("combobox", {
+        name: "Answer of paragraph 1 of Reference",
+      })
+    );
+    await user.click(await screen.findByRole("option", { name: "Yes" }));
+    await user.click(
+      within(fields).getByLabelText("Text of paragraph 1 of Reference")
+    );
+    await user.paste("Agreed.");
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0].rules).toEqual([
+      { field: "always", answer: "yes", text: "Agreed." },
+    ]);
+  });
+
   it("offers a list question's items as the answers a paragraph depends on", async () => {
     serve([
       {

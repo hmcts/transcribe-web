@@ -82,6 +82,10 @@ export function ContentListEditor({
   );
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Saving the list loads it again, which would drop an item's unsaved changes.
+  const [itemUnsaved, setItemUnsaved] = useState(false);
+  const [itemBusy, setItemBusy] = useState(false);
+  const blocked = saving || itemBusy || itemUnsaved;
   const usedBy = list?.used_by ?? [];
   const loadedParts = JSON.stringify(
     list?.parts.map((p) => ({ ...p })) ?? [{ name: "", kind: "long_text" }]
@@ -143,7 +147,7 @@ export function ContentListEditor({
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={saving}
+                disabled={blocked}
                 onClick={() => void remove()}
               >
                 Confirm delete
@@ -152,7 +156,7 @@ export function ContentListEditor({
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={saving || usedBy.length > 0}
+                disabled={blocked || usedBy.length > 0}
                 onClick={() => setConfirmDelete(true)}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
@@ -162,7 +166,7 @@ export function ContentListEditor({
             ))}
           <Button
             size="sm"
-            disabled={saving || !name.trim()}
+            disabled={blocked || !name.trim()}
             onClick={() => void save()}
           >
             {saving ? (
@@ -175,6 +179,11 @@ export function ContentListEditor({
         </div>
       </header>
       <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
+        {itemUnsaved && (
+          <p className="text-sm text-muted-foreground">
+            Save or close the item you are editing before saving the list.
+          </p>
+        )}
         {usedBy.length > 0 && (
           <p className="text-sm text-muted-foreground">
             Templates choose from this list: {names(usedBy)}. It cannot be
@@ -187,11 +196,12 @@ export function ContentListEditor({
             id={`${ids}-name`}
             value={name}
             maxLength={200}
+            disabled={saving}
             onChange={(e) => setName(e.target.value)}
           />
         </div>
 
-        <fieldset className="space-y-3">
+        <fieldset className="space-y-3" disabled={saving}>
           <legend className="text-sm font-medium">Parts</legend>
           <p className="text-xs text-muted-foreground">
             What each item holds. A template prints a part in a Word box tagged
@@ -269,7 +279,13 @@ export function ContentListEditor({
         </fieldset>
 
         {list ? (
-          <ContentItems list={list} onChanged={onChanged} />
+          <ContentItems
+            list={list}
+            disabled={saving}
+            onUnsaved={setItemUnsaved}
+            onBusy={setItemBusy}
+            onChanged={onChanged}
+          />
         ) : (
           <p className="text-sm text-muted-foreground">
             Save the list to add its items.
@@ -283,18 +299,30 @@ export function ContentListEditor({
 /** A list's items, in order, and the one being edited. */
 function ContentItems({
   list,
+  disabled,
+  onUnsaved,
+  onBusy,
   onChanged,
 }: {
   list: ContentList;
+  /** While the list itself saves. */
+  disabled: boolean;
+  onUnsaved: (unsaved: boolean) => void;
+  onBusy: (busy: boolean) => void;
   onChanged: (id: string | null) => Promise<void>;
 }) {
-  // The item being edited: its id, or "new"; and whether it has unsaved changes.
+  // The item being edited: its id, or "new"; whether it has unsaved changes; and
+  // whether it is being saved or deleted (nothing else is opened meanwhile).
   const [editing, setEditing] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
+  const [itemBusy, setItemBusy] = useState(false);
   const [moving, setMoving] = useState(false);
+  const busy = disabled || itemBusy || moving;
+  useEffect(() => onUnsaved(unsaved), [unsaved, onUnsaved]);
+  useEffect(() => onBusy(itemBusy || moving), [itemBusy, moving, onBusy]);
   /** Open another item (or none): asks first if the open one would lose changes. */
   const edit = (id: string | null) => {
-    if (id === editing) return;
+    if (id === editing || busy) return;
     if (
       unsaved &&
       !window.confirm("Discard your unsaved changes to this item?")
@@ -339,7 +367,7 @@ function ContentItems({
               <Button
                 variant="ghost"
                 size="icon"
-                disabled={moving || index === 0}
+                disabled={busy || index === 0}
                 aria-label={`Move ${item.title} up`}
                 onClick={() => void move(index, -1)}
               >
@@ -348,7 +376,7 @@ function ContentItems({
               <Button
                 variant="ghost"
                 size="icon"
-                disabled={moving || index === list.items.length - 1}
+                disabled={busy || index === list.items.length - 1}
                 aria-label={`Move ${item.title} down`}
                 onClick={() => void move(index, 1)}
               >
@@ -357,8 +385,9 @@ function ContentItems({
             </div>
             <button
               type="button"
+              disabled={busy}
               aria-current={editing === item.id ? "true" : undefined}
-              className="underline-offset-2 hover:underline"
+              className="underline-offset-2 hover:underline disabled:opacity-50"
               onClick={() => edit(item.id)}
             >
               {item.title}
@@ -367,7 +396,12 @@ function ContentItems({
           </li>
         ))}
       </ul>
-      <Button variant="outline" size="sm" onClick={() => edit("new")}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        onClick={() => edit("new")}
+      >
         <Plus className="mr-1 h-4 w-4" aria-hidden />
         Add item
       </Button>
@@ -377,6 +411,7 @@ function ContentItems({
           list={list}
           item={edited}
           onUnsaved={setUnsaved}
+          onBusy={setItemBusy}
           onClose={() => edit(null)}
           onChanged={async (id) => {
             setUnsaved(false);
@@ -399,6 +434,7 @@ function ContentItemForm({
   list,
   item,
   onUnsaved,
+  onBusy,
   onClose,
   onChanged,
 }: {
@@ -406,6 +442,7 @@ function ContentItemForm({
   /** Undefined for a new item. */
   item?: ContentListItem;
   onUnsaved: (unsaved: boolean) => void;
+  onBusy: (busy: boolean) => void;
   onClose: () => void;
   /** After a save or delete: the item to keep editing (null: none). */
   onChanged: (id: string | null) => Promise<void>;
@@ -424,10 +461,17 @@ function ContentItemForm({
   const [retired, setRetired] = useState(item?.retired ?? false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [loaded] = useState(() => JSON.stringify({ title, values, retired }));
-  const unsaved = JSON.stringify({ title, values, retired }) !== loaded;
+  // What was last saved (or loaded), to tell whether there are changes to save.
+  const [loaded, setLoaded] = useState(() =>
+    JSON.stringify({ title, values, retired })
+  );
+  const current = JSON.stringify({ title, values, retired });
+  const unsaved = current !== loaded;
   useJurisdictionSwitchGuard({ busy: saving, unsaved });
   useEffect(() => onUnsaved(unsaved), [unsaved, onUnsaved]);
+  useEffect(() => onBusy(saving), [saving, onBusy]);
+  // Closed (another item opened, or the list loaded again) mid-save: not busy.
+  useEffect(() => () => onBusy(false), [onBusy]);
 
   async function save() {
     const body: ContentItemWrite = {
@@ -448,6 +492,7 @@ function ContentItemForm({
           : createContentItem(list.id, body)
       );
       toast.success(`Saved “${saved.title}”`);
+      setLoaded(current);
       await onChanged(saved.id);
     } catch (err) {
       failed(err, "Save failed");

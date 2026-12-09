@@ -260,6 +260,64 @@ describe("Admin area: content lists", () => {
     ]);
   });
 
+  it("keeps the list from saving over an item's unsaved changes", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    const saveList = screen.getByRole("button", { name: /Save list/ });
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const form = screen.getByRole("group", { name: "Edit “Video (CVP)”" });
+    await user.click(within(form).getByLabelText(/^Retired/));
+    // Saving the list loads it again, which would lose the item's change.
+    expect(saveList.matches(":disabled")).toBe(true);
+    expect(
+      screen.getByText(/Save or close the item you are editing/)
+    ).toBeTruthy();
+    await user.click(within(form).getByRole("button", { name: /Save item/ }));
+    await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    // Saved: nothing unsaved is left, so the list can be saved again.
+    await waitFor(() => expect(saveList.matches(":disabled")).toBe(false));
+    expect(
+      screen.queryByText(/Save or close the item you are editing/)
+    ).toBeNull();
+  });
+
+  it("opens no other item while one is being saved", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const served = request.getMockImplementation();
+    let finish: () => void = () => undefined;
+    request.mockImplementation((endpoint: string, options?: RequestInit) =>
+      options?.method === "PUT"
+        ? new Promise((resolve) => {
+            finish = () =>
+              resolve({ data: { ...HEARINGS.items[0] }, status: 200 });
+          })
+        : (served?.(endpoint, options) as ReturnType<typeof request>)
+    );
+    await user.click(screen.getByRole("button", { name: /Save item/ }));
+    const other = screen.getByRole("button", { name: "On the papers" });
+    expect(other.matches(":disabled")).toBe(true);
+    expect(
+      screen.getByRole("button", { name: /Add item/ }).matches(":disabled")
+    ).toBe(true);
+    finish();
+    await waitFor(() => expect(other.matches(":disabled")).toBe(false));
+    expect(
+      screen.getByRole("group", { name: "Edit “Video (CVP)”" })
+    ).toBeTruthy();
+  });
+
   it("puts items in a new order as a whole", async () => {
     serve();
     const user = userEvent.setup();
