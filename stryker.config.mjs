@@ -18,6 +18,9 @@ const config = {
   ],
   mutate: shard ? MUTATION_SHARDS[shard] : MUTATION_SOURCES,
   coverageAnalysis: "perTest",
+  // A share's first test pass runs every test that imports its files. For the lib
+  // shares that is most of the suite, which can run past Stryker's default 5 minutes.
+  dryRunTimeoutMinutes: 20,
   ignoreStatic: true,
   ignorers: ["style-only"],
   thresholds: { high: 80, low: 70, break: null },
