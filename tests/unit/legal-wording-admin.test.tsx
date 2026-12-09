@@ -97,6 +97,25 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     expect(screen.queryByText(/has no legal frameworks yet/)).toBeNull();
   });
 
+  it("names the jurisdiction as the API does, else as the tab was told", async () => {
+    respondWith(
+      wording({ jurisdiction: { code: "DT", name: "Tribunal of Decisions" } })
+    );
+    const { unmount } = render(<AdminPage />);
+    expect(
+      (await screen.findByText(/Editing the legal wording of/)).textContent
+    ).toContain("Tribunal of Decisions (DT)");
+    unmount();
+
+    respondWith(wording({ jurisdiction: undefined }));
+    render(<AdminPage />);
+    expect(
+      (await screen.findByText(/Editing the legal wording of/)).textContent
+    ).toBe(
+      "Editing the legal wording of Decision Tribunal. Changes apply to this jurisdiction only."
+    );
+  });
+
   it("explains a jurisdiction with no legal frameworks, and that adding one turns them on", async () => {
     respondWith(wording({ has_legal_wording: false, legal_frameworks: [] }));
     render(<AdminPage />);
@@ -148,6 +167,42 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
 
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).queryByText(/last legal framework/)).toBeNull();
+  });
+
+  it("does not warn about legal frameworks when deleting a hearing type", async () => {
+    respondWith(wording());
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await screen.findByDisplayValue("Hearing");
+    await user.click(screen.getByRole("button", { name: /Delete/ }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete “Face to face”?",
+    });
+    expect(within(dialog).queryByText(/last legal framework/)).toBeNull();
+  });
+
+  it("keeps the legal framework when the delete is cancelled", async () => {
+    respondWith(wording());
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Credibility" })
+    );
+    await user.click(await screen.findByRole("button", { name: /Delete/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      request.mock.calls.filter(([, options]) => options?.method === "DELETE")
+    ).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Credibility" })
+    ).toBeTruthy();
   });
 
   // DIAAT-415: a jurisdiction on its own templates keeps only legal frameworks.
@@ -450,6 +505,20 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     );
   });
 
+  it("asks a jurisdiction administrator to choose a jurisdiction before managing its templates", () => {
+    mockPersona = ME.jurisdictionAdministrator;
+    mockContext = jurisdictionContextValue(null);
+    render(<AdminPage />);
+
+    expect(screen.getByRole("heading", { name: "Templates" })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Choose a jurisdiction to work in from the top of the page to manage its templates."
+      )
+    ).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("opens the working Users panel, which asks the API for the roles and the users (DIAAT-385)", async () => {
     mockPersona = ME.jurisdictionAdministrator;
     const user = userEvent.setup();
@@ -474,6 +543,43 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     await user.click(await screen.findByRole("tab", { name: /Jurisdictions/ }));
 
     expect(await screen.findByText("Jurisdictions panel")).toBeTruthy();
+  });
+
+  it("keeps the jurisdictions panel, and so its unsaved edits, while another tab is open (DIAAT-344)", async () => {
+    mockPersona = ME.jurisdictionSuperAdministrator;
+    request.mockResolvedValue({ data: { items: [], total: 0 }, status: 200 });
+    const user = userEvent.setup();
+    render(<AdminPage />);
+    const panel = await screen.findByText("Jurisdictions panel");
+    const panelState = () =>
+      panel.closest('[role="tabpanel"]')?.getAttribute("data-state");
+
+    await user.click(screen.getByRole("tab", { name: "User accounts" }));
+    await screen.findByRole("heading", { name: "User accounts" });
+    expect(panel.isConnected).toBe(true);
+    expect(panelState()).toBe("inactive");
+
+    await user.click(screen.getByRole("tab", { name: "Jurisdictions" }));
+    expect(screen.queryByRole("heading", { name: "User accounts" })).toBeNull();
+    expect(panel.isConnected).toBe(true);
+    expect(panelState()).toBe("active");
+  });
+
+  it("opens the working User accounts panel, which asks the API for the accounts (DIAAT-406)", async () => {
+    mockPersona = ME.jurisdictionSuperAdministrator;
+    request.mockResolvedValue({ data: { items: [], total: 0 }, status: 200 });
+    const user = userEvent.setup();
+    render(<AdminPage />);
+    await user.click(await screen.findByRole("tab", { name: "User accounts" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "User accounts" })
+    ).toBeTruthy();
+    expect(await screen.findByText("No users yet.")).toBeTruthy();
+    expect(request).toHaveBeenCalledWith("/admin/users?page=1&page_size=25", {
+      method: "GET",
+      cache: "no-store",
+    });
   });
 
   it("says there is nothing to manage for a role with no admin permission", async () => {

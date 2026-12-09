@@ -159,8 +159,8 @@ It writes HTML, Istanbul JSON, a JSON summary and lcov to `coverage/unit/`; Sona
 keeps the HTML report with each build. The "Unit tests" GitHub Actions workflow runs it too, on each pull request and
 push to master, for the badge.
 
-The thresholds in `vitest.config.ts` fail the build when coverage drops below them. They are set at the current
-level and raised as tests are added, until lines reach 90% (DIAAT-409).
+The thresholds in `vitest.config.ts` fail the build when coverage drops below them. Lines are held at the 90% target
+(DIAAT-409); statements, branches and functions sit about two points under the measured figures.
 
 Not measured:
 - `src/api/generated/`: the API client generated from transcribe-api's OpenAPI document (`yarn generate-api`).

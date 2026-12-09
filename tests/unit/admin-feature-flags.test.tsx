@@ -230,4 +230,23 @@ describe("the Feature flags tab", () => {
     // A role without the permission never asks for the flags.
     expect(request.mock.calls.some(([e]) => String(e).startsWith("/admin/feature-flags"))).toBe(false);
   });
+
+  it("opens the working Feature flags panel", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(await screen.findByRole("tab", { name: "Feature flags" }));
+
+    expect(
+      (
+        await screen.findByRole("switch", { name: "dictation_enabled" })
+      ).getAttribute("aria-checked")
+    ).toBe("true");
+    expect(screen.getByText("Live dictation")).toBeTruthy();
+    expect(request).toHaveBeenCalledWith("/admin/feature-flags", {
+      method: "GET",
+      cache: "no-store",
+    });
+  });
 });
