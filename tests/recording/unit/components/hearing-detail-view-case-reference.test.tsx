@@ -56,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -209,5 +210,33 @@ describe("changing a hearing's case reference", () => {
     expect(patches()).toHaveLength(0);
     await user.click(opener());
     expect(field().value).toBe("PA/00001/2026");
+  });
+
+  it("keeps what is being typed, and the cursor in it, when the recording's transcript arrives", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={oneDayHearing(
+          job("day-1", { status: "PROCESSING", segments: undefined })
+        )}
+      />
+    );
+    await user.click(opener());
+    await user.clear(field());
+    await user.type(field(), "PA/99999/2026");
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ job: job("day-1") }),
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(screen.getByText("Said on day-1.")).toBeDefined();
+    expect(field().value).toBe("PA/99999/2026");
+    expect(document.activeElement).toBe(field());
   });
 });

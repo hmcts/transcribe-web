@@ -60,6 +60,9 @@ export function AudioUpload({
   const [caseReferenceError, setCaseReferenceError] = useState<string | null>(
     null
   );
+  // A new alert each time, so the message is read out on every refused
+  // submit, the same one too.
+  const [caseReferenceErrorShown, setCaseReferenceErrorShown] = useState(0);
   const caseReferenceInput = useRef<HTMLInputElement>(null);
   const caseReferenceId = useId();
   const caseReferenceHintId = useId();
@@ -116,6 +119,7 @@ export function AudioUpload({
     const checked = askCaseReference ? checkCaseReference(caseReference) : null;
     setCaseReferenceError(checked && !checked.ok ? checked.error : null);
     if (checked && !checked.ok) {
+      setCaseReferenceErrorShown((shown) => shown + 1);
       caseReferenceInput.current?.focus();
       return;
     }
@@ -180,7 +184,9 @@ export function AudioUpload({
           </p>
           {caseReferenceError && (
             <p
+              key={caseReferenceErrorShown}
               id={caseReferenceErrorId}
+              role="alert"
               className="text-sm font-medium text-destructive dark:text-red-400"
             >
               <span className="sr-only">Error: </span>

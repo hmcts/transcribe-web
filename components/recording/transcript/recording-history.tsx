@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, History } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   describeHistoryAction,
   describeOutcome,
@@ -33,6 +33,9 @@ interface RecordingHistoryProps {
   // ("Day 2"), by job id; a row about none of them (the hearing itself, or a
   // day since deleted) says nothing. None for a one-day hearing.
   dayLabels?: Record<string, string>;
+  // Goes up as the page's changes are answered: an open history is read again,
+  // to show what they recorded.
+  revision?: number;
 }
 
 /**
@@ -48,18 +51,35 @@ export function RecordingHistory(props: RecordingHistoryProps) {
   return <HistorySection {...props} />;
 }
 
-function HistorySection({ hearingId, dayLabels }: RecordingHistoryProps) {
+function HistorySection({
+  hearingId,
+  dayLabels,
+  revision,
+}: RecordingHistoryProps) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<HistoryPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // The page whose rows are on screen. Read again after a change made
+  // elsewhere on the page, its rows and paging buttons stay as they are,
+  // keeping the focus, and stay if that read fails.
+  const shown = useRef<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `revision` is not read here, it only says the rows must be read again
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      shown.current = null;
+      return;
+    }
+    const view = `${hearingId}:${page}`;
+    const again = shown.current === view;
     let current = true;
-    setLoading(true);
-    setError(null);
+    if (!again) {
+      shown.current = null;
+      setLoading(true);
+      setError(null);
+    }
     recordingFetch(
       apiPath(
         `/api/hearings/${encodeURIComponent(hearingId)}/history?page=${page}&page_size=${HISTORY_PAGE_SIZE}`
@@ -75,21 +95,25 @@ function HistorySection({ hearingId, dayLabels }: RecordingHistoryProps) {
         }
         return (await response.json()) as HistoryPage;
       })
-      .then((result) => current && setData(result))
-      .catch(
-        (err) =>
-          current &&
-          setError(
-            err instanceof Error
-              ? err.message
-              : "The history could not be loaded."
-          )
-      )
-      .finally(() => current && setLoading(false));
+      .then((result) => {
+        if (!current) return;
+        shown.current = view;
+        setData(result);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!current || again) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "The history could not be loaded."
+        );
+        setLoading(false);
+      });
     return () => {
       current = false;
     };
-  }, [open, hearingId, page]);
+  }, [open, hearingId, page, revision]);
 
   const pages = data
     ? Math.max(1, Math.ceil(data.total / HISTORY_PAGE_SIZE))

@@ -290,4 +290,20 @@ describe("AudioUpload case reference", () => {
     expect(screen.queryByText("Enter a case reference")).toBeNull();
     expect(field().getAttribute("aria-invalid")).toBe("false");
   });
+
+  it("puts the error up as an alert, and again as a new one, so that it is read out each time", async () => {
+    const user = userEvent.setup();
+    render(<AudioUpload onUpload={vi.fn()} askCaseReference />);
+
+    await user.upload(screen.getByLabelText("Audio file input"), recorded());
+    await user.clear(field());
+    await submit(user);
+    const first = screen.getByRole("alert");
+    expect(first.textContent).toBe("Error: Enter a case reference");
+    await submit(user);
+
+    const again = screen.getByRole("alert");
+    expect(again.textContent).toBe("Error: Enter a case reference");
+    expect(again).not.toBe(first);
+  });
 });

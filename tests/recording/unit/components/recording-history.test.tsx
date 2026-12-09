@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
-import { oneDayHearing } from "../hearing-fixtures";
+import { hearingOf, oneDayHearing } from "../hearing-fixtures";
 import { RecordingHistory } from "@/components/recording/transcript/recording-history";
 import type { MeResponse } from "@/lib/access/types";
 import type { TranscriptionJob } from "@/lib/recording/types";
@@ -15,6 +15,16 @@ let persona: MeResponse = ME.judge;
 vi.mock("@/providers/access", async () =>
   (await import("../../../access-helpers")).mockAccessModule(() => persona)
 );
+
+let multiDay = false;
+vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/runtime-flags")>()),
+  useMultiDayHearings: () => multiDay,
+}));
+
+vi.mock("@/lib/recording/audio-duration", () => ({
+  readAudioDurationSeconds: vi.fn().mockResolvedValue(undefined),
+}));
 
 const fetchMock = vi.fn();
 const json = (body: unknown, status = 200) =>
@@ -58,6 +68,7 @@ const job: TranscriptionJob = {
 
 beforeEach(() => {
   persona = ME.judge;
+  multiDay = false;
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -166,6 +177,74 @@ describe("the History view", () => {
     expect(await screen.findByText("Recording deleted")).toBeTruthy();
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
   });
+
+  it("is read again, while open, when its revision goes up", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ items: [entry("h-1", "transcript.view")], total: 1 })
+    );
+    fetchMock.mockResolvedValueOnce(
+      json({
+        items: [
+          entry("h-2", "hearing.edit", { kind: "case_reference" }),
+          entry("h-1", "transcript.view"),
+        ],
+        total: 2,
+      })
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <RecordingHistory hearingId="job-1" revision={0} />
+    );
+    await user.click(screen.getByRole("button", { name: /History/ }));
+    expect(await screen.findByText("Transcript viewed")).toBeTruthy();
+
+    rerender(<RecordingHistory hearingId="job-1" revision={1} />);
+
+    expect(await screen.findByText("Case reference changed")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps its paging buttons, and the focus on them, while it is read again", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ items: [entry("h-1", "transcript.view")], total: 25 })
+    );
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <RecordingHistory hearingId="job-1" revision={0} />
+    );
+    await user.click(screen.getByRole("button", { name: /History/ }));
+    const next = (await screen.findByRole("button", {
+      name: "Next",
+    })) as HTMLButtonElement;
+    next.focus();
+
+    rerender(<RecordingHistory hearingId="job-1" revision={1} />);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(next.disabled).toBe(false);
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("keeps the rows it shows, and says nothing, when reading them again fails", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ items: [entry("h-1", "transcript.view")], total: 1 })
+    );
+    fetchMock.mockResolvedValueOnce(json({ error: "x" }, 502));
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <RecordingHistory hearingId="job-1" revision={0} />
+    );
+    await user.click(screen.getByRole("button", { name: /History/ }));
+    expect(await screen.findByText("Transcript viewed")).toBeTruthy();
+
+    rerender(<RecordingHistory hearingId="job-1" revision={1} />);
+    await act(() => new Promise((settled) => setTimeout(settled, 0)));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Transcript viewed")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("on the recording page", () => {
@@ -198,6 +277,105 @@ describe("on the recording page", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^History$/ })).toBeNull();
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
+  });
+
+  // DIAAT-459: what a change recorded is there to see once it is answered.
+  const historyThatGains = (row: ReturnType<typeof entry>) => {
+    const rows = [entry("h-1", "transcript.view")];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/history")) {
+        return json({ items: rows, total: rows.length });
+      }
+      if (init?.method === "DELETE") {
+        rows.unshift(row);
+        return new Response(null, { status: 204 });
+      }
+      if (init?.method === "PATCH") {
+        rows.unshift(row);
+        return json({
+          hearing: { id: "job-1", caseReference: "PA/12345/2026" },
+        });
+      }
+      if (init?.method === "POST") {
+        rows.unshift(row);
+        return json(
+          {
+            job: {
+              ...job,
+              id: "job-2",
+              status: "PENDING",
+              segments: undefined,
+              hearingId: "job-1",
+              hearingDate: "2026-11-11",
+            },
+          },
+          201
+        );
+      }
+      return json({}, 404);
+    });
+  };
+  const openHistory = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: /^History$/ }));
+    expect(await screen.findByText("Transcript viewed")).toBeTruthy();
+  };
+
+  it("reads its rows again once the case reference is changed", async () => {
+    historyThatGains(entry("h-2", "hearing.edit", { kind: "case_reference" }));
+    const user = userEvent.setup();
+    render(<HearingDetailView initialHearing={oneDayHearing(job)} />);
+    await openHistory(user);
+
+    await user.click(
+      screen.getByRole("button", { name: "Change case reference" })
+    );
+    await user.clear(screen.getByLabelText("Case reference"));
+    await user.type(screen.getByLabelText("Case reference"), "PA/12345/2026");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Case reference changed")).toBeTruthy();
+  });
+
+  it("reads its rows again once a recording is added", async () => {
+    multiDay = true;
+    historyThatGains(
+      entry("h-2", "hearing.add_recording", { job_id: "job-2" })
+    );
+    const user = userEvent.setup();
+    render(<HearingDetailView initialHearing={oneDayHearing(job)} />);
+    await openHistory(user);
+
+    const panel = screen.getByRole("region", {
+      name: "Add audio to this hearing",
+    });
+    await user.upload(
+      within(panel).getByLabelText("Audio file input"),
+      new File(["bytes"], "day2.mp3", { type: "audio/mpeg" })
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Add to this hearing" })
+    );
+
+    const history = screen.getByRole("region", { name: "History" });
+    expect(await within(history).findByText("Recording added")).toBeTruthy();
+  });
+
+  it("reads its rows again once a recording is deleted", async () => {
+    multiDay = true;
+    historyThatGains(entry("h-2", "job.delete", { job_id: "job-2" }));
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([job, { ...job, id: "job-2" }])}
+      />
+    );
+    await openHistory(user);
+
+    await user.click(screen.getByRole("button", { name: "Delete day 2" }));
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+    const history = screen.getByRole("region", { name: "History" });
+    expect(await within(history).findByText("Recording deleted")).toBeTruthy();
   });
 });
 
