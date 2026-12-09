@@ -3,7 +3,7 @@ import { openRecording } from "../../e2e/support/recordings";
 
 // Exercises the DIAAT-233 hover popup that explains why a word was flagged
 // low-confidence, on a recording the setup uploaded: a preview's transcript has
-// one low-confidence (orange-highlighted) word. Hovering takes no action, so this
+// one low-confidence (orange-underlined) word. Hovering takes no action, so this
 // test does not mutate state and is safe to re-run.
 
 test.describe("Low-confidence hover popup", () => {
@@ -17,7 +17,7 @@ test.describe("Low-confidence hover popup", () => {
     ).toBeVisible();
 
     // The first low-confidence (orange) word/phrase in the transcript.
-    const lowConfidenceWord = page.locator("p span.bg-orange-100").first();
+    const lowConfidenceWord = page.locator("p [data-low-confidence]").first();
     await expect(lowConfidenceWord).toBeVisible();
 
     // No popup until the clerk hovers.

@@ -2,9 +2,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
-import { oneDayHearing } from "../hearing-fixtures";
 import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import type { TranscriptionJob } from "@/lib/recording/types";
+import { oneDayHearing } from "../hearing-fixtures";
 
 // DIAAT-236: the review panel sidebar must stay in view (position: sticky)
 // while scrolling a long transcript, rather than being anchored in normal
@@ -60,14 +60,50 @@ describe("HearingDetailView review panel sidebar", () => {
     const sidebar = heading.closest("aside");
     expect(sidebar).not.toBeNull();
     expect(sidebar?.className.split(/\s+/)).toContain("sticky");
-    // A top offset is required to clear the sticky audio player bar above
-    // it — without one, the sidebar would stick flush to the viewport top
-    // and render underneath/behind the audio bar.
-    expect(sidebar?.className).toMatch(/\btop-\d+\b/);
+    // A top offset is required to clear the sticky player and search strip
+    // above it — without one, the sidebar would stick flush to the viewport
+    // top and render underneath/behind them.
+    expect(sidebar?.className).toMatch(/\btop-\[calc\(var\(--sticky-height,/);
     // Bounded height + internal scroll, so a sidebar taller than the
     // viewport (e.g. many low-confidence segments) never spills past the
     // bottom of the screen once stuck.
     expect(sidebar?.className).toMatch(/overflow-y-auto/);
+  });
+
+  it("keeps the sidebar below the sticky strip as the strip's height changes", () => {
+    const reports: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(report: () => void) {
+          reports.push(report);
+        }
+        observe = () => undefined;
+        disconnect = () => undefined;
+      }
+    );
+    try {
+      render(<HearingDetailView initialHearing={oneDayHearing(makeJob())} />);
+      const sidebar = screen
+        .getByRole("heading", { name: /needs review/i })
+        .closest("aside");
+      const strip = screen
+        .getByRole("search", { name: "Transcript" })
+        .closest<HTMLElement>(".sticky");
+
+      for (const height of [120, 184]) {
+        Object.defineProperty(strip, "offsetHeight", {
+          configurable: true,
+          value: height,
+        });
+        for (const report of reports) report();
+        expect(sidebar?.style.getPropertyValue("--sticky-height")).toBe(
+          `${height}px`
+        );
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("omits the sidebar entirely when there is no accuracy data", () => {

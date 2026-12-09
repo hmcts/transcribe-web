@@ -22,8 +22,13 @@ import { ModificationHistoryTable } from "@/components/recording/transcript/modi
 import { NeedsReviewPanel } from "@/components/recording/transcript/needs-review-panel";
 import { RecordingHistory } from "@/components/recording/transcript/recording-history";
 import { TranscriptAccuracy } from "@/components/recording/transcript/transcript-accuracy";
+import {
+  type SearchProblem,
+  TranscriptSearch,
+} from "@/components/recording/transcript/transcript-search";
 import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
+import { useTranscriptSearch } from "@/hooks/use-transcript-search";
 import { probeForRefusal } from "@/lib/access/refusals";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
@@ -50,6 +55,7 @@ import {
   withLoadedTranscripts,
   withNewDay,
   withoutDay,
+  withoutTranscript,
   withSummaryDates,
 } from "@/lib/recording/hearing-days";
 import { formatTime } from "@/lib/recording/mock-data";
@@ -60,6 +66,7 @@ import {
   startTime,
 } from "@/lib/recording/recording-label";
 import { RECORDING_HOME } from "@/lib/recording/routes";
+import type { SearchHit } from "@/lib/recording/transcript-search";
 import type {
   Hearing,
   HearingDay,
@@ -141,6 +148,35 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const hearingId = hearing.id;
   const days = hearing.days;
   const severalDays = days.length > 1;
+  const search = useTranscriptSearch(days);
+  const takeSearchedJob = search.takeJob;
+  // The player and the search strip stay at the top: the sidebar keeps clear.
+  // Their height is a CSS variable on the sidebar alone. As state it would
+  // draw every section again each time it changed; on the page, it would
+  // restyle every section.
+  const stickyHeight = useRef<string | null>(null);
+  const sidebar = useRef<HTMLElement | null>(null);
+  const stickyObserver = useRef<ResizeObserver | null>(null);
+  const stickyRef = useCallback((element: HTMLDivElement | null) => {
+    stickyObserver.current?.disconnect();
+    stickyObserver.current = null;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      stickyHeight.current = `${element.offsetHeight}px`;
+      sidebar.current?.style.setProperty(
+        "--sticky-height",
+        stickyHeight.current
+      );
+    });
+    observer.observe(element);
+    stickyObserver.current = observer;
+  }, []);
+  const sidebarRef = useCallback((element: HTMLElement | null) => {
+    sidebar.current = element;
+    if (element && stickyHeight.current) {
+      element.style.setProperty("--sticky-height", stickyHeight.current);
+    }
+  }, []);
 
   const [activeDayId, setActiveDayId] = useState(
     () =>
@@ -177,6 +213,11 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const loadTranscript = useCallback(
     async (dayId: string) => {
       if (loadingDayIds.current.has(dayId)) return;
+      const searched = takeSearchedJob(dayId);
+      if (searched) {
+        applyJob(searched);
+        return;
+      }
       loadingDayIds.current.add(dayId);
       setLoadingShown(new Set(loadingDayIds.current));
       try {
@@ -197,7 +238,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         setLoadingShown(new Set(loadingDayIds.current));
       }
     },
-    [applyJob]
+    [applyJob, takeSearchedJob]
   );
   const dayToLoad =
     awaitingTranscript(activeDay) && !failedDayIds.has(activeDay.id)
@@ -368,10 +409,14 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       return next;
     });
 
+  // Days loaded only to show a search result, until the judge chooses one.
+  const searchDayIds = useRef(new Set<string>());
+
   const chooseDays = (selection: DaySelection) => {
     setDaySelection(selection);
     const day = days.find((d) => d.id === selection);
     if (day && mayHaveTranscript(day)) {
+      searchDayIds.current.delete(day.id);
       retryTranscript(day.id);
       selectDay(day.id);
     }
@@ -385,6 +430,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   const openDay = (dayId: string) => {
+    searchDayIds.current.delete(dayId);
     retryTranscript(dayId);
     showDay(dayId);
     selectDay(dayId);
@@ -410,6 +456,153 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       element?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   };
+
+  const [searchAnnouncement, setSearchAnnouncement] = useState("");
+  const [markToShow, setMarkToShow] = useState(0);
+  // A result on a day whose transcript is still loading: gone to once it is.
+  const pendingHitRef = useRef<SearchHit | null>(null);
+  const jumpToFirstResult = useRef(false);
+
+  const describeHit = (hit: SearchHit) => {
+    const day = days.find((d) => d.id === hit.dayId);
+    return [
+      severalDays && day ? dayName(day) : undefined,
+      formatTime(hit.time),
+      hit.speaker,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
+  // An editor open in a day holds a draft, which letting the day go would lose.
+  const editorOpenIn = (dayId: string) =>
+    Boolean(
+      document
+        .querySelector(`[data-day-id="${dayId}"]`)
+        ?.querySelector("input, textarea")
+    );
+
+  // Each day drawn costs about 200 MB, so the search keeps one day of its own:
+  // going on to a result on another day hands the last one back to the search.
+  // One with an editor open, or still loading, waits for the next result, as
+  // does every one while a change is saved: the answer would draw it again.
+  const letSearchDaysGo = (dayId: string) => {
+    if (saving) return;
+    for (const searchDayId of [...searchDayIds.current]) {
+      if (searchDayId === dayId || editorOpenIn(searchDayId)) continue;
+      if (loadingDayIds.current.has(searchDayId)) continue;
+      const day = hearingRef.current.days.find((d) => d.id === searchDayId);
+      if (day && hasTranscript(day)) {
+        search.keepJob(day);
+        applyHearing(withoutTranscript(hearingRef.current, day.id));
+        setLoadedDayIds((ids) => {
+          const next = new Set(ids);
+          next.delete(day.id);
+          return next;
+        });
+      }
+      searchDayIds.current.delete(searchDayId);
+    }
+  };
+
+  const goToResult = (place: number) => {
+    jumpToFirstResult.current = false;
+    pendingHitRef.current = null;
+    const hit = search.choose(place);
+    setSearchAnnouncement(
+      `Result ${place + 1} of ${search.total}${search.complete ? "" : " so far"}, ${describeHit(hit).replaceAll(" · ", ", ")}`
+    );
+    const day = hearingRef.current.days.find((d) => d.id === hit.dayId);
+    if (!day) return;
+    if (!hasTranscript(day)) {
+      // A day the judge chose may not have its transcript yet: in the player,
+      // or still loading. It stays theirs.
+      if (day.id !== activeDay.id && !loadingDayIds.current.has(day.id)) {
+        searchDayIds.current.add(day.id);
+      }
+      const searched = search.takeJob(day.id);
+      if (!searched) {
+        pendingHitRef.current = hit;
+        retryTranscript(day.id);
+        selectDay(day.id);
+        letSearchDaysGo(day.id);
+        showDay(day.id);
+        return;
+      }
+      applyJob(searched);
+    }
+    // In the player before the others go, or one let go could be loaded again
+    // as the day played; drawn together, so none is drawn again on its way out.
+    selectDay(day.id, hit.seekTime);
+    letSearchDaysGo(day.id);
+    showDay(day.id);
+    setMarkToShow((count) => count + 1);
+  };
+
+  const stepResult = (by: 1 | -1) => {
+    if (search.total === 0) return;
+    const from = search.current ?? (by === 1 ? -1 : 0);
+    goToResult((from + by + search.total) % search.total);
+  };
+
+  const startSearch = (query: string) => {
+    pendingHitRef.current = null;
+    jumpToFirstResult.current = true;
+    setSearchAnnouncement("");
+    search.search(query);
+  };
+
+  const clearSearch = () => {
+    pendingHitRef.current = null;
+    jumpToFirstResult.current = false;
+    setSearchAnnouncement("");
+    search.clear();
+  };
+
+  useEffect(() => {
+    if (markToShow === 0) return;
+    document
+      .querySelector("mark[data-search-current]")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [markToShow]);
+
+  // A jump can show another day, which is not done while rendering. More
+  // results arriving first only put the jump off.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: goes to the first result once per search
+  useEffect(() => {
+    if (!jumpToFirstResult.current || search.total === 0) return;
+    const timer = setTimeout(() => {
+      if (jumpToFirstResult.current) goToResult(0);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [search.total]);
+
+  useEffect(() => {
+    const hit = pendingHitRef.current;
+    if (!hit) return;
+    const day = days.find((d) => d.id === hit.dayId);
+    if (!day || failedDayIds.has(hit.dayId)) {
+      pendingHitRef.current = null;
+    } else if (hasTranscript(day)) {
+      pendingHitRef.current = null;
+      selectDay(day.id, hit.seekTime);
+      setMarkToShow((count) => count + 1);
+    }
+  });
+
+  // Once, when the last day has been searched: the count is final then.
+  const searchQuery = search.query;
+  const searchDone = search.complete;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: announces the count only when the search finishes
+  useEffect(() => {
+    if (searchQuery === null || !searchDone) return;
+    const total = search.total;
+    setSearchAnnouncement(
+      total === 0
+        ? `No results found for “${searchQuery}”.`
+        : `${total} result${total === 1 ? "" : "s"} for “${searchQuery}”.`
+    );
+  }, [searchQuery, searchDone]);
 
   const [combining, setCombining] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -935,6 +1128,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     day: HearingDay & { segments: NonNullable<HearingDay["segments"]> }
   ) => {
     const canSeek = audioAvailable || day.id !== activeDay.id;
+    const dayMarks = search.marksFor(day.id);
     const playingAt = (start: number, end: number) =>
       playing && day.id === activeDay.id && position >= start && position < end;
     return transcriptRows(day.segments).map((row) => {
@@ -1039,6 +1233,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           getCurrentTime={getCurrentTime}
           syncHighlight={syncHighlight}
           lowConfidenceThreshold={highlightThresholdOf(day)}
+          searchMarks={dayMarks?.get(segment.id)}
         />
       );
     });
@@ -1047,6 +1242,24 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const dayLabels = severalDays
     ? Object.fromEntries(days.map((day) => [day.id, dayName(day)]))
     : undefined;
+
+  const searchProblems: SearchProblem[] = [
+    ...search.failedDayIds.map((dayId) => {
+      const day = days.find((d) => d.id === dayId);
+      return {
+        key: `failed-${dayId}`,
+        text: `${severalDays && day ? dayName(day) : "The transcript"} could not be searched.`,
+        onRetry: () => search.retry(dayId),
+      };
+    }),
+    ...search.inFlightDayIds.map((dayId) => {
+      const day = days.find((d) => d.id === dayId);
+      return {
+        key: `in-flight-${dayId}`,
+        text: `${day ? dayName(day) : "A day"} is still being transcribed and was not searched.`,
+      };
+    }),
+  ];
 
   return (
     <main className="min-h-screen bg-background">
@@ -1061,27 +1274,59 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         </audio>
       )}
 
-      {activeDayPlayable &&
-        (audioAvailable ? (
-          <AudioPlayerBar
-            duration={audioDuration || totalDuration}
-            position={position}
-            playing={playing}
-            onTogglePlay={togglePlay}
-            onSeek={seekTo}
-            onSpeedChange={(speed) => {
-              if (audioElRef.current) audioElRef.current.playbackRate = speed;
-            }}
-            syncHighlight={syncHighlight}
-            onToggleSyncHighlight={toggleSyncHighlight}
-          />
-        ) : (
-          <div className="bg-white border-b border-border px-4 py-3 text-sm text-muted-foreground">
-            {severalDays
-              ? `Audio playback is unavailable for ${dayReference(activeDay)}.`
-              : "Audio playback is unavailable for this recording."}
-          </div>
-        ))}
+      <div ref={stickyRef} className="sticky top-0 z-10">
+        {activeDayPlayable &&
+          (audioAvailable ? (
+            <AudioPlayerBar
+              duration={audioDuration || totalDuration}
+              position={position}
+              playing={playing}
+              onTogglePlay={togglePlay}
+              onSeek={seekTo}
+              onSpeedChange={(speed) => {
+                if (audioElRef.current) audioElRef.current.playbackRate = speed;
+              }}
+              syncHighlight={syncHighlight}
+              onToggleSyncHighlight={toggleSyncHighlight}
+            />
+          ) : (
+            <div className="bg-white border-b border-border px-4 py-3 text-sm text-muted-foreground">
+              {severalDays
+                ? `Audio playback is unavailable for ${dayReference(activeDay)}.`
+                : "Audio playback is unavailable for this recording."}
+            </div>
+          ))}
+        <TranscriptSearch
+          query={search.query}
+          valid={search.valid}
+          total={search.total}
+          current={search.current}
+          complete={search.complete}
+          progress={
+            search.searchingDayId
+              ? `Searching ${countUnit(days)} ${search.searched + 1} of ${search.searchable}…`
+              : undefined
+          }
+          problems={searchProblems}
+          announcement={searchAnnouncement}
+          lines={(count) =>
+            Array.from({ length: count }, (_, place) => {
+              const hit = search.hit(place);
+              return {
+                place,
+                label: describeHit(hit),
+                before: hit.before,
+                match: hit.match,
+                after: hit.after,
+              };
+            })
+          }
+          onSearch={startSearch}
+          onStep={stepResult}
+          onChoose={goToResult}
+          onClear={clearSearch}
+        />
+      </div>
 
       <div key="hearing" className="max-w-5xl mx-auto px-4 py-6">
         {backLink}
@@ -1204,7 +1449,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               transcript column) runs out, so it doesn't float past the end
               of the transcript. */}
           {activeDay.accuracy && (
-            <aside className="w-72 shrink-0 space-y-4 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <aside
+              ref={sidebarRef}
+              className="w-72 shrink-0 space-y-4 sticky top-[calc(var(--sticky-height,4.5rem)_+_0.5rem)] max-h-[calc(100vh_-_var(--sticky-height,4.5rem)_-_1.5rem)] overflow-y-auto"
+            >
               {severalDays && (
                 <p className="text-sm font-semibold">{dayName(activeDay)}</p>
               )}

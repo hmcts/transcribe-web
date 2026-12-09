@@ -182,6 +182,13 @@ describe("TranscriptSegment", () => {
     return p;
   }
 
+  // The runs drawn as low-confidence, by their text.
+  const unsureRuns = (root: HTMLElement) =>
+    Array.from(
+      root.querySelectorAll("[data-low-confidence]"),
+      (el) => el.textContent
+    );
+
   it("highlights a low-confidence word", () => {
     const { container } = render(
       <TranscriptSegment segment={{ ...SEGMENT, words: WORDS }} />
@@ -191,19 +198,38 @@ describe("TranscriptSegment", () => {
     ).find(
       (el) =>
         el.textContent?.trim() === "morning." &&
-        el.className.includes("bg-orange-100")
+        el.hasAttribute("data-low-confidence")
     );
     expect(lowConfWord).toBeDefined();
+  });
+
+  it("ends a low-confidence run at its last word, with the space after it outside", () => {
+    const { container } = render(
+      <TranscriptSegment segment={{ ...SEGMENT, words: WORDS }} />
+    );
+    const p = wordsParagraph(container);
+    expect(unsureRuns(p)).toEqual(["morning."]);
+    expect(p.textContent).toBe("Good morning. We are on the record. ");
+  });
+
+  it("marks a match running out of a low-confidence run, the space between included", () => {
+    const { container } = render(
+      <TranscriptSegment
+        segment={{ ...SEGMENT, words: WORDS }}
+        searchMarks={{ ranges: [[5, 16]], current: 0 }}
+      />
+    );
+    const p = wordsParagraph(container);
+    const marked = Array.from(p.querySelectorAll("mark"), (m) => m.textContent);
+    expect(marked).toEqual(["morning.", " ", "We"]);
+    expect(unsureRuns(p)).toEqual(["morning."]);
   });
 
   it("does not flag a high-confidence word as low-confidence", () => {
     const { container } = render(
       <TranscriptSegment segment={{ ...SEGMENT, words: WORDS }} />
     );
-    const goodWord = Array.from(
-      wordsParagraph(container).querySelectorAll("span")
-    ).find((el) => el.textContent?.trim() === "Good");
-    expect(goodWord?.className).not.toContain("bg-orange-100");
+    expect(unsureRuns(wordsParagraph(container))).toEqual(["morning."]);
   });
 
   // DIAAT-235: the highlight threshold was lowered from 0.85 to 0.65 so
@@ -218,10 +244,7 @@ describe("TranscriptSegment", () => {
         segment={{ ...SEGMENT, words: wordsWithMidConfidence }}
       />
     );
-    const word = Array.from(
-      wordsParagraph(container).querySelectorAll("span")
-    ).find((el) => el.textContent?.trim() === "morning.");
-    expect(word?.className).not.toContain("bg-orange-100");
+    expect(unsureRuns(wordsParagraph(container))).toEqual([]);
   });
 
   it("still flags a word below the new 0.65 threshold as low-confidence", () => {
@@ -238,7 +261,7 @@ describe("TranscriptSegment", () => {
     ).find(
       (el) =>
         el.textContent?.trim() === "morning." &&
-        el.className.includes("bg-orange-100")
+        el.hasAttribute("data-low-confidence")
     );
     expect(word).toBeDefined();
   });
@@ -268,7 +291,7 @@ describe("TranscriptSegment", () => {
     // on `undefined?.className`.
     expect(token).toBeDefined();
     // mean = (0.95 + 0.9 + 0.5 + 0.92 + 0.88) / 5 = 0.83 > 0.65: not flagged.
-    expect(token?.className).not.toContain("bg-orange-100");
+    expect(unsureRuns(container)).toEqual([]);
   });
 
   // DIAAT-235: the per-word highlight cutoff follows the backend-derived
@@ -286,10 +309,7 @@ describe("TranscriptSegment", () => {
         lowConfidenceThreshold={0.5}
       />
     );
-    const word = Array.from(
-      wordsParagraph(container).querySelectorAll("span")
-    ).find((el) => el.textContent?.trim() === "morning.");
-    expect(word?.className).not.toContain("bg-orange-100");
+    expect(unsureRuns(wordsParagraph(container))).toEqual([]);
   });
 
   it("highlights the word matching the current playback position", async () => {
@@ -554,8 +574,27 @@ describe("TranscriptSegment", () => {
       expect(screen.getByText("afternoon", { exact: false })).toBeDefined();
       const lowConf = Array.from(
         wordsParagraph(container).querySelectorAll("span")
-      ).find((el) => el.className.includes("bg-orange-100"));
+      ).find((el) => el.hasAttribute("data-low-confidence"));
       expect(lowConf).toBeUndefined();
+    });
+
+    it("ends a corrected phrase at its last word, with the space after it outside", () => {
+      const { container } = render(
+        <TranscriptSegment
+          segment={{
+            ...SEGMENT,
+            words: WORDS,
+            wordCorrections: [
+              { startWordIndex: 1, endWordIndex: 1, text: "afternoon" },
+            ],
+          }}
+        />
+      );
+      const p = wordsParagraph(container);
+      expect(p.querySelector("[data-corrected]")?.textContent).toBe(
+        "afternoon"
+      );
+      expect(p.textContent).toBe("Good afternoon We are on the record. ");
     });
 
     it("prevents the default Space action on the corrected span", () => {
@@ -642,7 +681,7 @@ describe("TranscriptSegment", () => {
       );
       const p = container.querySelector("p");
       if (!p) throw new Error("words paragraph not found");
-      const correctedSpans = p.querySelectorAll("span.bg-emerald-100");
+      const correctedSpans = p.querySelectorAll("[data-corrected]");
       expect(correctedSpans).toHaveLength(1);
       expect(correctedSpans[0].textContent?.trim()).toBe("X Y");
     });
@@ -934,7 +973,7 @@ describe("TranscriptSegment", () => {
         wordsParagraph(container).querySelectorAll("span")
       ).find((el) => el.textContent?.trim() === "morning.");
       expect(morningWord).toBeDefined();
-      expect(morningWord?.className ?? "").not.toContain("bg-orange-100");
+      expect(unsureRuns(wordsParagraph(container))).toEqual([]);
     });
 
     it("still highlights low-confidence words before acceptance", () => {
@@ -946,7 +985,7 @@ describe("TranscriptSegment", () => {
       ).find(
         (el) =>
           el.textContent?.trim() === "morning." &&
-          el.className.includes("bg-orange-100")
+          el.hasAttribute("data-low-confidence")
       );
       expect(morningWord).toBeDefined();
     });
@@ -976,7 +1015,7 @@ describe("TranscriptSegment", () => {
         wordsParagraph(container).querySelectorAll("span")
       ).find(
         (el) =>
-          el.className.includes("bg-orange-100") &&
+          el.hasAttribute("data-low-confidence") &&
           el.textContent?.includes("morning")
       );
       if (!run) throw new Error("low-confidence run not found");
@@ -1129,7 +1168,7 @@ describe("TranscriptSegment", () => {
         wordsParagraph(container).querySelectorAll("span")
       ).find(
         (el) =>
-          el.className.includes("bg-orange-100") &&
+          el.hasAttribute("data-low-confidence") &&
           el.textContent?.includes("morning")
       );
       if (!run) throw new Error("low-confidence run not found");
@@ -1301,7 +1340,7 @@ describe("TranscriptSegment", () => {
       const runFor = (word: string) => {
         const run = Array.from(container.querySelectorAll("span")).find(
           (el) =>
-            el.className.includes("bg-orange-100") &&
+            el.hasAttribute("data-low-confidence") &&
             el.textContent?.trim() === word
         );
         if (!run) throw new Error(`run for ${word} not found`);
@@ -1415,7 +1454,7 @@ describe("TranscriptSegment", () => {
       const runFor = (word: string) => {
         const run = Array.from(container.querySelectorAll("span")).find(
           (el) =>
-            el.className.includes("bg-orange-100") &&
+            el.hasAttribute("data-low-confidence") &&
             el.textContent?.trim() === word
         );
         if (!run) throw new Error(`run for ${word} not found`);
