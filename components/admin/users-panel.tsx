@@ -225,13 +225,21 @@ function PeopleSection({
     void load();
   }, [load]);
 
+  // A change reloads with the search, filter and page as they are when it ends,
+  // not as they were when it started (they can change while it is under way).
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+  const reload = useCallback(() => loadRef.current(), []);
+
   async function run(action: () => Promise<void>, done: string) {
     setBusy(true);
     try {
       await action();
       toast.success(done);
       setConfirming(null);
-      await load();
+      await reload();
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -248,7 +256,7 @@ function PeopleSection({
         testerRoles={testerRoles}
         rolesError={rolesError}
         jurisdictions={jurisdictions}
-        onAdded={load}
+        onAdded={reload}
       />
 
       <section aria-labelledby="users-list-heading" className="space-y-3">

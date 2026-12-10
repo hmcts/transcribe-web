@@ -928,6 +928,38 @@ describe("the test group", () => {
     expect(screen.getByText(/Page 1 of 1 \(25 in all\)/)).toBeTruthy();
   });
 
+  it("reloads with the filter as it is when a change ends, not as it was when it started", async () => {
+    serve({ users: [ANNA, TESTER] });
+    const served = request.getMockImplementation();
+    if (!served) throw new Error("serve() set no implementation");
+    let finish: () => void = () => undefined;
+    request.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      if (options?.method === "PATCH") {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return served(endpoint, options);
+    });
+    const user = userEvent.setup();
+    render(<UsersPanel />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Put Legal text manager in IAC of anna@example.test in the test group" })
+    );
+    await user.click(screen.getByLabelText("Only the test group"));
+    await waitFor(() =>
+      expect(String(calls("GET", "/admin/users").at(-1)?.[0])).toContain("tester=true")
+    );
+    finish();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(String(calls("GET", "/admin/users").at(-1)?.[0])).toContain("tester=true")
+    );
+    expect((screen.getByLabelText("Only the test group") as HTMLButtonElement).getAttribute("data-state")).toBe("checked");
+  });
+
   it("puts someone in it as they are given a role", async () => {
     serve();
     const user = userEvent.setup();
