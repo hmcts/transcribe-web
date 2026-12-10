@@ -29,7 +29,7 @@ import {
 } from "@/components/recording/transcript/transcript-search";
 import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
-import { resultKey, useTranscriptSearch } from "@/hooks/use-transcript-search";
+import { useTranscriptSearch } from "@/hooks/use-transcript-search";
 import { probeForRefusal } from "@/lib/access/refusals";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
@@ -1424,7 +1424,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               const place = from + line;
               const hit = search.hit(place);
               return {
-                key: resultKey(hit),
+                key: search.keyOf(place),
                 place,
                 label: describeHit(hit),
                 before: hit.before,

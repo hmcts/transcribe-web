@@ -32,17 +32,49 @@ export interface SearchResultLine {
 }
 
 interface LineInList {
-  key: string;
   index: number;
+  place: number;
 }
 
-// From the page, not from focus and blur events: a line keeps focus while
-// its window is in the background, where those events say otherwise.
-function lineWithFocus(list: HTMLOListElement | null): LineInList | null {
+interface LinesListed {
+  keys: readonly string[];
+  focused: number;
+}
+
+// The line with focus is found from the page, not from focus and blur
+// events: a line keeps focus while its window is in the background, where
+// those events say otherwise.
+function linesListed(list: HTMLOListElement | null): LinesListed {
+  const lines = Array.from(
+    list?.querySelectorAll<HTMLElement>(":scope > li") ?? []
+  );
   const line = document.activeElement?.closest<HTMLElement>("[data-result]");
-  const key = line?.dataset.result;
-  if (!list || key === undefined) return null;
-  return { key, index: Array.prototype.indexOf.call(list.children, line) };
+  return {
+    keys: lines.map((each) => each.dataset.result ?? ""),
+    focused: line ? lines.indexOf(line) : -1,
+  };
+}
+
+function lastFound(
+  keys: readonly string[],
+  placeOf: (key: string) => number | null
+): LineInList | null {
+  for (let index = keys.length - 1; index >= 0; index--) {
+    const place = placeOf(keys[index]);
+    if (place !== null) return { index, place };
+  }
+  return null;
+}
+
+function firstFound(
+  keys: readonly string[],
+  placeOf: (key: string) => number | null
+): number | null {
+  for (const key of keys) {
+    const place = placeOf(key);
+    if (place !== null) return place;
+  }
+  return null;
 }
 
 export interface SearchProblem {
@@ -129,7 +161,7 @@ export function TranscriptSearch({
     event.preventDefault();
     // A click leaves focus where it was in Safari, and a line with focus
     // would hold the new search's list where the last one was.
-    if (lineWithFocus(list.current)) field.current?.focus();
+    if (linesListed(list.current).focused >= 0) field.current?.focus();
     setShown(RESULTS_PER_PAGE);
     setListFrom(0);
     setFirstListed(null);
@@ -163,23 +195,60 @@ export function TranscriptSearch({
   };
 
   // Results come in above the lines listed, or among them, as each day is
-  // searched. The list keeps the line with focus where it is, or else its
-  // first line, and offers those pushed above it: so focus never goes, and
-  // it never lists more than the judge has asked to see.
-  const anchor = listOpen
-    ? (lineWithFocus(list.current) ??
-      (firstListed === null ? null : { key: firstListed, index: 0 }))
-    : null;
-  const anchorPlace = anchor ? placeOf(anchor.key) : null;
-  const unanchored = listFrom < total ? listFrom : 0;
-  const from =
-    anchor && anchorPlace !== null
-      ? Math.max(0, anchorPlace - anchor.index)
-      : unanchored;
-  if (from !== listFrom) setListFrom(from);
+  // searched, and a save can take one away. The list keeps the line with
+  // focus where it is, or else its first line, and offers those pushed above
+  // it: so it never lists more than the judge has asked to see. Once a save
+  // takes away that line's result, the list keeps the last line before it
+  // still found where it is, or else starts at the first after it still
+  // found. With none found, it starts where it did, or ends with the last
+  // result if none is left from there, until a line holds it again; with no
+  // result left, it starts again from the first. Focus goes on to the line
+  // nearest the one taken away: so focus never goes.
+  const { keys, focused } = listOpen
+    ? linesListed(list.current)
+    : { keys: [], focused: -1 };
+  const held =
+    focused >= 0
+      ? keys.slice(0, focused + 1)
+      : listOpen && firstListed !== null
+        ? [firstListed]
+        : [];
+  const kept = lastFound(held, placeOf);
+  const after = kept ? -1 : keys.indexOf(held[held.length - 1]);
+  const next = after < 0 ? null : firstFound(keys.slice(after + 1), placeOf);
+  const anchor = kept ?? (next === null ? null : { index: 0, place: next });
+  const pastEnd = listFrom >= total;
+  const from = anchor
+    ? Math.max(0, anchor.place - anchor.index)
+    : pastEnd
+      ? Math.max(0, total - shown)
+      : listFrom;
+  if ((anchor || total === 0) && from !== listFrom) setListFrom(from);
   const listed = listOpen ? lines(from, Math.min(shown, total - from)) : [];
   const firstLine = listed[0]?.key ?? null;
   if (firstLine !== firstListed) setFirstListed(firstLine);
+  const focusMovesTo =
+    focused >= 0 && kept?.index !== focused
+      ? kept
+        ? kept.place - from + 1
+        : anchor || !pastEnd
+          ? 0
+          : listed.length - 1
+      : null;
+
+  useEffect(() => {
+    if (focusMovesTo === null) return;
+    // Not if something else has taken focus since its line went.
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const buttons =
+      list.current?.querySelectorAll<HTMLButtonElement>(
+        ":scope > li > button"
+      ) ?? [];
+    (
+      buttons[Math.min(focusMovesTo, buttons.length - 1)] ?? field.current
+    )?.focus();
+  });
 
   const showEarlier = (event: MouseEvent<HTMLButtonElement>) => {
     // A click leaves focus where it was in Safari, and a line with focus

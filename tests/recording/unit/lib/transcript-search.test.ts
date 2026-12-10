@@ -8,8 +8,8 @@ import {
   MAX_QUERY_LENGTH,
   marksBySection,
   marksWithin,
-  placeInDay,
   placeOfAnchor,
+  placesThroughEdit,
   type ResultAnchor,
   searchDay,
   searchPattern,
@@ -344,47 +344,349 @@ describe("a match's place", () => {
   });
 });
 
-describe("a match found again by its place among its section's", () => {
-  const segments = [
-    section("s1", "the court sat", 0),
-    section("s2", "the court rose", 30),
-  ];
-  const index = indexDay("day-1", segments);
-  const pattern = searchPattern("court");
-  if (!pattern) throw new Error("no pattern for court");
-  const matches = searchDay(index, pattern);
+describe("every result of a day found again at once once its text has changed", () => {
+  const court = searchPattern("court") as RegExp;
+  const searched = (segments: TranscriptSegment[], pattern = court) => {
+    const index = indexDay("day-1", segments);
+    return { index, matches: searchDay(index, pattern) };
+  };
+  const placesFrom = (
+    was: TranscriptSegment[],
+    now: TranscriptSegment[],
+    pattern = court
+  ) => {
+    const before = searched(was, pattern);
+    const after = searched(now, pattern);
+    return Array.from(
+      placesThroughEdit(
+        before.index,
+        before.matches,
+        after.index,
+        after.matches
+      )
+    );
+  };
+  const first = section("s1", "The court will sit.", 10);
+  const last = section("s3", "The court rose.", 70);
+  const ready = section("s2", "Court is ready. The court is.", 40);
 
-  it("is found by its section and its place among the section's matches", () => {
-    const hit = hitAt(index, matches, 1);
-    expect(placeInDay(index, matches, hit.sectionId, hit.inSection)).toBe(1);
+  const eachFound = (
+    was: TranscriptSegment[],
+    now: TranscriptSegment[],
+    pattern = court
+  ) => {
+    const before = searched(was, pattern);
+    const after = searched(now, pattern);
+    return Array.from(before.matches.starts, (_, place) => {
+      const found = placeOfAnchor(
+        after.index,
+        after.matches,
+        anchorAt(before.index, before.matches, place)
+      );
+      return found.found ? found.place : -1;
+    });
+  };
+
+  it.each([
+    [
+      "a sentence put before them",
+      "Court rose. Court is ready. The court is.",
+      [0, 2, 3, 4],
+    ],
+    ["the sentence the first starts taken out", "The court is.", [0, -1, 1, 2]],
+    [
+      "one save putting a sentence before them and changing them",
+      "Court rose. Court is ready now. Court.",
+      [0, -1, -1, 4],
+    ],
+    [
+      "one save changing them either side of a sentence like theirs",
+      "Court is late. Court is ready. The court is now.",
+      [0, -1, -1, 4],
+    ],
+    [
+      "a word in the first edited",
+      "Count is ready. The court is.",
+      [0, -1, 1, 2],
+    ],
+  ])("finds each as a result anchored there is found, with %s", (_, text, places) => {
+    const was = [first, ready, last];
+    const now = [first, section("s2", text, 40), last];
+
+    expect(placesFrom(was, now)).toEqual(places);
+    expect(eachFound(was, now)).toEqual(places);
   });
 
   it.each([
-    ["a section the day does not have", "s3", 0],
     [
-      "a place after its section's last match, though the next has one",
-      "s1",
-      1,
+      "the first two",
+      [
+        section(
+          "s12",
+          "The court will sit now. Court rose. Court is ready. The court is.",
+          10
+        ),
+        last,
+      ],
+      [0, 2, 3, 4],
     ],
-    ["a place before its section's first match", "s2", -1],
-  ])("is not found at %s", (_, sectionId, inSection) => {
-    expect(placeInDay(index, matches, sectionId, inSection)).toBe(-1);
+    [
+      "the last two",
+      [
+        first,
+        section(
+          "s23",
+          "Court is ready. The court is. Court. The court rose.",
+          40
+        ),
+      ],
+      [0, 1, 2, 4],
+    ],
+  ])("finds each as a result anchored there is found, with %s sections combined and edited", (_, now, places) => {
+    const was = [first, ready, last];
+
+    expect(placesFrom(was, now)).toEqual(places);
+    expect(eachFound(was, now)).toEqual(places);
   });
 
-  it("is found again in its section, not the next, once text before it there is taken out", () => {
-    const was = indexDay("day-1", [
-      section("s1", "so we court", 0),
-      section("s2", "court rose", 30),
+  it.each([
+    [
+      "put in",
+      "court alpha, court bravo.",
+      "court alpha, court new, court bravo.",
+      [0, 2],
+    ],
+    [
+      "taken out",
+      "court alpha, court bravo, court charlie.",
+      "court alpha, court charlie.",
+      [0, -1, 1],
+    ],
+  ])("finds the results either side of a match %s in the middle of their section", (_, was, now, places) => {
+    expect(
+      placesFrom([section("s1", was, 10)], [section("s1", now, 10)])
+    ).toEqual(places);
+  });
+
+  it.each([
+    ".",
+    "?",
+    "!",
+    ",",
+    ";",
+    ":",
+  ])("finds the results either side of a match put in between phrases ended by %s", (stop) => {
+    expect(
+      placesFrom(
+        [section("s1", `court alpha${stop} court bravo.`, 10)],
+        [section("s1", `court alpha${stop} court new${stop} court bravo.`, 10)]
+      )
+    ).toEqual([0, 2]);
+  });
+
+  it("finds a result after words a save could have put in either side of it by the text either side of it", () => {
+    expect(
+      placesFrom(
+        [section("s1", "The court said yes and the court left.", 10)],
+        [
+          section(
+            "s1",
+            "The court said yes and the court said no and the court left.",
+            10
+          ),
+        ]
+      )
+    ).toEqual([0, 2]);
+  });
+
+  it.each([
+    ["sentences", "Court. Court. Court.", "Court. Court.", [0, -1, 1]],
+    [
+      "phrases",
+      "court one court two court one court two",
+      "court one court two",
+      [0, -1, -1, 1],
+    ],
+  ])("finds the results a cut repeat of %s leaves by the text either side of them", (_, was, now, places) => {
+    expect(
+      placesFrom([section("s1", was, 10)], [section("s1", now, 10)])
+    ).toEqual(places);
+  });
+
+  it("takes a word cut where sections are combined to be the one at the break between them, as clear a break as a sentence's end", () => {
+    expect(
+      placesFrom(
+        [section("s1", "court court", 10), section("s2", "court rose", 40)],
+        [section("s12", "court court rose", 10)]
+      )
+    ).toEqual([0, -1, 1]);
+  });
+
+  it("finds the result the text as shown keeps once sections are combined, as if the break between them were the space put there", () => {
+    expect(
+      placesFrom(
+        [section("s1", "Yes.", 10), section("s2", "Court court sat.", 40)],
+        [section("s12", "Yes. Court sat.", 10)]
+      )
+    ).toEqual([0, -1]);
+  });
+
+  it("finds the results a result anchored there finds, once one of three like sentences is cut", () => {
+    const was = [
+      section("s1", "The court rose. The court rose. The court rose.", 10),
+    ];
+    const now = [section("s1", "The court rose. The court rose.", 10)];
+
+    expect(placesFrom(was, now)).toEqual([0, -1, -1]);
+    expect(eachFound(was, now)).toEqual([0, -1, -1]);
+  });
+
+  it.each([
+    ["an accent", "\u0301"],
+    ["a soft hyphen", "\u00ad"],
+  ])("finds a result where it was once %s is put just after its word, and takes no other result for it", (_, mark) => {
+    const jose = searchPattern("jose") as RegExp;
+    const said = [section("s1", "Jose said so.", 10)];
+    const saidNow = [section("s1", `Jose${mark} said so.`, 10)];
+    const left = [section("s1", "Then Jose, then Jose left.", 10)];
+    const leftNow = [section("s1", `Then Jose${mark} left.`, 10)];
+
+    expect(placesFrom(said, saidNow, jose)).toEqual([0]);
+    expect(eachFound(said, saidNow, jose)).toEqual([0]);
+    expect(placesFrom(left, leftNow, jose)).toEqual([0, -1]);
+    expect(eachFound(left, leftNow, jose)).toEqual([0, -1]);
+  });
+
+  it("finds them in sections combined, and none in a section made an announcement", () => {
+    const combined = section("s12", `${first.text} ${ready.text}`, 10);
+
+    expect(placesFrom([first, ready, last], [combined, last])).toEqual([
+      0, 1, 2, 3,
     ]);
-    const hit = hitAt(was, searchDay(was, pattern), 0);
-    const now = indexDay("day-1", [
-      section("s1", "court", 0),
-      section("s2", "court rose", 30),
-    ]);
+    expect(
+      placesFrom(
+        [first, ready, last],
+        [
+          first,
+          { ...ready, kind: "announcement" as const, words: undefined },
+          last,
+        ]
+      )
+    ).toEqual([0, -1, -1, 1]);
+  });
+
+  it("takes two that had the same text either side as gone once one is cut, as either could be the one left", () => {
+    expect(
+      placesFrom(
+        [section("s1", "Yes, the court rose. Yes, the court rose.", 10)],
+        [section("s1", "Yes, the court rose.", 10)]
+      )
+    ).toEqual([-1, -1]);
+  });
+
+  type Saved = readonly [was: TranscriptSegment[], now: TranscriptSegment[]];
+
+  // In one pass, 16 times the text takes 16 times as long; with work for
+  // each result that grows with the text, it takes up to 256 times as long.
+  // The two are compared rather than held to a time, as a slower machine, or
+  // code instrumented for coverage or mutation testing, slows both alike;
+  // and each is the fastest of three runs, as other work can hold up one.
+  const growthThroughEdit = (save: (size: number) => Saved, size: number) => {
+    const fastest = (at: number) => {
+      const [was, now] = save(at).map((segments) => searched(segments));
+      let ms = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 3; run++) {
+        const started = performance.now();
+        placesThroughEdit(was.index, was.matches, now.index, now.matches);
+        ms = Math.min(ms, performance.now() - started);
+      }
+      return ms;
+    };
+    return fastest(16 * size) / fastest(size);
+  };
+
+  const long = (text: string) => [
+    section("s1", text, 10, { words: undefined }),
+  ];
+
+  it("finds every result of a long section again in one pass over it", () => {
+    const thenPut = (size: number): Saved => {
+      const sat = "The court sat. ".repeat(size);
+      const half = sat.length / 2;
+      return [long(sat), long(`${sat.slice(0, half)}Then ${sat.slice(half)}`)];
+    };
+
+    const places = placesFrom(...thenPut(2048));
+
+    expect(places.every((now, place) => now === place)).toBe(true);
+    expect(places).toHaveLength(2048);
+    expect(growthThroughEdit(thenPut, 128)).toBeLessThan(64);
+  });
+
+  it("finds every result of a long section again in one pass over it once its last half is written again", () => {
+    const lastHalfAgain = (size: number): Saved => {
+      const sat = "The court sat. ".repeat(size);
+      const rose = "The court rose. ".repeat(size / 2);
+      return [long(sat), long(`${sat.slice(0, sat.length / 2)}${rose}`)];
+    };
+
+    const places = placesFrom(...lastHalfAgain(2048));
 
     expect(
-      placeInDay(now, searchDay(now, pattern), hit.sectionId, hit.inSection)
-    ).toBe(0);
+      places.every((now, place) => now === (place <= 1024 ? place : -1))
+    ).toBe(true);
+    expect(growthThroughEdit(lastHalfAgain, 128)).toBeLessThan(64);
+  });
+
+  it("finds every result of a long section again in one pass over it once its first half is written again", () => {
+    const firstHalfAgain = (size: number): Saved => {
+      const sat = "The court sat. ".repeat(size);
+      const rose = "The court rose. ".repeat(size / 2);
+      return [long(sat), long(`${rose}${sat.slice(sat.length / 2)}`)];
+    };
+
+    const places = placesFrom(...firstHalfAgain(2048));
+
+    expect(
+      places.every(
+        (now, place) => now === (place === 0 || place >= 1024 ? place : -1)
+      )
+    ).toBe(true);
+    expect(growthThroughEdit(firstHalfAgain, 128)).toBeLessThan(64);
+  });
+
+  it("finds every result of a long section again in one pass over it once one save corrects it in two places far apart", () => {
+    const twoCorrected = (size: number): Saved => {
+      const days = Array.from(
+        { length: size },
+        (_, at) => `The court sat on day ${at}. `
+      );
+      const first = size / 4;
+      const last = (3 * size) / 4;
+      const corrected = days
+        .with(first, `The court sits on day ${first}. `)
+        .with(last, `The court rose on day ${last}. `);
+      return [long(days.join("")), long(corrected.join(""))];
+    };
+
+    const places = placesFrom(...twoCorrected(2048));
+
+    expect(
+      places.every(
+        (now, place) => now === (place >= 512 && place <= 1536 ? -1 : place)
+      )
+    ).toBe(true);
+    expect(growthThroughEdit(twoCorrected, 128)).toBeLessThan(64);
+  });
+
+  it("finds a result again in one pass over a long run of spaces it is beside", () => {
+    const spaced = (size: number): Saved => {
+      const spaces = " ".repeat(size);
+      return [long(`Court${spaces}court.`), long(`Court${spaces} court.`)];
+    };
+
+    expect(placesFrom(...spaced(40000))).toEqual([0, 1]);
+    expect(growthThroughEdit(spaced, 2500)).toBeLessThan(64);
   });
 });
 
@@ -517,13 +819,35 @@ describe("a result found again once its day's text has changed", () => {
     ).toEqual({ found: true, place: 1 });
   });
 
-  it("is found in the words left once a repeat of them is cut", () => {
+  it("is found in the words left once a repeat of them after it is cut, as the text either side of it is as it was", () => {
+    const repeated = section("s2", "The court rose. The court rose.", 40);
+
+    expect(
+      placeIn(
+        [day[0], section("s2", "The court rose.", 40), day[2]],
+        anchorOf([day[0], repeated, day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is gone once its words or a repeat of them before it are cut, as either could be the words left, with Next and Previous on them", () => {
     const repeated = section("s2", "The court rose. The court rose.", 40);
 
     expect(
       placeIn(
         [day[0], section("s2", "The court rose.", 40), day[2]],
         anchorOf([day[0], repeated, day[2]], 2)
+      )
+    ).toEqual({ found: false, next: 1, previous: 1 });
+  });
+
+  it("is found in the words left once a repeat of them is cut, though the case of their first word changes too", () => {
+    const repeated = section("s2", "The court rose. The court rose.", 40);
+
+    expect(
+      placeIn(
+        [day[0], section("s2", "the court rose.", 40), day[2]],
+        anchorOf([day[0], repeated, day[2]], 1)
       )
     ).toEqual({ found: true, place: 1 });
   });
@@ -544,6 +868,236 @@ describe("a result found again once its day's text has changed", () => {
         place: 1,
       });
     });
+  });
+
+  describe("once a sentence that starts as its own does is put in or taken out beside it", () => {
+    const ready = section("s2", "Court is ready.", 40);
+    const rose = section("s2", "Court rose. Court is ready.", 40);
+
+    it("is found after the sentence put before it", () => {
+      expect(
+        placeIn([day[0], rose, day[2]], anchorOf([day[0], ready, day[2]], 1))
+      ).toEqual({ found: true, place: 2 });
+    });
+
+    it("is found once the sentence before it is taken out", () => {
+      expect(
+        placeIn([day[0], ready, day[2]], anchorOf([day[0], rose, day[2]], 2))
+      ).toEqual({ found: true, place: 1 });
+    });
+
+    it("is gone once the sentence it starts is taken out, with Next and Previous passing no result", () => {
+      expect(
+        placeIn([day[0], ready, day[2]], anchorOf([day[0], rose, day[2]], 1))
+      ).toEqual({ found: false, next: 1, previous: 0 });
+    });
+
+    it("is found after a sentence put before it within its section", () => {
+      const was = section("s2", "Yes. Court is ready.", 40);
+      const now = section("s2", "Yes. Court rose. Court is ready.", 40);
+
+      expect(
+        placeIn([day[0], now, day[2]], anchorOf([day[0], was, day[2]], 1))
+      ).toEqual({ found: true, place: 2 });
+    });
+  });
+
+  it("is found after words put before it at the start of its section", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "court rose and court sat", 40), day[2]],
+        anchorOf([day[0], section("s2", "court sat", 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 2 });
+  });
+
+  it("is found where it was, as its capital shows, once words that end with its word are put after it", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "Court rose and court sat", 40), day[2]],
+        anchorOf([day[0], section("s2", "Court sat", 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is found where it was, as its capital shows, once its words are put again after it", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section("s2", "Yes. The court, the court, I agree.", 40),
+          day[2],
+        ],
+        anchorOf(
+          [day[0], section("s2", "Yes. The court, I agree.", 40), day[2]],
+          1
+        )
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is found in the word it starts once a word it matches is put before that", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section("s2", "Back to the court, the courtroom.", 40),
+          day[2],
+        ],
+        anchorOf(
+          [day[0], section("s2", "Back to the courtroom.", 40), day[2]],
+          1
+        )
+      )
+    ).toEqual({ found: true, place: 2 });
+  });
+
+  it("is gone once the same word is put just before or after it, as it could be either, with Next and Previous on the two", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "Is the court court ready?", 40), day[2]],
+        anchorOf(day, 1)
+      )
+    ).toEqual({ found: false, next: 1, previous: 2 });
+  });
+
+  it("is gone once one save puts a sentence that starts as its own does before it and changes its own, with Next and Previous passing no result", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "Court rose. Court is ready now.", 40), day[2]],
+        anchorOf([day[0], section("s2", "Court is ready.", 40), day[2]], 1)
+      )
+    ).toEqual({ found: false, next: 1, previous: 0 });
+  });
+
+  it("is gone once one save puts a sentence like its own before it and changes its own further on, with Next and Previous passing no result", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section(
+            "s2",
+            "The court will be late. The court will be ready now.",
+            40
+          ),
+          day[2],
+        ],
+        anchorOf(
+          [day[0], section("s2", "The court will be ready.", 40), day[2]],
+          1
+        )
+      )
+    ).toEqual({ found: false, next: 1, previous: 0 });
+  });
+
+  it("is gone once one save changes the start of its sentence and puts a sentence like its own after it, with Next and Previous passing no result", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section("s2", "So now the court. Then the court.", 40),
+          day[2],
+        ],
+        anchorOf([day[0], section("s2", "Now the court.", 40), day[2]], 1)
+      )
+    ).toEqual({ found: false, next: 2, previous: 1 });
+  });
+
+  it("is found where it was once one save makes what follows it a sentence with its word followed by other words", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section("s2", "The court rose. The court said so.", 40),
+          day[2],
+        ],
+        anchorOf([day[0], section("s2", "The court sat today.", 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is found as far from the end once one save makes what comes before it a sentence with its word after other words", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section("s2", "Monday the court said. Then the court sat.", 40),
+          day[2],
+        ],
+        anchorOf([day[0], section("s2", "Today the court sat.", 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 2 });
+  });
+
+  it("is found where it was once one save puts what followed it further on, as the match the save puts in is not followed by it", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section(
+            "s2",
+            "The court sat, rose at ten, and the court ran late.",
+            40
+          ),
+          day[2],
+        ],
+        anchorOf(
+          [day[0], section("s2", "The court rose at ten.", 40), day[2]],
+          1
+        )
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is found as far from the end once one save puts what came before it further back, as the match the save puts in does not come after it", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section(
+            "s2",
+            "At nine the court sat, then late at ten, the jury sat; the court rose.",
+            40
+          ),
+          day[2],
+        ],
+        anchorOf(
+          [day[0], section("s2", "Late at ten, the court rose.", 40), day[2]],
+          1
+        )
+      )
+    ).toEqual({ found: true, place: 2 });
+  });
+
+  it("is found where it was once a sentence like its own is put after the end of its section, as all that followed it still does", () => {
+    expect(
+      placeIn(
+        [
+          day[0],
+          section("s2", "The court sat, the court sat down", 40),
+          day[2],
+        ],
+        anchorOf([day[0], section("s2", "The court sat", 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 1 });
+  });
+
+  it("is found as far from the end once a sentence like its own is put before the start of its section, as all that came before it still does", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "So the court sat. The court sat", 40), day[2]],
+        anchorOf([day[0], section("s2", "The court sat", 40), day[2]], 1)
+      )
+    ).toEqual({ found: true, place: 2 });
+  });
+
+  it("is gone once one save changes the text before it and puts that text and a match after it, with Next and Previous passing no result", () => {
+    expect(
+      placeIn(
+        [day[0], section("s2", "Now ready for court, then court.", 40), day[2]],
+        anchorOf([day[0], section("s2", "Ready for court.", 40), day[2]], 1)
+      )
+    ).toEqual({ found: false, next: 2, previous: 1 });
   });
 
   it("is gone once a letter is put just before it, with Next and Previous either side of where it was", () => {
@@ -584,7 +1138,7 @@ describe("a result found again once its day's text has changed", () => {
         [day[0], section("s2", "The court.", 40), day[2]],
         anchorOf([day[0], repeated, day[2]], 2)
       )
-    ).toEqual({ found: false, next: 2, previous: 1 });
+    ).toEqual({ found: false, next: 1, previous: 1 });
   });
 
   it("is gone once an edit just after the match before it takes it away, and Next does not go back to that match", () => {

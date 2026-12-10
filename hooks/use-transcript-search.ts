@@ -12,8 +12,8 @@ import {
   indexDay,
   marksBySection,
   NO_MATCHES,
-  placeInDay,
   placeOfAnchor,
+  placesThroughEdit,
   type ResultAnchor,
   type SearchHit,
   type SectionMarks,
@@ -80,8 +80,44 @@ interface ResultPlace {
   anchor: ResultAnchor;
 }
 
-export function resultKey(hit: SearchHit): string {
-  return `${hit.dayId}:${hit.sectionId}:${hit.inSection}`;
+/**
+ * A day's results' keys, for the list of results: a result keeps its key
+ * through an edit that keeps it (as the current result does), and a result an
+ * edit adds gets a key no result had.
+ */
+interface DayKeys {
+  readonly index: DayIndex;
+  readonly matches: DayMatches;
+  readonly keys: readonly string[];
+}
+
+function keysFor(
+  dayId: string,
+  index: DayIndex | undefined,
+  matches: DayMatches,
+  was: DayKeys | undefined
+): DayKeys | undefined {
+  if (!index) return undefined;
+  if (was?.matches === matches) return was;
+  const kept: (string | undefined)[] = new Array(matches.starts.length);
+  const taken = new Set<string>();
+  if (was && was.index !== index) {
+    placesThroughEdit(was.index, was.matches, index, matches).forEach(
+      (now, place) => {
+        if (now >= 0) kept[now] = was.keys[place];
+      }
+    );
+    for (const key of was.keys) taken.add(key);
+  }
+  const keys = Array.from(kept, (key, place) => {
+    if (key !== undefined) return key;
+    let fresh = `${dayId}:${place}`;
+    for (let again = 1; taken.has(fresh); again += 1) {
+      fresh = `${dayId}:${place}:${again}`;
+    }
+    return fresh;
+  });
+  return { index, matches, keys };
 }
 
 export interface TranscriptSearch {
@@ -97,6 +133,7 @@ export interface TranscriptSearch {
   clear: () => void;
   retry: (dayId: string) => void;
   hit: (place: number) => SearchHit;
+  keyOf: (place: number) => string;
   placeOf: (key: string) => number | null;
   choose: (place: number) => SearchHit;
   stepTo: (by: 1 | -1) => number;
@@ -286,22 +323,50 @@ export function useTranscriptSearch(
     [dayAt, dayIndexes, dayMatches, firstPlaces]
   );
 
-  const placeOf = useCallback(
-    (key: string) => {
-      const day = days.findIndex((d) => key.startsWith(`${d.id}:`));
-      const index = dayIndexes[day];
-      if (!index) return null;
-      const inDay = key.slice(index.dayId.length + 1);
-      const sectionEnd = inDay.lastIndexOf(":");
-      const place = placeInDay(
-        index,
-        dayMatches[day],
-        inDay.slice(0, sectionEnd),
-        Number(inDay.slice(sectionEnd + 1))
-      );
-      return place < 0 ? null : firstPlaces[day] + place;
+  // Each edit is measured from the keys the page last showed.
+  const keysShown = useRef<ReadonlyMap<string, DayKeys>>(new Map());
+  const dayKeys = useMemo(
+    () =>
+      days.map((day, place) =>
+        keysFor(
+          day.id,
+          dayIndexes[place],
+          dayMatches[place],
+          keysShown.current.get(day.id)
+        )
+      ),
+    [days, dayIndexes, dayMatches]
+  );
+  useEffect(() => {
+    const shown = new Map<string, DayKeys>();
+    days.forEach((day, place) => {
+      const keys = dayKeys[place];
+      if (keys) shown.set(day.id, keys);
+    });
+    keysShown.current = shown;
+  }, [days, dayKeys]);
+
+  const keyPlaces = useMemo(() => {
+    const places = new Map<string, number>();
+    dayKeys.forEach((day, place) =>
+      day?.keys.forEach((key, inDay) =>
+        places.set(key, firstPlaces[place] + inDay)
+      )
+    );
+    return places;
+  }, [dayKeys, firstPlaces]);
+
+  const keyOf = useCallback(
+    (place: number) => {
+      const day = dayAt(place);
+      return (dayKeys[day] as DayKeys).keys[place - firstPlaces[day]];
     },
-    [days, dayIndexes, dayMatches, firstPlaces]
+    [dayAt, dayKeys, firstPlaces]
+  );
+
+  const placeOf = useCallback(
+    (key: string) => keyPlaces.get(key) ?? null,
+    [keyPlaces]
   );
 
   const choose = useCallback(
@@ -406,6 +471,7 @@ export function useTranscriptSearch(
     clear,
     retry,
     hit,
+    keyOf,
     placeOf,
     choose,
     stepTo,

@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
-  resultKey,
   type TranscriptSearch,
   useTranscriptSearch,
 } from "@/hooks/use-transcript-search";
@@ -146,9 +145,9 @@ it("finds a result by its key, and none for a key no result has", async () => {
   const search = page.search;
   if (!search) throw new Error("the page has not rendered");
 
-  expect(search.placeOf(resultKey(search.hit(1)))).toBe(1);
-  expect(search.placeOf("day-1:s2:5")).toBeNull();
-  expect(search.placeOf("day-2:s2:4")).toBeNull();
+  expect(search.placeOf(search.keyOf(1))).toBe(1);
+  expect(search.placeOf("day-1:3")).toBeNull();
+  expect(search.placeOf("day-2:0")).toBeNull();
 });
 
 it("finds a result by the same key once text before it in its section is edited", async () => {
@@ -159,7 +158,7 @@ it("finds a result by the same key once text before it in its section is edited"
   await settled();
   page.search?.search("court");
   await settled();
-  const key = page.search ? resultKey(page.search.hit(1)) : "";
+  const key = page.search?.keyOf(1) ?? "";
 
   page.setDays?.([
     dayOf([
@@ -171,5 +170,131 @@ it("finds a result by the same key once text before it in its section is edited"
   await settled();
 
   expect(page.search?.placeOf(key)).toBe(1);
-  expect(page.search ? resultKey(page.search.hit(1)) : "").toBe(key);
+  expect(page.search?.keyOf(1)).toBe(key);
+});
+
+describe("a result's key through a save to its day", () => {
+  async function searched(segments: TranscriptSegment[]) {
+    const shown = document.body.appendChild(document.createElement("div"));
+    container = shown;
+    root = createRoot(shown);
+    root.render(<Page />);
+    await settled();
+    page.setDays?.([dayOf(segments)]);
+    await settled();
+    page.search?.search("court");
+    await settled();
+    return Array.from({ length: page.search?.total ?? 0 }, (_, place) =>
+      page.search ? page.search.keyOf(place) : ""
+    );
+  }
+
+  async function saved(segments: TranscriptSegment[]) {
+    page.setDays?.([dayOf(segments)]);
+    await settled();
+    const search = page.search;
+    if (!search) throw new Error("the page has not rendered");
+    return search;
+  }
+
+  it("is kept by each result as one is added before them in their section, and after", async () => {
+    const [alpha, bravo] = await searched([
+      section("s1", "court alpha, court bravo."),
+    ]);
+
+    const search = await saved([
+      section("s1", "court new, court alpha, court bravo."),
+    ]);
+    page.setDays?.([...(page.drawn ?? [])]);
+    await settled();
+
+    expect(search.placeOf(alpha)).toBe(1);
+    expect(search.placeOf(bravo)).toBe(2);
+    expect([alpha, bravo]).not.toContain(search.keyOf(0));
+    expect(page.search?.placeOf(alpha)).toBe(1);
+    expect(page.search?.placeOf(bravo)).toBe(2);
+  });
+
+  it("is kept by each result as one is added between them", async () => {
+    const [alpha, bravo] = await searched([
+      section("s1", "court alpha, court bravo."),
+    ]);
+
+    const search = await saved([
+      section("s1", "court alpha, court new, court bravo."),
+    ]);
+
+    expect(search.placeOf(alpha)).toBe(0);
+    expect(search.placeOf(bravo)).toBe(2);
+    expect([alpha, bravo]).not.toContain(search.keyOf(1));
+  });
+
+  it("is kept by each result through two saves in a row, each measured from the one before", async () => {
+    const [alpha, bravo] = await searched([
+      section("s1", "court alpha, court bravo."),
+    ]);
+    const first = await saved([
+      section("s1", "court new, court alpha, court bravo."),
+    ]);
+    const added = first.keyOf(0);
+
+    const search = await saved([
+      section("s1", "court new, court alpha, court bravo, court delta."),
+    ]);
+
+    expect(search.placeOf(added)).toBe(0);
+    expect(search.placeOf(alpha)).toBe(1);
+    expect(search.placeOf(bravo)).toBe(2);
+    expect([added, alpha, bravo]).not.toContain(search.keyOf(3));
+  });
+
+  it("is kept in a section cut short before its result, and found in no other section", async () => {
+    const [cut, next] = await searched([
+      section("s1", "So we court."),
+      section("s2", "Court rose."),
+    ]);
+
+    const search = await saved([
+      section("s1", "Court."),
+      section("s2", "Court rose."),
+    ]);
+
+    expect(search.placeOf(cut)).toBe(0);
+    expect(search.placeOf(next)).toBe(1);
+  });
+
+  it("is kept by a result as a sentence that starts with its word is put before it", async () => {
+    const [ready] = await searched([section("s1", "Court is ready.")]);
+
+    const search = await saved([section("s1", "Court rose. Court is ready.")]);
+
+    expect(search.placeOf(ready)).toBe(1);
+    expect(search.keyOf(0)).not.toBe(ready);
+  });
+
+  it("goes with a result the save takes away, and a result it adds where that was does not get it", async () => {
+    const [alpha, bravo] = await searched([
+      section("s1", "Court alpha, court bravo."),
+    ]);
+
+    const search = await saved([
+      section("s1", "Then court charlie, court bravo."),
+    ]);
+
+    expect(search.placeOf(alpha)).toBeNull();
+    expect(search.placeOf(bravo)).toBe(1);
+    expect(search.keyOf(0)).not.toBe(alpha);
+  });
+
+  it("goes with a result the save takes away, and no other result gets it", async () => {
+    const [alpha, bravo] = await searched([
+      section("s1", "Court alpha, court bravo."),
+    ]);
+
+    const search = await saved([section("s1", "Alpha, court bravo.")]);
+
+    expect(search.placeOf(alpha)).toBeNull();
+    expect(search.placeOf(bravo)).toBe(0);
+    expect(search.keyOf(0)).toBe(bravo);
+  });
 });

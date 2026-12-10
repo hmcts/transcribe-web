@@ -303,9 +303,6 @@ export interface SearchHit {
   speaker: string;
   time: number;
   seekTime: number;
-  // Its place among its section's matches, which an edit to the section
-  // keeps unless the edit adds or takes away a match before it.
-  inSection: number;
   before: string;
   match: string;
   after: string;
@@ -333,25 +330,10 @@ export function hitAt(
     seekTime: Number.isNaN(pieceTime)
       ? sectionTime
       : Math.max(sectionTime, pieceTime - LEAD_IN_SECONDS),
-    inSection: place - firstAtOrAfter(matches.starts, sectionFrom),
     before: lastWords(index.shown.slice(sectionFrom, start), CONTEXT_WORDS),
     match: index.shown.slice(start, end),
     after: firstWords(index.shown.slice(end, sectionTo), CONTEXT_WORDS),
   };
-}
-
-/** Which of a day's matches is the given one among its section's, or -1. */
-export function placeInDay(
-  index: DayIndex,
-  matches: DayMatches,
-  sectionId: string,
-  inSection: number
-): number {
-  const section = index.sectionIds.indexOf(sectionId);
-  if (section < 0 || inSection < 0) return -1;
-  const place =
-    firstAtOrAfter(matches.starts, index.sectionStarts[section]) + inSection;
-  return matches.starts[place] < sectionEnd(index, section) ? place : -1;
 }
 
 /**
@@ -360,6 +342,7 @@ export function placeInDay(
  */
 export interface ResultAnchor {
   readonly index: DayIndex;
+  readonly matches: DayMatches;
   readonly start: number;
   readonly end: number;
 }
@@ -369,7 +352,12 @@ export function anchorAt(
   matches: DayMatches,
   place: number
 ): ResultAnchor {
-  return { index, start: matches.starts[place], end: matches.ends[place] };
+  return {
+    index,
+    matches,
+    start: matches.starts[place],
+    end: matches.ends[place],
+  };
 }
 
 /**
@@ -403,27 +391,187 @@ function placeAt(matches: DayMatches, at: number): AnchorPlace {
 // Enough text either side of a match to tell it from the others in an edit.
 const SAME_TEXT_EITHER_SIDE = 5;
 
-function textEitherSide(text: string, from: number, to: number): string {
-  const before = text.slice(Math.max(0, from - SAME_TEXT_EITHER_SIDE), from);
-  return `${before}\0${text.slice(to, to + SAME_TEXT_EITHER_SIDE)}`;
+function textBefore(text: string, at: number): string {
+  return text.slice(Math.max(0, at - SAME_TEXT_EITHER_SIDE), at);
+}
+
+function textAfter(text: string, at: number): string {
+  return text.slice(at, at + SAME_TEXT_EITHER_SIDE);
+}
+
+function lazily<T>(make: () => T): () => T {
+  let made: T | undefined;
+  return () => {
+    made ??= make();
+    return made;
+  };
+}
+
+// Folding takes out stops, so they are looked for in the text as shown.
+const STOP = /[.?!,;:\0]/;
+
+function breakClarity(shown: string, from: number, to: number): Uint8Array {
+  const clarity = new Uint8Array(to - from + 1);
+  let afterSeen = from;
+  while (afterSeen > 0 && isSpace(shown.charCodeAt(afterSeen - 1))) {
+    afterSeen -= 1;
+  }
+  for (let at = from; at <= to; at++) {
+    if (!isSpace(shown.charCodeAt(at - 1))) afterSeen = at;
+    if (
+      at <= 0 ||
+      at >= shown.length ||
+      STOP.test(shown.charAt(afterSeen - 1))
+    ) {
+      clarity[at - from] = 2;
+    } else if (
+      WORD_CHARACTER.test(shown.charAt(at - 1)) &&
+      WORD_CHARACTER.test(shown.charAt(at))
+    ) {
+      clarity[at - from] = 0;
+    } else {
+      clarity[at - from] = 1;
+    }
+  }
+  return clarity;
+}
+
+// Combining sections puts a space where the break between them was.
+function shownUnit(shown: string, at: number): number {
+  const unit = shown.charCodeAt(at);
+  return unit === SECTION_BREAK ? SPACE : unit;
 }
 
 /**
- * The result once the text it is in has been edited. It is where it was if
- * the text up to its end is the same, or as far from the end if the text from
- * its start on is. If neither, it was in the edit: what lies between the text
- * the old and new share at the start and at the end, which a word can run
- * into. There, it is the one match, if just one, with the same text either
- * side of it. `from` is where the new text starts in the day.
+ * Where text put in or taken out along a repeat was: where the shown texts,
+ * with the case and stops folding takes out, say it could be, and there at
+ * the clearest breaks, as someone reading it would take it. The first and
+ * the last place as clear.
  */
-function placeThroughEdit(
+function placesAlongRepeat(
+  shownBefore: string,
+  shownAfter: string,
+  sameAtStart: number,
+  sameAtEnd: number
+): readonly [number, number] {
+  const shorter = Math.min(shownBefore.length, shownAfter.length);
+  let shownAtStart = 0;
+  while (
+    shownAtStart < sameAtStart &&
+    shownUnit(shownBefore, shownAtStart) === shownUnit(shownAfter, shownAtStart)
+  ) {
+    shownAtStart += 1;
+  }
+  let shownAtEnd = 0;
+  while (
+    shownAtEnd < sameAtEnd &&
+    shownUnit(shownBefore, shownBefore.length - 1 - shownAtEnd) ===
+      shownUnit(shownAfter, shownAfter.length - 1 - shownAtEnd)
+  ) {
+    shownAtEnd += 1;
+  }
+  // Shown texts that differ elsewhere too cannot say.
+  const shownSay = shorter - shownAtEnd <= shownAtStart;
+  const low = shorter - (shownSay ? shownAtEnd : sameAtEnd);
+  const high = shownSay ? shownAtStart : sameAtStart;
+  const longer =
+    shownBefore.length > shownAfter.length ? shownBefore : shownAfter;
+  const length = longer.length - shorter;
+  const atStart = breakClarity(longer, low, high);
+  const atEnd = breakClarity(longer, low + length, high + length);
+  let first = low;
+  let last = low;
+  let clearest = -1;
+  for (let at = low; at <= high; at++) {
+    const clear = atStart[at - low] + atEnd[at - low];
+    if (clear > clearest) {
+      first = at;
+      clearest = clear;
+    }
+    if (clear === clearest) last = at;
+  }
+  return [first, last];
+}
+
+function unitsOf(text: string, from: number, to: number): Int32Array {
+  const units = new Int32Array(to - from);
+  for (let at = from; at < to; at++) units[at - from] = text.charCodeAt(at);
+  return units;
+}
+
+// For each place in `text`, how many of its units from there are the same as
+// those `pattern` starts with, in one pass over both.
+function sameAsStartOf(pattern: Int32Array, text: Int32Array): Int32Array {
+  const units = new Int32Array(pattern.length + 1 + text.length);
+  units.set(pattern);
+  units[pattern.length] = -1;
+  units.set(text, pattern.length + 1);
+  const same = new Int32Array(units.length);
+  let boxFrom = 0;
+  let boxTo = 0;
+  for (let at = 1; at < units.length; at++) {
+    let length = at < boxTo ? Math.min(boxTo - at, same[at - boxFrom]) : 0;
+    while (at + length < units.length && units[length] === units[at + length]) {
+      length += 1;
+    }
+    same[at] = length;
+    if (at + length > boxTo) {
+      boxFrom = at;
+      boxTo = at + length;
+    }
+  }
+  return same.subarray(pattern.length + 1);
+}
+
+/**
+ * What an edit changed in a stretch of text: what lies between the text the
+ * old and new share at the start and at the end, which a word can run into.
+ * Text put in or taken out beside the same text could have been anywhere
+ * along it, and the shared start and end overlap: it is then taken to start
+ * anywhere from `start` to `lastStart`.
+ */
+interface Edit {
+  readonly start: number;
+  readonly lastStart: number;
+  readonly oldLength: number;
+  readonly alongRepeat: boolean;
+  // The day's matches now that are in it or run into it, other than one kept.
+  readonly first: number;
+  readonly end: number;
+  // Of the old text, the end of what reaches five characters into it, and
+  // the start of what reaches five characters back into it from its end.
+  readonly oldTo: number;
+  readonly oldFrom: number;
+  // Of each text either side of a match in it, the match now with it, or -1
+  // if more than one has it now or had it before.
+  readonly around: () => ReadonlyMap<string, number>;
+  // For each place in the new text, how much of the old text before `oldTo`
+  // the new text before it ends with; and how much of the old text from
+  // `oldFrom` the new text from it starts with. With the most at any place a
+  // match in the edit could take it to.
+  readonly endings: () => SameRuns;
+  readonly startings: () => SameRuns;
+}
+
+interface SameRuns {
+  readonly at: Int32Array;
+  readonly longest: number;
+}
+
+function aroundOf(text: string, start: number, end: number): string {
+  return `${textBefore(text, start)}\0${textAfter(text, end)}`;
+}
+
+function editBetween(
   before: string,
-  start: number,
-  end: number,
   after: string,
-  from: number,
+  shown: () => readonly [string, string],
+  wasFrom: number,
+  wasMatches: DayMatches,
+  nowFrom: number,
   matches: DayMatches
-): AnchorPlace {
+): Edit | null {
+  if (before === after) return null;
   const shorter = Math.min(before.length, after.length);
   let sameAtStart = 0;
   while (sameAtStart < shorter && before[sameAtStart] === after[sameAtStart]) {
@@ -437,28 +585,128 @@ function placeThroughEdit(
   ) {
     sameAtEnd += 1;
   }
-  if (end <= sameAtStart) return placeAt(matches, from + start);
-  if (start >= before.length - sameAtEnd) {
-    return placeAt(matches, from + start + after.length - before.length);
+  const alongRepeat = sameAtStart + sameAtEnd > shorter;
+  const [start, lastStart] = alongRepeat
+    ? placesAlongRepeat(...shown(), sameAtStart, sameAtEnd)
+    : [sameAtStart, sameAtStart];
+  const oldLength = alongRepeat
+    ? before.length - shorter
+    : before.length - sameAtEnd - sameAtStart;
+  const newEnd = lastStart + oldLength + after.length - before.length;
+  let first = firstAtOrAfter(matches.ends, nowFrom + start + 1);
+  // Unseen marks the edit puts just after a match kept run it into the edit,
+  // and it is still the match kept.
+  const into = matches.starts[first] - nowFrom;
+  if (into < start) {
+    const kept = firstAtOrAfter(wasMatches.starts, wasFrom + into);
+    if (
+      wasMatches.starts[kept] === wasFrom + into &&
+      wasMatches.ends[kept] <= wasFrom + start
+    ) {
+      first += 1;
+    }
   }
-  // Where text repeats, what is shared at the start and at the end overlap:
-  // the edit could be anywhere along the repeat.
-  const editEnd = after.length - Math.min(sameAtEnd, shorter - sameAtStart);
-  const first = firstAtOrAfter(matches.ends, from + sameAtStart + 1);
-  const last = firstAtOrAfter(matches.starts, from + editEnd);
-  const was = textEitherSide(before, start, end);
-  const same: number[] = [];
-  for (let place = first; place < last; place++) {
-    const around = textEitherSide(
-      after,
-      matches.starts[place] - from,
-      matches.ends[place] - from
-    );
-    if (around === was) same.push(place);
+  const end = firstAtOrAfter(matches.starts, nowFrom + newEnd);
+  const oldTo = Math.min(start + SAME_TEXT_EITHER_SIDE, before.length);
+  const oldFrom = Math.max(0, start + oldLength - SAME_TEXT_EITHER_SIDE);
+  return {
+    start,
+    lastStart,
+    oldLength,
+    alongRepeat,
+    first,
+    end,
+    oldTo,
+    oldFrom,
+    around: lazily(() => {
+      const around = new Map<string, number>();
+      for (let place = first; place < end; place++) {
+        const both = aroundOf(
+          after,
+          matches.starts[place] - nowFrom,
+          matches.ends[place] - nowFrom
+        );
+        around.set(both, around.has(both) ? -1 : place);
+      }
+      const had = new Set<string>();
+      const wasEnd = firstAtOrAfter(
+        wasMatches.starts,
+        wasFrom + lastStart + oldLength
+      );
+      for (
+        let place = firstAtOrAfter(wasMatches.ends, wasFrom + start + 1);
+        place < wasEnd;
+        place++
+      ) {
+        const both = aroundOf(
+          before,
+          wasMatches.starts[place] - wasFrom,
+          wasMatches.ends[place] - wasFrom
+        );
+        if (had.has(both) && around.has(both)) around.set(both, -1);
+        had.add(both);
+      }
+      return around;
+    }),
+    endings: lazily(() => {
+      const same = sameAsStartOf(
+        unitsOf(before, 0, oldTo).reverse(),
+        unitsOf(after, 0, after.length).reverse()
+      );
+      const at = new Int32Array(after.length + 1);
+      let longest = 0;
+      for (let place = 1; place <= after.length; place++) {
+        at[place] = same[after.length - place];
+        if (place > oldTo) longest = Math.max(longest, at[place]);
+      }
+      return { at, longest };
+    }),
+    startings: lazily(() => {
+      const at = sameAsStartOf(
+        unitsOf(before, oldFrom, before.length),
+        unitsOf(after, 0, after.length)
+      );
+      let longest = 0;
+      for (let place = 0; place < newEnd; place++) {
+        longest = Math.max(longest, at[place]);
+      }
+      return { at, longest };
+    }),
+  };
+}
+
+/**
+ * A stretch of a day's text, a section or sections combined, and what an
+ * edit made of it: from `wasFrom` to `wasTo` in the old text of the day,
+ * from `nowFrom` in the new.
+ */
+interface EditedStretch {
+  readonly wasFrom: number;
+  readonly wasTo: number;
+  readonly nowFrom: number;
+  readonly before: string;
+  readonly after: string;
+  readonly matches: DayMatches;
+  readonly edit: Edit | null;
+}
+
+// A stretch no longer searched, with where it would be in the new text.
+interface GoneStretch {
+  readonly wasTo: number;
+  readonly goneAt: number;
+}
+
+const placesOfSections = new WeakMap<DayIndex, ReadonlyMap<string, number>>();
+
+// Once for each index, as every result of a day is found again in it after
+// an edit.
+function sectionPlaces(index: DayIndex): ReadonlyMap<string, number> {
+  let places = placesOfSections.get(index);
+  if (!places) {
+    places = new Map(index.daySectionIds.map((id, at) => [id, at]));
+    placesOfSections.set(index, places);
   }
-  return same.length === 1
-    ? { found: true, place: same[0] }
-    : { found: false, next: first, previous: last - 1 };
+  return places;
 }
 
 function startOf(index: DayIndex, section: number): number {
@@ -475,34 +723,71 @@ function textOf(index: DayIndex, first: number, end: number): string {
     .replaceAll("\0", " ");
 }
 
-/**
- * The place among a day's matches of the result anchored, if it is still
- * there; if not, the places Next and Previous go on to.
- */
-export function placeOfAnchor(
+function shownOf(index: DayIndex, first: number, end: number): string {
+  return index.shown.slice(
+    index.sectionStarts[first],
+    sectionEnd(index, end - 1)
+  );
+}
+
+function stretchOf(
+  was: DayIndex,
+  wasMatches: DayMatches,
+  wasFirst: number,
+  wasEnd: number,
+  index: DayIndex,
+  first: number,
+  end: number,
+  matches: DayMatches
+): EditedStretch {
+  const before = textOf(was, wasFirst, wasEnd);
+  const after = textOf(index, first, end);
+  const wasFrom = was.sectionStarts[wasFirst];
+  const nowFrom = index.sectionStarts[first];
+  return {
+    wasFrom,
+    wasTo: sectionEnd(was, wasEnd - 1),
+    nowFrom,
+    before,
+    after,
+    matches,
+    edit: editBetween(
+      before,
+      after,
+      () => [shownOf(was, wasFirst, wasEnd), shownOf(index, first, end)],
+      wasFrom,
+      wasMatches,
+      nowFrom,
+      matches
+    ),
+  };
+}
+
+function stretchAt(
+  was: DayIndex,
+  wasMatches: DayMatches,
   index: DayIndex,
   matches: DayMatches,
-  anchor: ResultAnchor
-): AnchorPlace {
-  const was = anchor.index;
-  const section = lastAtOrBefore(was.sectionStarts, anchor.start);
+  at: number
+): EditedStretch | GoneStretch {
+  const section = lastAtOrBefore(was.sectionStarts, at);
   const placeInDay = was.dayPlaces[section];
-  const placesNow = new Map(index.daySectionIds.map((id, at) => [id, at]));
+  const placesNow = sectionPlaces(index);
   const inDay = placesNow.get(was.daySectionIds[placeInDay]);
   if (inDay !== undefined) {
     const now = firstAtOrAfter(index.dayPlaces, inDay);
     // No longer searched, as an announcement is not.
     if (index.dayPlaces[now] !== inDay) {
-      const at = startOf(index, now);
-      return placesAround(matches, at, at);
+      return { wasTo: sectionEnd(was, section), goneAt: startOf(index, now) };
     }
-    const from = was.sectionStarts[section];
-    return placeThroughEdit(
-      textOf(was, section, section + 1),
-      anchor.start - from,
-      anchor.end - from,
-      textOf(index, now, now + 1),
-      index.sectionStarts[now],
+    return stretchOf(
+      was,
+      wasMatches,
+      section,
+      section + 1,
+      index,
+      now,
+      now + 1,
       matches
     );
   }
@@ -525,20 +810,144 @@ export function placeOfAnchor(
     placesNow.get(was.daySectionIds[after]) ?? index.daySectionIds.length;
   const first = firstAtOrAfter(index.dayPlaces, beforeNow + 1);
   const end = firstAtOrAfter(index.dayPlaces, afterNow);
-  if (first === end) {
-    const at = startOf(index, first);
-    return placesAround(matches, at, at);
-  }
   const wasFirst = firstAtOrAfter(was.dayPlaces, before + 1);
-  const from = was.sectionStarts[wasFirst];
-  return placeThroughEdit(
-    textOf(was, wasFirst, firstAtOrAfter(was.dayPlaces, after)),
-    anchor.start - from,
-    anchor.end - from,
-    textOf(index, first, end),
-    index.sectionStarts[first],
+  const wasEnd = firstAtOrAfter(was.dayPlaces, after);
+  if (first === end) {
+    return {
+      wasTo: sectionEnd(was, wasEnd - 1),
+      goneAt: startOf(index, first),
+    };
+  }
+  return stretchOf(
+    was,
+    wasMatches,
+    wasFirst,
+    wasEnd,
+    index,
+    first,
+    end,
     matches
   );
+}
+
+// Whether a match in the edit is followed by what followed a match kept, up
+// to five characters into the text the edit replaced, or preceded by what
+// preceded a match moved, from five characters back into it: the edit could
+// have put that match there.
+function followedInEdit(
+  stretch: EditedStretch,
+  edit: Edit,
+  to: number
+): boolean {
+  // The edit takes in no old text after its start, so a match kept is still
+  // followed by all that followed it.
+  if (edit.oldTo === edit.start) return false;
+  const length = edit.oldTo - to;
+  const endings = edit.endings();
+  if (length > endings.longest) return false;
+  for (let place = edit.first; place < edit.end; place++) {
+    const at = stretch.matches.ends[place] - stretch.nowFrom + length;
+    if (at <= stretch.after.length && endings.at[at] >= length) return true;
+  }
+  return false;
+}
+
+function precededInEdit(
+  stretch: EditedStretch,
+  edit: Edit,
+  from: number
+): boolean {
+  if (edit.oldFrom === edit.start + edit.oldLength) return false;
+  const length = from - edit.oldFrom;
+  const startings = edit.startings();
+  if (length > startings.longest) return false;
+  for (let place = edit.first; place < edit.end; place++) {
+    const at = stretch.matches.starts[place] - stretch.nowFrom - length;
+    if (at >= 0 && startings.at[at] >= length) return true;
+  }
+  return false;
+}
+
+/**
+ * A match once the stretch it is in has been edited. It is where it was if
+ * the edit is after it, or as far from the end if the edit is before it,
+ * wherever along a repeat the edit could be; but not beside text replaced
+ * where the new text has a match with the same text beside it as far as into
+ * what was replaced, which it could be. Otherwise it is the one match in the
+ * edit with the same text either side of it, if just one has that text now
+ * and just one had it: two that had it could each be the one that has it.
+ */
+function placeInStretch(
+  stretch: EditedStretch,
+  start: number,
+  end: number
+): AnchorPlace {
+  const { before, after, edit, matches, nowFrom } = stretch;
+  const from = start - stretch.wasFrom;
+  const to = end - stretch.wasFrom;
+  if (!edit) return placeAt(matches, nowFrom + from);
+  if (to <= edit.start) {
+    const at = nowFrom + from;
+    return !edit.alongRepeat && followedInEdit(stretch, edit, to)
+      ? placesAround(matches, at, at)
+      : placeAt(matches, at);
+  }
+  if (from >= edit.lastStart + edit.oldLength) {
+    const at = nowFrom + from + after.length - before.length;
+    return !edit.alongRepeat && precededInEdit(stretch, edit, from)
+      ? placesAround(matches, at, at)
+      : placeAt(matches, at);
+  }
+  const place = edit.around().get(aroundOf(before, from, to));
+  return place !== undefined && place >= 0
+    ? { found: true, place }
+    : { found: false, next: edit.first, previous: edit.end - 1 };
+}
+
+/**
+ * The place among a day's matches of the result anchored, if it is still
+ * there; if not, the places Next and Previous go on to.
+ */
+export function placeOfAnchor(
+  index: DayIndex,
+  matches: DayMatches,
+  anchor: ResultAnchor
+): AnchorPlace {
+  const stretch = stretchAt(
+    anchor.index,
+    anchor.matches,
+    index,
+    matches,
+    anchor.start
+  );
+  return "goneAt" in stretch
+    ? placesAround(matches, stretch.goneAt, stretch.goneAt)
+    : placeInStretch(stretch, anchor.start, anchor.end);
+}
+
+/**
+ * Where each of a day's matches is once its text has changed, found again as
+ * a result anchored is: its place among the matches now, or -1 if it is gone.
+ * Each stretch of the day is compared once, however many matches it has.
+ */
+export function placesThroughEdit(
+  was: DayIndex,
+  wasMatches: DayMatches,
+  index: DayIndex,
+  matches: DayMatches
+): Int32Array {
+  const places = new Int32Array(wasMatches.starts.length).fill(-1);
+  let stretch: EditedStretch | GoneStretch | undefined;
+  for (let place = 0; place < places.length; place++) {
+    const start = wasMatches.starts[place];
+    if (!stretch || start >= stretch.wasTo) {
+      stretch = stretchAt(was, wasMatches, index, matches, start);
+    }
+    if ("goneAt" in stretch) continue;
+    const now = placeInStretch(stretch, start, wasMatches.ends[place]);
+    if (now.found) places[place] = now.place;
+  }
+  return places;
 }
 
 export interface SectionMarks {

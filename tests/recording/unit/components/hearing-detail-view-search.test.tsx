@@ -733,6 +733,147 @@ describe("the current result once the transcript has changed", () => {
       expect(currentMark()?.closest('[id="d2-s2"]')).not.toBeNull();
     });
   });
+
+  describe("the line of the list with focus, as a save lands", () => {
+    const lines = () =>
+      within(within(strip()).getByRole("list")).getAllByRole("button");
+    const afterFocusedMatch = () => {
+      const focused = document.activeElement as HTMLElement;
+      expect(lines()).toContain(focused);
+      return focused.querySelector("mark")?.nextSibling?.textContent;
+    };
+
+    async function savedWithFocusOn(
+      line: number,
+      text: string,
+      edited: string,
+      landedCount: string
+    ) {
+      const user = userEvent.setup();
+      const sections = [section("d1-s1", "Judge", text, 5)];
+      render(
+        <HearingDetailView
+          initialHearing={oneDayHearing(job("day-1", sections))}
+        />
+      );
+      await user.type(searchField(), "court{Enter}");
+      await user.click(
+        await within(searchForm()).findByRole("button", {
+          name: "Show all results",
+        })
+      );
+      let land: () => void = () => undefined;
+      const landed = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+        init?.method === "PATCH"
+          ? landed.then(() =>
+              respond({
+                job: job("day-1", [{ ...sections[0], correctedText: edited }]),
+              })
+            )
+          : serveJobs(url)
+      );
+      await user.click(
+        within(row("d1-s1")).getByRole("button", { name: "Edit section" })
+      );
+      const editor = screen.getByRole("textbox");
+      await user.clear(editor);
+      await user.type(editor, edited);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      lines()[line].focus();
+      const before = afterFocusedMatch();
+
+      await act(async () => land());
+      await waitFor(() => expect(count(landedCount)).toBeDefined());
+      return { user, before };
+    }
+
+    it.each([
+      [
+        "at the start of its section",
+        "court new, court alpha, court bravo.",
+        "Result 2 of 3",
+      ],
+      [
+        "in the middle of its section",
+        "court alpha, court new, court bravo.",
+        "Result 1 of 3",
+      ],
+    ])("stays on its result when the save adds one before it %s, and Enter goes to that result", async (_, edited, landedCount) => {
+      const { user, before } = await savedWithFocusOn(
+        1,
+        "court alpha, court bravo.",
+        edited,
+        landedCount
+      );
+
+      expect(before).toBe(" bravo.");
+      expect(afterFocusedMatch()).toBe(" bravo.");
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(count("Result 3 of 3")).toBeDefined());
+      expect(afterFocusedMatch()).toBe(" bravo.");
+    });
+
+    it.each([
+      [
+        "the line after it",
+        1,
+        "court alpha, count bravo, court charlie, court delta, court echo.",
+        "Result 1 of 4",
+        "charlie",
+      ],
+      [
+        "the line before it, if it was the last",
+        4,
+        "court alpha, court bravo, court charlie, court delta, count echo.",
+        "Result 1 of 4",
+        "delta",
+      ],
+      [
+        "the line after it, if it was the first",
+        0,
+        "count alpha, court bravo, court charlie, court delta, court echo.",
+        "4 results",
+        "bravo",
+      ],
+      [
+        "the line after it, if the save takes the line before it too",
+        2,
+        "court alpha, count bravo, count charlie, court delta, court echo.",
+        "Result 1 of 3",
+        "delta",
+      ],
+      [
+        "the line after it, if the save takes the first line too",
+        2,
+        "count alpha, court bravo, count charlie, court delta, court echo.",
+        "3 results",
+        "delta",
+      ],
+    ])("goes to %s once the save takes away its result", async (_, line, edited, landedCount, word) => {
+      await savedWithFocusOn(
+        line,
+        "court alpha, court bravo, court charlie, court delta, court echo.",
+        edited,
+        landedCount
+      );
+
+      expect(afterFocusedMatch()?.match(/\w+/)?.[0]).toBe(word);
+    });
+
+    it("goes to the search field once the save takes away the only result", async () => {
+      await savedWithFocusOn(
+        0,
+        "court alpha.",
+        "count alpha.",
+        "No results found for “court”."
+      );
+
+      expect(document.activeElement).toBe(searchField());
+    });
+  });
 });
 
 describe("searching a hearing of several days", () => {
