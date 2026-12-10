@@ -33,8 +33,9 @@ export type RecordingName = (typeof RECORDINGS)[number];
 /**
  * The dates of the days of a spec's hearing, where it has more than one. The
  * spec's recording is the first day, and the setup adds a recording to its
- * hearing for each other day, which the API refuses unless its
- * multi_day_hearings flag is on.
+ * hearing for each other day while the API takes them (hearingDaysOn). It
+ * refuses them with its multi_day_hearings flag off, and the spec skips: the
+ * other specs need not wait on a flag they do not use.
  */
 export const HEARING_DAYS: Partial<Record<RecordingName, readonly string[]>> = {
   "transcript-search-days": ["2026-11-23", "2026-11-24"],
@@ -124,12 +125,31 @@ export async function uploadHearing(
   const hearingId = await uploadRecording(request, fileName, {
     hearingDate: firstDate,
   });
+  if (otherDates.length === 0 || !(await hearingDaysOn(request))) {
+    return [hearingId];
+  }
   const others = await Promise.all(
     otherDates.map((hearingDate) =>
       uploadRecording(request, fileName, { hearingId, hearingDate })
     )
   );
   return [hearingId, ...others];
+}
+
+export const HEARING_DAYS_OFF =
+  "This preview's API has days of a hearing off (its multi_day_hearings flag)";
+
+/**
+ * Whether the API takes further days of a hearing. The deployment sets its
+ * multi_day_hearings flag, and a system administrator can change it in Admin.
+ */
+export async function hearingDaysOn(
+  request: APIRequestContext
+): Promise<boolean> {
+  const response = await request.get("/api/flags");
+  expect(response.status(), await response.text()).toBe(200);
+  const flags = (await response.json()) as { multi_day_hearings?: boolean };
+  return flags.multi_day_hearings === true;
 }
 
 const TRANSCRIPT_TIMEOUT_MS = 180_000;

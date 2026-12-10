@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../../e2e/support/preview-user";
 import {
   FIRST_SEGMENT_START,
+  HEARING_DAYS_OFF,
+  hearingDaysOn,
   openRecording,
   SECOND_SEGMENT,
 } from "../../e2e/support/recordings";
@@ -246,6 +248,7 @@ test.describe("Transcript search across a hearing's days", () => {
   test("searches every day, says which day each result is on, and opens that day's recording at it", async ({
     page,
   }) => {
+    test.skip(!(await hearingDaysOn(page.request)), HEARING_DAYS_OFF);
     await openRecording(page, "transcript-search-days");
     await audioLoaded(page);
     const [firstSpeaker, secondSpeaker] = await speakers(page);
