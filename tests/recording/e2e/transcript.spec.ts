@@ -32,7 +32,9 @@ test.describe("Transcript page — known job", () => {
 
   test("asks for the low-confidence words to be reviewed", async ({ page }) => {
     await expect(
-      page.getByText(/highlighted words had lower recognition confidence/i)
+      page.getByText(
+        /words with a dotted underline had lower recognition confidence/i
+      )
     ).toBeVisible();
   });
 

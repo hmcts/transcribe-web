@@ -30,7 +30,7 @@ export function AudioPlayerBar({
   onToggleSyncHighlight,
 }: AudioPlayerBarProps) {
   return (
-    <div className="sticky top-0 z-10 bg-white border-b border-border px-4 py-3 flex items-center gap-3">
+    <div className="bg-white border-b border-border px-4 py-3 flex items-center gap-3">
       {/* Skip back 10s */}
       <Button
         variant="ghost"
