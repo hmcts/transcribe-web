@@ -137,6 +137,7 @@ interface BackendJob {
   hearing_date?: string | null;
   recording_started_at?: string | null;
   recording_file_index?: number | null;
+  idempotency_key?: string | null;
 }
 
 interface BackendJobList {
@@ -590,6 +591,7 @@ function toTranscriptionJob(job: BackendJob): TranscriptionJob {
     hearingDate: job.hearing_date ?? undefined,
     recordingStartedAt: job.recording_started_at ?? undefined,
     recordingFileIndex: job.recording_file_index ?? undefined,
+    idempotencyKey: job.idempotency_key ?? undefined,
   };
 }
 

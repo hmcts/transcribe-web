@@ -203,6 +203,8 @@ export interface TranscriptionJob {
   // from 0.
   recordingStartedAt?: string;
   recordingFileIndex?: number;
+  // DIAAT-460: the key it was submitted with; absent from an older API.
+  idempotencyKey?: string;
 }
 
 // DIAAT-428: a hearing is what a Judge sees as one recording. Its days are

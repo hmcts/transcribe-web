@@ -287,6 +287,28 @@ describe("listJobs with an idempotency key (DIAAT-460)", () => {
       idempotency_key: "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
     });
   });
+
+  it("carries the key each job was submitted with, and none from an older API", async () => {
+    mockFetchOnce({
+      jobs: [
+        {
+          ...BACKEND_JOB,
+          idempotency_key: "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+        },
+        BACKEND_JOB,
+      ],
+      total: 2,
+      limit: 20,
+      offset: 0,
+    });
+
+    const { jobs } = await listJobs(undefined, null);
+
+    expect(jobs.map((job) => job.idempotencyKey)).toEqual([
+      "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+      undefined,
+    ]);
+  });
 });
 
 describe("submitJob", () => {

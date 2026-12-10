@@ -150,6 +150,13 @@ describe("refusalOfChosen", () => {
   it("refuses an empty file", () => {
     expect(refusalOfChosen(chosen("hearing.mp3", "audio/mpeg", 0))).toBe(EMPTY);
   });
+
+  it.each([
+    ["hearing.mp3", "application/zip"],
+    ["hearing.zip", "audio/mpeg"],
+  ])("refuses %s declared %j as an archive, in an archive's words", (name, type) => {
+    expect(refusalOfChosen(chosen(name, type))).toBe(ARCHIVE);
+  });
 });
 
 // As transcribe-api's check of the file's header (stt/recording_limits.py):

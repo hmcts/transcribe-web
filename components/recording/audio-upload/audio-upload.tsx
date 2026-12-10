@@ -260,7 +260,7 @@ export function AudioUpload({
       }
       choose(file);
       show(null);
-      inspectChosen(file);
+      void inspectChosen(file);
     },
     [sizeRefusal, refuse, choose, show, inspectChosen]
   );
@@ -385,13 +385,16 @@ export function AudioUpload({
     if (outcome?.state !== "checking") return;
     const { reference, file } = outcome;
     const deadline = Date.now() + CHECK_FOR_MS;
+    // A check still waiting at the deadline is stopped: the page said 3 minutes at most.
+    const lookups = new AbortController();
+    const stopLookups = setTimeout(() => lookups.abort(), CHECK_FOR_MS);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
       let found: TranscriptionJob | null = null;
       let answered = true;
       try {
-        found = await findUploadedJob(reference);
+        found = await findUploadedJob(reference, lookups.signal);
       } catch {
         answered = false;
       }
@@ -405,7 +408,12 @@ export function AudioUpload({
         await onUploadedNow.current(found, file);
         return;
       }
-      if (Date.now() + CHECK_EVERY_MS > deadline) {
+      // The next check must have CHECK_EVERY_MS to answer before the deadline;
+      // past the abort, none is made, whatever the computer's clock says.
+      if (
+        lookups.signal.aborted ||
+        Date.now() + 2 * CHECK_EVERY_MS > deadline
+      ) {
         show(
           answered
             ? { state: "not_arrived", reference }
@@ -419,6 +427,8 @@ export function AudioUpload({
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(stopLookups);
+      lookups.abort();
     };
   }, [outcome, choose, show]);
 

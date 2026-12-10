@@ -105,7 +105,13 @@ function unreadable(file: File, from = 1): File {
 
 beforeEach(() => {
   mocks.uploadRecording.mockReset().mockResolvedValue(JOB);
-  mocks.findUploadedJob.mockReset().mockResolvedValue(null);
+  // As fetch does, a lookup whose signal is already aborted fails.
+  mocks.findUploadedJob
+    .mockReset()
+    .mockImplementation(async (_reference: string, signal?: AbortSignal) => {
+      if (signal?.aborted) throw signal.reason;
+      return null;
+    });
   mocks.readAudioDurationSeconds.mockReset().mockResolvedValue(undefined);
   // The size limit is unknown, as when GET /api/upload cannot be read.
   vi.stubGlobal(
@@ -809,7 +815,10 @@ describe("AudioUpload after no answer", () => {
     const { onUploaded, file, reference } = await noAnswer();
 
     await wait(5_000);
-    expect(mocks.findUploadedJob).toHaveBeenCalledWith(reference);
+    expect(mocks.findUploadedJob).toHaveBeenCalledWith(
+      reference,
+      expect.any(AbortSignal)
+    );
     await wait(5_000);
 
     const status = await screen.findByRole("status");
@@ -844,9 +853,9 @@ describe("AudioUpload after no answer", () => {
   it("says it has not been added once 3 minutes of checks found nothing, and tries again with the same reference", async () => {
     const { user, reference } = await noAnswer();
 
-    await wait(170_000);
+    await wait(165_000);
     expect(screen.queryByText(/has not been added/)).toBeNull();
-    await wait(10_000);
+    await wait(15_000);
 
     const alert = screen.getByRole("alert");
     expect(within(alert).getByRole("heading").textContent).toBe(
@@ -856,14 +865,76 @@ describe("AudioUpload after no answer", () => {
       within(alert).getByText(shortReference(reference as string))
     ).toBeDefined();
     const checks = mocks.findUploadedJob.mock.calls.length;
-    expect(checks).toBeGreaterThanOrEqual(35);
-    expect(checks).toBeLessThanOrEqual(36);
+    expect(checks).toBeGreaterThanOrEqual(34);
+    expect(checks).toBeLessThanOrEqual(35);
     await wait(30_000);
     expect(mocks.findUploadedJob).toHaveBeenCalledTimes(checks);
 
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(2));
     expect(sent().reference).toBe(reference);
+  });
+
+  // A check that gets no answer until it is stopped, as a fetch does.
+  const answersOnlyWhenStopped = (_reference: string, signal: AbortSignal) =>
+    new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+
+  it("stops a check still waiting at 3 minutes, and says it could not check", async () => {
+    mocks.findUploadedJob.mockImplementation(answersOnlyWhenStopped);
+    await noAnswer();
+
+    await wait(170_000);
+    expect(screen.queryByText(/couldn't check/)).toBeNull();
+    await wait(15_000);
+
+    expect(
+      within(screen.getByRole("alert")).getByRole("heading").textContent
+    ).toBe("We couldn't check whether your recording arrived");
+    expect(mocks.findUploadedJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives its last check time to answer before the 3 minutes are up", async () => {
+    mocks.findUploadedJob.mockImplementation(
+      (_reference: string, signal: AbortSignal) =>
+        new Promise<null>((resolve, reject) => {
+          const answer = setTimeout(() => resolve(null), 1_000);
+          signal.addEventListener("abort", () => {
+            clearTimeout(answer);
+            reject(signal.reason);
+          });
+        })
+    );
+    await noAnswer();
+
+    await wait(180_000);
+
+    expect(
+      within(screen.getByRole("alert")).getByRole("heading").textContent
+    ).toBe("The recording has not been added");
+  });
+
+  it("stops checking by 3 minutes even if the computer's clock is put back", async () => {
+    await noAnswer();
+    await wait(100_000);
+    vi.setSystemTime(Date.now() - 60_000);
+
+    await wait(85_000);
+
+    expect(
+      screen.queryByText(/Checking whether your recording arrived/)
+    ).toBeNull();
+  });
+
+  it("stops its check when the form goes", async () => {
+    mocks.findUploadedJob.mockImplementation(answersOnlyWhenStopped);
+    const { view } = await noAnswer();
+    await wait(5_000);
+
+    view.unmount();
+
+    expect(mocks.findUploadedJob.mock.calls[0][1].aborted).toBe(true);
   });
 
   it("says it could not check when its last check failed", async () => {

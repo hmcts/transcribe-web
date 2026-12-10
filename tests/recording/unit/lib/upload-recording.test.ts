@@ -116,10 +116,15 @@ describe("findUploadedJob", () => {
       total: 1,
     }));
 
-    expect(await findUploadedJob(REFERENCE)).toEqual({ id: "job-1" });
+    const lookups = new AbortController();
+
+    expect(await findUploadedJob(REFERENCE, lookups.signal)).toEqual({
+      id: "job-1",
+    });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(`/api/jobs?upload_reference=${REFERENCE}`);
     expect(init).toMatchObject({ cache: "no-store" });
+    expect(init?.signal).toBe(lookups.signal);
   });
 
   it("answers null while it made none", async () => {

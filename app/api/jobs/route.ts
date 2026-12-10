@@ -7,7 +7,7 @@ import { isUploadReference } from "@/lib/recording/upload-contract";
 // ?upload_reference=<uuid> (DIAAT-460): only the job the upload with that
 // reference made, which the recording page asks for when an upload's answer
 // never reached it. An API from before DIAAT-460 ignores the filter and lists
-// every job: a list of more than one is not an answer.
+// any job: only a job that carries the reference as its key is an answer.
 export async function GET(request: NextRequest) {
   const uploadReference = request.nextUrl.searchParams.get("upload_reference");
   if (uploadReference !== null && !isUploadReference(uploadReference)) {
@@ -24,7 +24,11 @@ export async function GET(request: NextRequest) {
         : { idempotencyKey: uploadReference, limit: 1 },
       auth
     );
-    if (uploadReference !== null && result.total > 1) {
+    if (
+      uploadReference !== null &&
+      (result.total > 1 ||
+        result.jobs.some((job) => job.idempotencyKey !== uploadReference))
+    ) {
       console.error("The API ignored idempotency_key when listing jobs");
       return NextResponse.json(
         { error: "Failed to load transcription jobs" },

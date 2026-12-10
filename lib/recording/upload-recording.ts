@@ -95,14 +95,16 @@ export async function uploadRecording(
 
 /**
  * DIAAT-460: the job the upload with this reference made, or null if it made
- * none (yet). Throws if it could not be asked.
+ * none (yet). Throws if it could not be asked, or `signal` stopped it.
  */
 export async function findUploadedJob(
-  reference: string
+  reference: string,
+  signal?: AbortSignal
 ): Promise<TranscriptionJob | null> {
   const query = new URLSearchParams({ upload_reference: reference });
   const response = await recordingFetch(apiPath(`/api/jobs?${query}`), {
     cache: "no-store",
+    signal,
   });
   if (!response.ok) {
     throw new Error(`Could not look for the upload: ${response.status}`);

@@ -96,9 +96,10 @@ export function startsAsArchive(head: Uint8Array): boolean {
   );
 }
 
-/** The refusal /api/upload would answer for the file's name, type or size, as words the page can show. */
+/** The refusal /api/upload would answer for the file's name, type or size, as words the page can show: an archive's own where its name or type says it is one. */
 export function refusalOfChosen(file: File): UploadFailure | null {
   if (!isUploadFilename(file.name)) return UNUSABLE_NAME;
+  if (namedAsArchive(file)) return ARCHIVE;
   if (!checkUploadType(file.name, file.type, AUDIO_UPLOAD_TYPES).ok) {
     return NOT_AUDIO;
   }
