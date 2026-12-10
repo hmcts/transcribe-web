@@ -68,14 +68,12 @@ const LISTS: TemplateContentList[] = [
   {
     id: "legal_frameworks",
     name: "Legal frameworks",
-    built_in: true,
     parts: [],
     items: [],
   },
   {
     id: "hearings",
     name: "Hearings",
-    built_in: false,
     parts: [
       { id: "wording", name: "Wording", tag: "Wording", kind: "long_text" },
       { id: "rooms", name: "Rooms", tag: "Rooms", kind: "lines" },

@@ -20,6 +20,11 @@ interface AdminEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   className?: string;
+  /** The id of the label naming the text box, for screen readers. */
+  labelledBy?: string;
+  /** Read-only: a disabled fieldset disables the toolbar's buttons, but does not reach
+   * the text itself (a contenteditable). */
+  disabled?: boolean;
 }
 
 type MarkdownStorage = {
@@ -33,8 +38,22 @@ function getMarkdown(editor: Editor): string {
   return storage.markdown?.getMarkdown?.() ?? editor.getText();
 }
 
-export function AdminEditor({ value, onChange, className }: AdminEditorProps) {
+export function AdminEditor({
+  value,
+  onChange,
+  className,
+  labelledBy,
+  disabled = false,
+}: AdminEditorProps) {
   const editor = useEditor({
+    editable: !disabled,
+    editorProps: {
+      attributes: {
+        role: "textbox",
+        "aria-multiline": "true",
+        ...(labelledBy ? { "aria-labelledby": labelledBy } : {}),
+      },
+    },
     extensions: [
       StarterKit.configure({
         heading: {
@@ -62,10 +81,16 @@ export function AdminEditor({ value, onChange, className }: AdminEditorProps) {
     if (editor) {
       const current = getMarkdown(editor);
       if (value !== current) {
-        editor.commands.setContent(value);
+        // Silently: a value given from outside is not an edit (Tiptap 3 emits one by
+        // default, which would mark what was just loaded as changed).
+        editor.commands.setContent(value, { emitUpdate: false });
       }
     }
   }, [editor, value]);
+
+  useEffect(() => {
+    if (editor && editor.isEditable === disabled) editor.setEditable(!disabled, false);
+  }, [editor, disabled]);
 
   const toggleHeading = useCallback(
     (level: 1 | 2 | 3) => {

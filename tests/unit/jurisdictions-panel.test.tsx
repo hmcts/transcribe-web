@@ -34,7 +34,11 @@ const IAC: api.AdminJurisdiction = {
   code: "IAC",
   name: "Immigration and Asylum Chamber",
   enabled: true,
-  settings: { template: "iac_decision", features: { hearing_recordings: true } },
+  // Saved before the decision template was retired: the API now drops `template`.
+  settings: {
+    template: "iac_decision",
+    features: { hearing_recordings: true },
+  } as api.JurisdictionSettingsData,
   member_count: 12,
   version: "2026-10-01T09:00:00",
 };
@@ -42,7 +46,7 @@ const ET: api.AdminJurisdiction = {
   code: "ET",
   name: "Employment Tribunal",
   enabled: true,
-  settings: { wording: { "help.subtitle": "Employment Tribunal" }, template: null },
+  settings: { wording: { "help.subtitle": "Employment Tribunal" } },
   member_count: 0,
   version: "2026-10-31T09:00:00",
 };
@@ -223,7 +227,7 @@ describe("JurisdictionsPanel", () => {
     expect(request.mock.calls.some(([endpoint]) => String(endpoint).includes("/templates"))).toBe(false);
   });
 
-  it("adds the ET with its wording, no template and no hearing recordings", async () => {
+  it("adds the ET with its wording and no hearing recordings", async () => {
     serve();
     const user = userEvent.setup();
     render(<JurisdictionsPanel />);
@@ -238,13 +242,12 @@ describe("JurisdictionsPanel", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved ET"));
     const put = request.mock.calls.find(([, o]) => o?.method === "PUT");
     expect(put?.[0]).toBe("/admin/jurisdictions/ET");
-    // No `auto_enrol`: the field is gone from the request.
+    // No `auto_enrol` and no `template`: the fields are gone from the request.
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({
       name: "Employment Tribunal",
       enabled: true,
       settings: {
         wording: { "help.subtitle": "Employment Tribunal" },
-        template: null,
         features: { hearing_recordings: false },
       },
       version: "",
@@ -253,7 +256,7 @@ describe("JurisdictionsPanel", () => {
     expect(await screen.findByRole("heading", { name: "Administrators of ET" })).toBeTruthy();
   });
 
-  it("keeps an existing jurisdiction's settings and drops blank wording", async () => {
+  it("keeps an existing jurisdiction's settings, drops blank wording and the retired template", async () => {
     serve({ jurisdictions: [IAC] });
     const user = userEvent.setup();
     render(<JurisdictionsPanel />);
@@ -267,7 +270,6 @@ describe("JurisdictionsPanel", () => {
     const put = request.mock.calls.find(([, o]) => o?.method === "PUT");
     expect(JSON.parse(String(put?.[1]?.body)).settings).toEqual({
       wording: {},
-      template: "iac_decision",
       features: { hearing_recordings: true },
     });
   });
@@ -691,7 +693,7 @@ describe("JurisdictionsPanel", () => {
       expect((screen.getByLabelText("Name") as HTMLInputElement).disabled).toBe(true);
       expect(screen.getByLabelText("Enabled").hasAttribute("disabled")).toBe(true);
       expect(screen.getByText(/Only a super administrator can rename a jurisdiction/)).toBeTruthy();
-      // The settings stay theirs: template, recordings, wording.
+      // The settings stay theirs: recordings, wording.
       expect(screen.getByLabelText("Uses hearing recordings").hasAttribute("disabled")).toBe(false);
       await user.type(screen.getByLabelText("Under the service name"), "Words");
       await user.click(screen.getByRole("button", { name: "Save" }));
