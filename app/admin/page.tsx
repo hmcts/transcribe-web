@@ -20,9 +20,10 @@ import {
   X,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalsPanel } from "@/components/admin/approvals-panel";
+import { ContentListEditor } from "@/components/admin/content-list-editor";
 import { FeatureFlagsPanel } from "@/components/admin/feature-flags-panel";
 import { JurisdictionsPanel } from "@/components/admin/jurisdictions-panel";
 import { TemplatesEditor } from "@/components/admin/templates-editor";
@@ -53,6 +54,7 @@ import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import { useLegalWording } from "@/hooks/use-legal-wording";
 import type {
   AnonymityStatus,
+  ContentList,
   DocumentContent,
   HearingType,
   LegalFramework,
@@ -63,6 +65,7 @@ import {
   deleteHearingType,
   deleteLegalFramework,
   describeLegalWordingError,
+  fetchContentLists,
   isLegalWordingRefusal,
   updateAnonymityStatus,
   updateHearingType,
@@ -333,6 +336,26 @@ function LegalWordingTab({
   const content = state.status === "loaded" ? state.content : null;
   // What the API calls it, else what this tab was told.
   const label = content?.jurisdiction?.name ?? name ?? code ?? undefined;
+  // Its own content lists; null until loaded, or when they could not be.
+  const [lists, setLists] = useState<ContentList[] | null>(null);
+  const loadLists = useCallback(async () => {
+    try {
+      setLists(await fetchContentLists());
+    } catch (err) {
+      // Keeps what was loaded: one failed reload does not hide the lists.
+      toast.error(
+        describeLegalWordingError(
+          err,
+          undefined,
+          "The content lists could not be loaded"
+        )
+      );
+    }
+  }, []);
+  useEffect(() => {
+    if (code) void loadLists();
+  }, [code, loadLists]);
+  const ownLists = lists?.filter((l) => !l.built_in);
 
   // Only on new content: a selection cleared by a delete waits for the refreshed content.
   useEffect(() => {
@@ -386,9 +409,9 @@ function LegalWordingTab({
         </p>
         {!decision && (
           <p className="mt-1 text-muted-foreground">
-            {label} uses its own templates, so only its legal frameworks are
-            edited here. Its templates offer them in their legal issues
-            questions and print their text in their legal framework boxes.
+            {label} uses its own templates, so its legal frameworks and its own
+            content lists are edited here. Its templates offer their items in
+            their questions and print their wording in their boxes.
           </p>
         )}
         {!hasLegalWording(loaded) && (
@@ -418,6 +441,7 @@ function LegalWordingTab({
               <AppSidebar
                 documentContent={loaded}
                 frameworksOnly={!decision}
+                contentLists={ownLists}
                 selection={selection}
                 onItemSelect={setSelection}
               />
@@ -431,6 +455,22 @@ function LegalWordingTab({
                 <ContentPanel
                   key={`${selection.category}-${selection.id}-${selection.isNew}`}
                   content={loaded}
+                  lists={ownLists ?? []}
+                  onListsChanged={async (id) => {
+                    const started = selection;
+                    await loadLists();
+                    // Only if nothing else was opened meanwhile.
+                    setSelection((now) =>
+                      now &&
+                      now.category === started.category &&
+                      now.id === started.id &&
+                      !!now.isNew === !!started.isNew
+                        ? id
+                          ? { category: "content-lists", id }
+                          : null
+                        : now
+                    );
+                  }}
                   selection={selection}
                   onRefresh={() => reload(true)}
                   onSelect={setSelection}
@@ -556,12 +596,16 @@ function EmptyState() {
 
 function ContentPanel({
   content,
+  lists,
+  onListsChanged,
   selection,
   onRefresh,
   onSelect,
   onDelete,
 }: {
   content: DocumentContent;
+  lists: ContentList[];
+  onListsChanged: (id: string | null) => Promise<void>;
   selection: Selection;
   onRefresh: () => Promise<void>;
   onSelect: (sel: Selection | null) => void;
@@ -597,6 +641,25 @@ function ContentPanel({
           onSelect({ category: "legal-frameworks", id: saved.id });
         }}
         onDelete={item ? () => onDelete(selection) : undefined}
+      />
+    );
+  }
+
+  if (selection.category === "content-lists") {
+    const list = selection.isNew
+      ? undefined
+      : lists.find((l) => l.id === selection.id);
+    if (!selection.isNew && !list) return <EmptyState />;
+    return (
+      <ContentListEditor
+        // Opened again with its saved name and parts after a save (new parts get ids).
+        key={
+          list
+            ? `${list.name}:${list.parts.map((p) => `${p.id}${p.kind}${p.name}`).join("|")}`
+            : "new"
+        }
+        list={list}
+        onChanged={onListsChanged}
       />
     );
   }

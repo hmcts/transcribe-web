@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import {
   type AvailableTemplate,
   dateFormatMessage,
@@ -30,7 +31,9 @@ import { DATE_FORMAT_HINT, isIsoDate } from "@/lib/typed-date";
 /**
  * The Hearing Details form of an uploaded template (DIAAT-344): the judge chooses one
  * of the jurisdiction's templates, and fills the fields its admin set up, in their
- * order. BenchNotes fills the rest (the jurisdiction, the year, the judgment).
+ * order. BenchNotes fills the rest (written text, wording from the jurisdiction's
+ * content lists, the judgment). A Choose one or Choose several question on a content
+ * list offers its items by title.
  */
 
 function RequiredIndicator() {
@@ -281,6 +284,16 @@ function TemplateFieldInput({
             ))}
           </SelectContent>
         </Select>
+      ) : field.type === "long_text" ? (
+        // Several paragraphs: each line prints as one.
+        <Textarea
+          id={id}
+          rows={5}
+          maxLength={50000}
+          value={typeof value === "string" ? value : ""}
+          onChange={(e) => onChange(e.target.value)}
+          {...a11y}
+        />
       ) : (
         <Input
           id={id}
