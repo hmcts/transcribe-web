@@ -308,4 +308,188 @@ describe("switching sections while recording (DIAAT-417)", () => {
     ]);
     expect(texts(dictation.transcript(), "box:Findings")).toEqual([]);
   });
+
+  /** Speech still being said, heard from ``heardFromMs`` (when given) to ``heardUntilMs``. */
+  const saying = (
+    text: string,
+    heardUntilMs?: number,
+    heardFromMs?: number
+  ): TranscriptionSegment[] => [
+    {
+      id: "seg-1",
+      speaker: "Guest-1",
+      text,
+      isFinal: false,
+      heardFromMs,
+      heardUntilMs,
+    },
+  ];
+
+  it("splits speech first heard after two switches made while saying it at each, at a word's start", () => {
+    const dictation = renderDictation();
+    const said =
+      "the claimant was dismissed witnesses described the meeting therefore the claim succeeds";
+    // Speech covers 1 to 5.35 s, 50 ms a character: the switches fall 30 and 62
+    // characters in, within "witnesses" and "therefore".
+    dictation.choose("box:Findings", 2500);
+    dictation.choose("box:Reasons", 4100);
+    dictation.hear(saying(said, 5350, 1000), 5400, "box:Reasons");
+
+    const earlier = [
+      { section: "box:Summary", text: "the claimant was dismissed" },
+      { section: "box:Findings", text: "witnesses described the meeting" },
+    ];
+    expect(editor.props.interimEarlier).toEqual(earlier);
+    expect(editor.props.interimTargetSection).toBe("box:Reasons");
+    expect(editor.props.interimText).toBe(
+      "Judge: therefore the claim succeeds"
+    );
+
+    // Once split, more of the same speech leaves the parts where they are.
+    dictation.hear(saying(`${said} in full`, 5900, 1000), 6000, "box:Reasons");
+    expect(editor.props.interimEarlier).toEqual(earlier);
+    expect(editor.props.interimText).toBe(
+      "Judge: therefore the claim succeeds in full"
+    );
+  });
+
+  it("leaves out a switch made before the speech began", () => {
+    const dictation = renderDictation();
+    dictation.choose("box:Findings", 500);
+    dictation.hear(saying("the claimant", 1800, 1000), 1900, "box:Findings");
+
+    expect(editor.props.interimEarlier).toEqual([]);
+    expect(editor.props.interimTargetSection).toBe("box:Findings");
+    expect(editor.props.interimText).toBe("Judge: the claimant");
+  });
+
+  it("moves a switch made part way through a word to the word's start", () => {
+    const dictation = renderDictation();
+    dictation.hear(saying("the witness was cal", 1800), 1900, "box:Summary");
+    dictation.choose("box:Findings", 2000);
+    dictation.hear(
+      saying("the witness was calm and clear", 2600),
+      2700,
+      "box:Findings"
+    );
+
+    expect(editor.props.interimEarlier).toEqual([
+      { section: "box:Summary", text: "the witness was" },
+    ]);
+    expect(editor.props.interimText).toBe("Judge: calm and clear");
+  });
+
+  it("keeps speech heard up to the moment of a switch in the section before it", () => {
+    const dictation = renderDictation();
+    dictation.hear(saying("the claimant", 1800), 1900, "box:Summary");
+    dictation.choose("box:Findings", 2000);
+    dictation.hear(
+      saying("the claimant was dismissed", 2000),
+      2100,
+      "box:Findings"
+    );
+
+    expect(editor.props.interimEarlier).toEqual([
+      { section: "box:Summary", text: "the claimant was dismissed" },
+    ]);
+    expect(editor.props.interimText).toBe("Judge: ");
+  });
+
+  it("waits for more of speech first heard only up to a switch, then splits it at a word's start", () => {
+    const dictation = renderDictation();
+    dictation.choose("box:Findings", 2000);
+    dictation.hear(saying("the claimant", 2000, 1000), 2100, "box:Findings");
+
+    expect(editor.props.interimEarlier).toEqual([
+      { section: "box:Summary", text: "the claimant" },
+    ]);
+    expect(editor.props.interimText).toBe("Judge: ");
+
+    dictation.hear(
+      saying("the claimants were dismissed", 2600, 1000),
+      2700,
+      "box:Findings"
+    );
+
+    expect(editor.props.interimEarlier).toEqual([
+      { section: "box:Summary", text: "the" },
+    ]);
+    expect(editor.props.interimText).toBe("Judge: claimants were dismissed");
+  });
+
+  it("puts all of a first word Speech revised after a switch under the new section", () => {
+    const dictation = renderDictation();
+    dictation.hear(saying("the", 1800), 1900, "box:Summary");
+    dictation.choose("box:Findings", 2000);
+    dictation.hear(saying("these claims succeed", 2600), 2700, "box:Findings");
+
+    expect(editor.props.interimEarlier).toEqual([]);
+    expect(editor.props.interimText).toBe("Judge: these claims succeed");
+  });
+
+  it("keeps speech finished before a switch in its section when Speech hears past the switch", () => {
+    const dictation = renderDictation();
+    dictation.hear(
+      saying("the claimant was dismissed", 1800),
+      1900,
+      "box:Summary"
+    );
+    dictation.choose("box:Findings", 2000);
+    dictation.hear(
+      saying("the claimant was dismissed", 2400),
+      2500,
+      "box:Findings"
+    );
+
+    expect(editor.props.interimEarlier).toEqual([
+      { section: "box:Summary", text: "the claimant was dismissed" },
+    ]);
+    expect(editor.props.interimText).toBe("Judge: ");
+  });
+
+  it("files a result without Speech's timing whole, under the section its speech began in", () => {
+    const dictation = renderDictation();
+    dictation.hear(saying("the claimant"), 1500, "box:Summary");
+    dictation.choose("box:Findings", 2000);
+    const finished: TranscriptionSegment = {
+      id: "seg-1",
+      speaker: "Guest-1",
+      text: "The claimant was dismissed.",
+      isFinal: true,
+    };
+    dictation.hear([finished], 3000, "box:Findings");
+
+    expect(dictation.transcript()["box:Summary"]).toEqual([
+      EARLIER,
+      {
+        speaker: "Judge",
+        text: "The claimant was dismissed.",
+        timestamp: expect.any(String),
+        timestampMs: 3000,
+      },
+    ]);
+    expect(texts(dictation.transcript(), "box:Findings")).toEqual([]);
+    expect(editor.props.interimText).toBe("");
+    expect(editor.props.interimEarlier).toEqual([]);
+    expect(editor.props.interimTargetSection).toBeNull();
+
+    // Speech heard only once the switch was made goes where it was made.
+    dictation.hear(
+      [
+        finished,
+        {
+          id: "seg-2",
+          speaker: "Guest-1",
+          text: "I heard from the manager.",
+          isFinal: true,
+        },
+      ],
+      4000,
+      "box:Findings"
+    );
+    expect(texts(dictation.transcript(), "box:Findings")).toEqual([
+      "I heard from the manager.",
+    ]);
+    expect(texts(dictation.transcript(), "box:Summary")).toHaveLength(2);
+  });
 });

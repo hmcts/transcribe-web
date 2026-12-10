@@ -26,6 +26,8 @@ import {
   findExistingMinuteVersionForTemplate,
   getFirstName,
   getFullNameFromEmail,
+  getJudgeNameFromEmail,
+  getJudgeTitleFromEmail,
   pollMinuteVersion,
   replaceSpeakerInDialogueEntries,
   submitLangfuseScore,
@@ -117,6 +119,10 @@ describe("getFirstName", () => {
 // ─── getFullNameFromEmail ─────────────────────────────────────────────────────
 
 describe("getFullNameFromEmail", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("returns initial and capitalised surname for dot-separated address", () => {
     expect(getFullNameFromEmail("john.doe@example.com")).toBe("J Doe");
   });
@@ -151,6 +157,172 @@ describe("getFullNameFromEmail", () => {
 
   it("returns '' when local-part is empty", () => {
     expect(getFullNameFromEmail("@example.com")).toBe("");
+  });
+
+  it("drops empty parts of the local-part", () => {
+    expect(getFullNameFromEmail("ann.@example.com")).toBe("Ann");
+  });
+
+  it("returns '' when the local-part holds only separators, without warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(getFullNameFromEmail("._-@example.com")).toBe("");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("returns '' when there is no @", () => {
+    expect(getFullNameFromEmail("ann.example")).toBe("");
+  });
+
+  it("returns '' for a String object, which is not a string", () => {
+    expect(
+      getFullNameFromEmail(new String("ann.example@example.com") as any)
+    ).toBe("");
+  });
+
+  it.each([
+    ["TribunalJudge.Example@ejudiciary.net", "Tribunal Judge Example"],
+    [
+      "ResidentJudge.AnnLeExample@ejudiciary.net",
+      "Resident Judge A Le Example",
+    ],
+    [
+      "DistrictTribunalJudge.Ann.Example@ejudiciary.net",
+      "District Tribunal Judge A Example",
+    ],
+    ["DDJ.Ann.McExample@EJUDICIARY.NET", "DDJ A McExample"],
+  ])("reads the judge's address %s as their title and name, %s", (email, name) => {
+    expect(getFullNameFromEmail(email)).toBe(name);
+  });
+
+  it("reads an ejudiciary.net address with no title as the capitalised parts of the name", () => {
+    expect(getFullNameFromEmail("ann.EXAMPLE@ejudiciary.net")).toBe(
+      "Ann Example"
+    );
+  });
+
+  it("keeps an ejudiciary.net local-part with no dot as it is", () => {
+    expect(getFullNameFromEmail("AnnExample@ejudiciary.net")).toBe(
+      "AnnExample"
+    );
+  });
+});
+
+describe("getJudgeTitleFromEmail", () => {
+  it.each([
+    ["TribunalJudge.Example@ejudiciary.net", "Tribunal Judge"],
+    ["ResidentJudge.Example@ejudiciary.net", "Resident Judge"],
+    ["DistrictTribunalJudge.Example@ejudiciary.net", "District Tribunal Judge"],
+    ["DDJ.Ann.Example@ejudiciary.net", "DDJ"],
+  ])("reads %s as %s", (email, title) => {
+    expect(getJudgeTitleFromEmail(email)).toBe(title);
+  });
+
+  it("ignores the case of the title and of the domain", () => {
+    expect(getJudgeTitleFromEmail("TRIBUNALJUDGE.Example@EJudiciary.NET")).toBe(
+      "Tribunal Judge"
+    );
+  });
+
+  it.each([
+    ["an address outside ejudiciary.net", "TribunalJudge.Example@example.com"],
+    ["a title it does not know", "Registrar.Example@ejudiciary.net"],
+    ["a title with no name after it", "TribunalJudge@ejudiciary.net"],
+    ["text with no @", "TribunalJudge.Example"],
+    ["an empty address", ""],
+    ["null", null],
+  ])("returns '' for %s", (_, email) => {
+    expect(getJudgeTitleFromEmail(email as string)).toBe("");
+  });
+
+  it("returns '' for a String object, which is not a string", () => {
+    expect(
+      getJudgeTitleFromEmail(
+        new String("TribunalJudge.Example@ejudiciary.net") as any
+      )
+    ).toBe("");
+  });
+});
+
+describe("getJudgeNameFromEmail", () => {
+  it.each([
+    ["TribunalJudge.Example@ejudiciary.net", "Example"],
+    ["TribunalJudge.EXAMPLE@ejudiciary.net", "Example"],
+    ["TribunalJudge.AnnExample@ejudiciary.net", "A Example"],
+    ["TribunalJudge.AnnFoxExample@ejudiciary.net", "A FoxExample"],
+    ["TribunalJudge.AnnMcFoxExample@ejudiciary.net", "A McFoxExample"],
+    ["TribunalJudge.AnnLeFoxExample@ejudiciary.net", "A Le FoxExample"],
+  ])("reads a judge's one-part name, %s, as %s", (email, name) => {
+    expect(getJudgeNameFromEmail(email)).toBe(name);
+  });
+
+  it.each([
+    ["DDJ.Ann.Example@ejudiciary.net", "A Example"],
+    ["DDJ.Ann.Le@ejudiciary.net", "A Le"],
+    ["DDJ.Ann.FoxExample@ejudiciary.net", "A FoxExample"],
+    ["DDJ.Ann.MacFoxExample@ejudiciary.net", "A MacFoxExample"],
+    ["DDJ.Ann.DeFoxExample@ejudiciary.net", "A De FoxExample"],
+    ["DDJ.Ann.Van.Example@ejudiciary.net", "A Van Example"],
+  ])("reads a judge's first name and surname, %s, as %s", (email, name) => {
+    expect(getJudgeNameFromEmail(email)).toBe(name);
+  });
+
+  it.each([
+    "Le",
+    "De",
+    "La",
+    "Van",
+    "Von",
+    "Di",
+  ])("sets the surname prefix %s apart from the rest of the surname", (prefix) => {
+    expect(
+      getJudgeNameFromEmail(`DDJ.Ann.${prefix}Example@ejudiciary.net`)
+    ).toBe(`A ${prefix} Example`);
+  });
+
+  it("ignores the case of the domain", () => {
+    expect(getJudgeNameFromEmail("DDJ.Ann.Example@EJUDICIARY.NET")).toBe(
+      "A Example"
+    );
+  });
+
+  it("reads an ejudiciary.net address with no title as the capitalised parts of the name", () => {
+    expect(getJudgeNameFromEmail("ann.EXAMPLE@ejudiciary.net")).toBe(
+      "Ann Example"
+    );
+  });
+
+  it("keeps an ejudiciary.net local-part with no dot as it is", () => {
+    expect(getJudgeNameFromEmail("AnnExample@ejudiciary.net")).toBe(
+      "AnnExample"
+    );
+  });
+
+  it.each([
+    ["ann.example@example.com", "A Example"],
+    ["ann_example@example.com", "A Example"],
+    ["ann-example@example.com", "A Example"],
+    ["ann.b.example@example.com", "A Example"],
+    ["ANN@example.com", "Ann"],
+    ["ann.@example.com", "Ann"],
+  ])("reads another address, %s, as %s", (email, name) => {
+    expect(getJudgeNameFromEmail(email)).toBe(name);
+  });
+
+  it.each([
+    ["an address with nothing before the @", "@example.com"],
+    ["a local-part of separators only", "._-@example.com"],
+    ["text with no @", "ann.example"],
+    ["an empty address", ""],
+    ["null", null],
+  ])("returns '' for %s", (_, email) => {
+    expect(getJudgeNameFromEmail(email as string)).toBe("");
+  });
+
+  it("returns '' for a String object, which is not a string", () => {
+    expect(
+      getJudgeNameFromEmail(new String("DDJ.Ann.Example@ejudiciary.net") as any)
+    ).toBe("");
   });
 });
 

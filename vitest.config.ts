@@ -36,12 +36,13 @@ export default defineConfig({
         "lib/**/*.{ts,tsx}",
         "providers/**/*.{ts,tsx}",
       ],
-      // DIAAT-409: today's floor, raised as tests are added, up to lines: 90.
+      // DIAAT-409: lines at the 90% target; the others about two points under
+      // the measured figures.
       thresholds: {
-        lines: 84,
-        statements: 83,
-        branches: 77,
-        functions: 81,
+        lines: 90,
+        statements: 89,
+        branches: 83,
+        functions: 88,
       },
     },
   },

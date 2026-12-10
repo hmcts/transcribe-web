@@ -375,6 +375,20 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     expect(request).not.toHaveBeenCalledWith(LISTS, expect.anything());
   });
 
+  it("asks a jurisdiction administrator to choose a jurisdiction before managing its templates", () => {
+    mockPersona = ME.jurisdictionAdministrator;
+    mockContext = jurisdictionContextValue(null);
+    render(<AdminPage />);
+
+    expect(screen.getByRole("heading", { name: "Templates" })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Choose a jurisdiction to work in from the top of the page to manage its templates."
+      )
+    ).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("opens the working Users panel, which asks the API for the roles and the users (DIAAT-385)", async () => {
     mockPersona = ME.jurisdictionAdministrator;
     const user = userEvent.setup();
@@ -399,6 +413,43 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     await user.click(await screen.findByRole("tab", { name: /Jurisdictions/ }));
 
     expect(await screen.findByText("Jurisdictions panel")).toBeTruthy();
+  });
+
+  it("keeps the jurisdictions panel, and so its unsaved edits, while another tab is open (DIAAT-344)", async () => {
+    mockPersona = ME.jurisdictionSuperAdministrator;
+    request.mockResolvedValue({ data: { items: [], total: 0 }, status: 200 });
+    const user = userEvent.setup();
+    render(<AdminPage />);
+    const panel = await screen.findByText("Jurisdictions panel");
+    const panelState = () =>
+      panel.closest('[role="tabpanel"]')?.getAttribute("data-state");
+
+    await user.click(screen.getByRole("tab", { name: "User accounts" }));
+    await screen.findByRole("heading", { name: "User accounts" });
+    expect(panel.isConnected).toBe(true);
+    expect(panelState()).toBe("inactive");
+
+    await user.click(screen.getByRole("tab", { name: "Jurisdictions" }));
+    expect(screen.queryByRole("heading", { name: "User accounts" })).toBeNull();
+    expect(panel.isConnected).toBe(true);
+    expect(panelState()).toBe("active");
+  });
+
+  it("opens the working User accounts panel, which asks the API for the accounts (DIAAT-406)", async () => {
+    mockPersona = ME.jurisdictionSuperAdministrator;
+    request.mockResolvedValue({ data: { items: [], total: 0 }, status: 200 });
+    const user = userEvent.setup();
+    render(<AdminPage />);
+    await user.click(await screen.findByRole("tab", { name: "User accounts" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "User accounts" })
+    ).toBeTruthy();
+    expect(await screen.findByText("No users yet.")).toBeTruthy();
+    expect(request).toHaveBeenCalledWith("/admin/users?page=1&page_size=25", {
+      method: "GET",
+      cache: "no-store",
+    });
   });
 
   it("says there is nothing to manage for a role with no admin permission", async () => {
