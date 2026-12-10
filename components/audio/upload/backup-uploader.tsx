@@ -11,6 +11,7 @@ import { track } from "@/lib/analytics";
 import { apiClient } from "@/lib/api-client";
 import { type AudioBackup, audioBackupDB } from "@/lib/indexeddb-backup";
 import { reportXhrRefusal } from "@/lib/access/refusals";
+import { recordFailedCall } from "@/lib/feedback/failed-calls";
 import { jurisdictionHeaders } from "@/lib/jurisdiction-session";
 import { useTranscripts } from "@/providers/transcripts";
 
@@ -62,15 +63,26 @@ function BackupUploader({
               resolve(xhr.response);
             } else {
               reportXhrRefusal(xhr); // a refusal about who the user is shows its notice
+              // Kept for a feedback report's page details, as a failed fetch is.
+              recordFailedCall({
+                method: "PUT",
+                url: upload_url,
+                status: xhr.status,
+                requestId: isApiProxyUpload(upload_url)
+                  ? xhr.getResponseHeader("x-request-id")
+                  : null,
+              });
               reject(new Error("Failed to upload file to Azure Storage"));
             }
           });
 
           xhr.addEventListener("error", () => {
+            recordFailedCall({ method: "PUT", url: upload_url, status: null });
             reject(new Error("Network error during upload"));
           });
 
           xhr.addEventListener("timeout", () => {
+            recordFailedCall({ method: "PUT", url: upload_url, status: null });
             reject(new Error("Upload timed out"));
           });
 

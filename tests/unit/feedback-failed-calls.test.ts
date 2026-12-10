@@ -89,6 +89,33 @@ describe("recordFailedCall", () => {
     ]);
   });
 
+  it(`keeps the ${MAX_FAILED_CALLS} newest by when they failed, though one is recorded after newer ones`, () => {
+    for (let minute = 2; minute <= 6; minute += 1) {
+      recordFailedCall({
+        method: "GET",
+        url: "/api/flags",
+        status: 500 + minute,
+        at: new Date(`2026-12-10T10:0${minute}:00Z`),
+      });
+    }
+    recordFailedCall({
+      method: "GET",
+      url: "/api/flags",
+      status: 501,
+      at: new Date("2026-12-10T10:01:00Z"),
+    });
+    recordFailedCall({
+      method: "GET",
+      url: "/api/flags",
+      status: 500,
+      at: new Date("2026-12-10T10:04:30Z"),
+    });
+
+    expect(recentFailedCalls().map((call) => call.status)).toEqual([
+      506, 505, 500, 504, 503,
+    ]);
+  });
+
   it.each([
     ["a success", "/api/flags", 200],
     ["a redirect", "/api/flags", 302],

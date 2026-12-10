@@ -87,6 +87,7 @@ export function recordFailedCall(call: {
   if (NORMAL_ANSWERS.has(`${method} ${route} ${status}`)) return;
   const requestId =
     call.requestId && REQUEST_ID.test(call.requestId) ? call.requestId : null;
+  // A failure is kept once its error body has been read, which can be after newer ones.
   calls = [
     {
       method,
@@ -96,7 +97,9 @@ export function recordFailedCall(call: {
       at: (call.at ?? new Date()).toISOString(),
     },
     ...calls,
-  ].slice(0, MAX_FAILED_CALLS);
+  ]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, MAX_FAILED_CALLS);
 }
 
 /** The failed calls kept, newest first. */

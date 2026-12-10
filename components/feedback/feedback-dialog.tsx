@@ -405,6 +405,26 @@ export function FeedbackDialog({
     setRecording(next);
   }
 
+  function takePageDetails() {
+    setHearing(about);
+    setFailure(null);
+    setTechnical(
+      buildTechnicalDetails({
+        pathname: window.location.pathname,
+        openedAt: new Date(),
+        webVersion,
+        userAgent: navigator.userAgent,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        appearance: document.documentElement.classList.contains("dark")
+          ? "dark"
+          : "light",
+        online: navigator.onLine,
+        touchPoints: navigator.maxTouchPoints,
+      })
+    );
+  }
+
   function startAfresh() {
     setStep("choose");
     setKind("problem");
@@ -416,10 +436,12 @@ export function FeedbackDialog({
     setRecordingProblem(null);
     setFailure(null);
     setSent(null);
+    takePageDetails();
   }
 
-  // What is sent is the page as it was when the form was opened; a report
-  // under way keeps the page it was started on, though the recording moved on.
+  // A report names the page it was started on. Opened again, the form takes
+  // the page afresh unless it holds something written or recorded: a recording
+  // can end on another page, and the form comes back there.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only on opening and closing
   useEffect(() => {
     isOpen.current = open;
@@ -433,24 +455,7 @@ export function FeedbackDialog({
     // Opened from the header while recording: that ends the recording.
     activeRecording.current?.stop();
     if (step === "sent") startAfresh();
-    if (step !== "form" || technical === null) {
-      setHearing(about);
-      setTechnical(
-        buildTechnicalDetails({
-          pathname: window.location.pathname,
-          openedAt: new Date(),
-          webVersion,
-          userAgent: navigator.userAgent,
-          width: window.innerWidth,
-          height: window.innerHeight,
-          appearance: document.documentElement.classList.contains("dark")
-            ? "dark"
-            : "light",
-          online: navigator.onLine,
-          touchPoints: navigator.maxTouchPoints,
-        })
-      );
-    }
+    else if (!holding || technical === null) takePageDetails();
     setAnnounced("");
   }, [open]);
 
@@ -651,7 +656,7 @@ export function FeedbackDialog({
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
-    if (inFlight.current || technical === null) return;
+    if (inFlight.current || startingRecording || technical === null) return;
     const found = check();
     setProblems(found);
     setFailure(null);
@@ -814,7 +819,7 @@ export function FeedbackDialog({
                   variant="ghost"
                   size="icon"
                   onClick={back}
-                  disabled={sending}
+                  disabled={sending || startingRecording}
                   aria-label="Back"
                   title="Back"
                   className="-ml-2 size-9 shrink-0"
@@ -1013,7 +1018,7 @@ export function FeedbackDialog({
                   {/* Not disabled: a disabled button loses focus, which would leave the dialog. */}
                   <Button
                     type="submit"
-                    aria-disabled={sending || undefined}
+                    aria-disabled={sending || startingRecording || undefined}
                     className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   >
                     <ArrowUp className="size-4" aria-hidden="true" />

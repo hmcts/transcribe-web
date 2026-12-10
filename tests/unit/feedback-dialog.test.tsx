@@ -43,6 +43,7 @@ import {
   prepareForJurisdictionSwitch,
 } from "@/lib/jurisdiction-switch";
 import {
+  type FeedbackAbout,
   FeedbackProvider,
   useFeedback,
   useFeedbackAbout,
@@ -86,6 +87,16 @@ const revokeObjectURL = vi.fn((_url: string) => undefined);
 const HEARING_ID = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
 const DAY_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const LABEL = "PA/05217/2025, Day 2, 3 December 2026";
+const HEARING: FeedbackAbout = {
+  hearingId: HEARING_ID,
+  dayId: DAY_ID,
+  label: LABEL,
+};
+const OTHER_HEARING: FeedbackAbout = {
+  hearingId: "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+  dayId: null,
+  label: "PA/05218/2025, 4 December 2026",
+};
 const TEXT =
   "The audio stopped at 10:42; select the reason from -- <u>again</u>";
 const ACCEPTED = {
@@ -114,21 +125,29 @@ function Opener() {
   );
 }
 
-function HearingPage() {
-  useFeedbackAbout({ hearingId: HEARING_ID, dayId: DAY_ID, label: LABEL });
+function HearingPage({ about }: { about: FeedbackAbout }) {
+  useFeedbackAbout(about);
   return null;
 }
 
-function form({ onHearingPage = false } = {}) {
+interface PageShown {
+  onHearingPage?: boolean;
+  hearing?: FeedbackAbout | null;
+}
+
+function form({
+  onHearingPage = false,
+  hearing = onHearingPage ? HEARING : null,
+}: PageShown = {}) {
   return (
     <FeedbackProvider webVersion="a4002ba">
-      {onHearingPage && <HearingPage />}
+      {hearing && <HearingPage about={hearing} />}
       <Opener />
     </FeedbackProvider>
   );
 }
 
-function renderForm(options: { onHearingPage?: boolean } = {}) {
+function renderForm(options: PageShown = {}) {
   return render(form(options));
 }
 
@@ -797,6 +816,90 @@ describe("Give feedback (DIAAT-461)", () => {
     expect(screen.getByRole("dialog", { name: TITLE })).toBeTruthy();
   });
 
+  it("takes the page's details afresh for a report started with Send more feedback", async () => {
+    const { rerender } = renderForm({ onHearingPage: true });
+    open();
+    choose(PROBLEM);
+    write(TEXT);
+    await send();
+    window.history.replaceState(null, "", "/recording");
+    rerender(form());
+    recordFailedCall({
+      method: "GET",
+      url: "/api/hearings?page=2",
+      status: 503,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send more feedback" }));
+    choose(PROBLEM);
+
+    expect(screen.queryByText(LABEL)).toBeNull();
+    write(TEXT);
+    await send();
+    const { report } = await sent(1);
+    expect(report.hearing).toBeUndefined();
+    expect(report.technical).toMatchObject({
+      page: "/recording",
+      failed_calls: [{ method: "GET", route: "/api/hearings", status: 503 }],
+    });
+  });
+
+  it("takes the page's details afresh when opened again on another page with nothing written or recorded", async () => {
+    const { rerender } = renderForm({ onHearingPage: true });
+    open();
+    choose(PROBLEM);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    rerender(form({ hearing: OTHER_HEARING }));
+    open();
+
+    expect(screen.getByRole("dialog", { name: PROBLEM })).toBeTruthy();
+    expect(screen.queryByText(LABEL)).toBeNull();
+    expect(screen.getByText(OTHER_HEARING.label)).toBeTruthy();
+    write(TEXT);
+    await send();
+    expect((await sent()).report.hearing).toEqual({
+      hearing_id: OTHER_HEARING.hearingId,
+    });
+  });
+
+  it("clears a refused send's message when it takes another page's details afresh", async () => {
+    request.mockResolvedValue({ error: "x", status: 404 });
+    const { rerender } = renderForm({ onHearingPage: true });
+    open();
+    choose(PROBLEM);
+    write(TEXT);
+    await send();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "could not be sent with this hearing's details"
+    );
+    write("");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    rerender(form({ hearing: OTHER_HEARING }));
+    open();
+
+    expect(screen.getByText(OTHER_HEARING.label)).toBeTruthy();
+    expect(
+      screen.queryByText(/could not be sent with this hearing's details/)
+    ).toBeNull();
+  });
+
+  it("keeps the page's details when opened again on another page with something written", async () => {
+    const { rerender } = renderForm({ onHearingPage: true });
+    open();
+    choose(PROBLEM);
+    write(TEXT);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    rerender(form({ hearing: OTHER_HEARING }));
+    open();
+
+    expect(screen.getByText(LABEL)).toBeTruthy();
+    expect(screen.queryByText(OTHER_HEARING.label)).toBeNull();
+    await send();
+    expect((await sent()).report.hearing).toEqual({
+      hearing_id: HEARING_ID,
+      day_id: DAY_ID,
+    });
+  });
+
   it("thanks the sender in a toast when it was sent after the form was closed", async () => {
     const answer = pendingAnswer();
     renderForm();
@@ -1004,6 +1107,26 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
       "Recording attached· 0:48 · with your voice · 1 KB"
     );
     await waitFor(() => expect(document.activeElement).toBe(attached));
+  });
+
+  it("keeps the details of the page the form was opened on, when the recording ends on another page", async () => {
+    const recording = recordingWillStart();
+    const { rerender } = renderForm({ onHearingPage: true });
+    open();
+    choose(PROBLEM);
+    await startRecording();
+    window.history.replaceState(null, "", "/recording");
+    rerender(form({ hearing: OTHER_HEARING }));
+    fireEvent.click(
+      within(bar()).getByRole("button", { name: "Stop recording" })
+    );
+    act(() => recording.callbacks().onEnd(made()));
+
+    expect(screen.getByText(LABEL)).toBeTruthy();
+    await send();
+    const { report } = await sent();
+    expect(report.hearing).toEqual({ hearing_id: HEARING_ID, day_id: DAY_ID });
+    expect(report.technical.page).toBe("/");
   });
 
   it("sends the recording after the report, in the same request, and a recording alone is enough", async () => {
@@ -1224,6 +1347,42 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
     expect(
       screen.queryByRole("region", { name: "Recording your screen" })
     ).toBeNull();
+  });
+
+  it("holds Back and Send while the browser is still asking to record", async () => {
+    const active: ActiveRecording = {
+      withVoice: true,
+      voiceRefused: false,
+      stop: vi.fn(),
+      discard: vi.fn(),
+    };
+    let share: (recording: ActiveRecording) => void = () => undefined;
+    recorder.startScreenRecording.mockReturnValue(
+      new Promise<ActiveRecording>((resolve) => {
+        share = resolve;
+      })
+    );
+    renderForm();
+    open();
+    choose(PROBLEM);
+    write(TEXT);
+    await startRecording();
+
+    const back = screen.getByRole("button", { name: "Back" });
+    expect(back.matches(":disabled")).toBe(true);
+    fireEvent.click(back);
+    expect(screen.getByRole("dialog", { name: PROBLEM })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Send feedback" })
+        .getAttribute("aria-disabled")
+    ).toBe("true");
+    await send();
+    expect(request).not.toHaveBeenCalled();
+
+    await act(async () => share(active));
+    expect(bar()).toBeTruthy();
+    expect(active.discard).not.toHaveBeenCalled();
   });
 
   it("locks the form while it is sent, so what is sent is what it shows, and unlocks it if sending fails", async () => {
