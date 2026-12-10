@@ -205,6 +205,13 @@ function PeopleSection({
         tester: testGroupOnly || undefined,
       });
       if (mine !== latest.current) return;
+      // A change (a role removed, someone taken out of the test group) can leave
+      // this page empty while earlier pages still have people: go to the last one.
+      const last = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+      if (result.items.length === 0 && page > last) {
+        setPage(last);
+        return;
+      }
       setData({ items: result.items, total: result.total });
     } catch (err) {
       if (mine !== latest.current) return;

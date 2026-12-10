@@ -904,6 +904,30 @@ describe("the test group", () => {
     expect(String(last)).toContain("tester=true");
   });
 
+  it("goes back a page when taking someone out empties the one shown", async () => {
+    const group = Array.from({ length: 26 }, (_, i) =>
+      person({
+        id: `u-t${i}`,
+        email: `t${String(i).padStart(2, "0")}@example.test`,
+        assignments: [{ ...at(`t-${i}`, "Judge"), tester: true }],
+      })
+    );
+    serve({ users: group });
+    const user = userEvent.setup();
+    render(<UsersPanel />);
+
+    await screen.findByText("t00@example.test");
+    await user.click(screen.getByLabelText("Only the test group"));
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Take Judge in IAC of t25@example.test out of the test group" })
+    );
+
+    expect(await screen.findByText("t00@example.test")).toBeTruthy();
+    expect(screen.queryByText("Nobody is in the test group yet.")).toBeNull();
+    expect(screen.getByText(/Page 1 of 1 \(25 in all\)/)).toBeTruthy();
+  });
+
   it("puts someone in it as they are given a role", async () => {
     serve();
     const user = userEvent.setup();
