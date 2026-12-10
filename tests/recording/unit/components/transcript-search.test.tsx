@@ -444,6 +444,40 @@ describe("the transcript search strip", () => {
     expect(screen.queryByRole("button", { name: /earlier$/ })).toBeNull();
   });
 
+  it("lists one page again once the list is hidden and shown, however many it listed before", async () => {
+    const user = userEvent.setup();
+    renderStrip({ query: "court", total: RESULTS_PER_PAGE * 3, current: 0 });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    await user.click(
+      screen.getByRole("button", { name: `Show ${RESULTS_PER_PAGE} more` })
+    );
+
+    await user.click(screen.getByRole("button", { name: "Hide results" }));
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+
+    expect(listedResults()).toHaveLength(RESULTS_PER_PAGE);
+  });
+
+  it("keeps its page for the results still to come below once Show earlier adds those above", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({
+      query: "court",
+      complete: false,
+      ...listing(dayLines(2, 50)),
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    update(listing([...dayLines(1, 20), ...dayLines(2, 50)]));
+    await user.click(screen.getByRole("button", { name: "Show 20 earlier" }));
+
+    update(
+      listing([...dayLines(1, 20), ...dayLines(2, 50), ...dayLines(3, 130)])
+    );
+
+    expect(listedResults()).toHaveLength(RESULTS_PER_PAGE + 20);
+    expect(listedResults()[0].textContent).toContain("Day 1 · 0:00");
+    expect(screen.getByRole("button", { name: "Show 80 more" })).toBeDefined();
+  });
+
   it("lists from the start again once the list is hidden and shown", async () => {
     const user = userEvent.setup();
     const line = (n: number) => ({
@@ -874,6 +908,23 @@ describe("the transcript search strip", () => {
       screen.getByRole("list", { name: "Search results" })
     ).getAllByRole("button");
     expect(document.activeElement).toBe(lines[RESULTS_PER_PAGE]);
+  });
+
+  it("lists only as many more results as Show more offers while more come in", async () => {
+    const user = userEvent.setup();
+    const { update } = renderStrip({
+      query: "court",
+      total: RESULTS_PER_PAGE + 50,
+      current: 0,
+      complete: false,
+    });
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+
+    await user.click(screen.getByRole("button", { name: "Show 50 more" }));
+    update({ total: RESULTS_PER_PAGE + 100 });
+
+    expect(listedResults()).toHaveLength(RESULTS_PER_PAGE + 50);
+    expect(screen.getByRole("button", { name: "Show 50 more" })).toBeDefined();
   });
 
   it("puts focus in the field when Try again or Clear is used, as each takes itself away", async () => {

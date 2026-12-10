@@ -191,7 +191,7 @@ export function TranscriptSearch({
 
   const showMore = () => {
     firstNewLine.current = listed.length;
-    setShown((count) => count + RESULTS_PER_PAGE);
+    setShown((count) => count + more);
   };
 
   // Results come in above the lines listed, or among them, as each day is
@@ -225,6 +225,8 @@ export function TranscriptSearch({
       : listFrom;
   if ((anchor || total === 0) && from !== listFrom) setListFrom(from);
   const listed = listOpen ? lines(from, Math.min(shown, total - from)) : [];
+  const more = Math.min(RESULTS_PER_PAGE, total - from - listed.length);
+  const earlier = Math.min(RESULTS_PER_PAGE, from);
   const firstLine = listed[0]?.key ?? null;
   if (firstLine !== firstListed) setFirstListed(firstLine);
   const focusMovesTo =
@@ -254,11 +256,10 @@ export function TranscriptSearch({
     // A click leaves focus where it was in Safari, and a line with focus
     // holds the list where it is.
     event.currentTarget.focus();
-    const earlier = Math.min(RESULTS_PER_PAGE, from);
     firstNewLine.current = 0;
     setListFrom(from - earlier);
     setFirstListed(null);
-    setShown(listed.length + earlier);
+    setShown((count) => count + earlier);
   };
 
   return (
@@ -328,6 +329,7 @@ export function TranscriptSearch({
                   event.currentTarget.focus();
                   setListOpen((open) => !open);
                   setListFrom(0);
+                  setShown(RESULTS_PER_PAGE);
                 }}
               >
                 {listOpen ? "Hide results" : "Show all results"}
@@ -368,14 +370,14 @@ export function TranscriptSearch({
           data-search-results=""
           className="mt-2 max-h-[min(18rem,40vh)] overflow-y-auto"
         >
-          {from > 0 && (
+          {earlier > 0 && (
             <Button
               type="button"
               size="sm"
               variant="link"
               onClick={showEarlier}
             >
-              Show {Math.min(RESULTS_PER_PAGE, from)} earlier
+              Show {earlier} earlier
             </Button>
           )}
           <ol
@@ -417,10 +419,9 @@ export function TranscriptSearch({
               </li>
             ))}
           </ol>
-          {total > from + listed.length && (
+          {more > 0 && (
             <Button type="button" size="sm" variant="link" onClick={showMore}>
-              Show {Math.min(RESULTS_PER_PAGE, total - from - listed.length)}{" "}
-              more
+              Show {more} more
             </Button>
           )}
         </div>
