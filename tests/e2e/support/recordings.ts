@@ -25,9 +25,20 @@ export const RECORDINGS = [
   "sync-highlight-toggle",
   "transcript",
   "transcript-search",
+  "transcript-search-days",
 ] as const;
 
 export type RecordingName = (typeof RECORDINGS)[number];
+
+/**
+ * The dates of the days of a spec's hearing, where it has more than one. The
+ * spec's recording is the first day, and the setup adds a recording to its
+ * hearing for each other day, which the API refuses unless its
+ * multi_day_hearings flag is on.
+ */
+export const HEARING_DAYS: Partial<Record<RecordingName, readonly string[]>> = {
+  "transcript-search-days": ["2026-11-23", "2026-11-24"],
+};
 
 export const RECORDING_SECONDS = 30;
 
@@ -72,11 +83,18 @@ export function silentWav(seconds: number): Buffer {
   return Buffer.concat([header, Buffer.alloc(dataBytes)]);
 }
 
-// Without an X-Hearing-Id, each upload is a new hearing.
+export interface RecordingUpload {
+  seconds?: number;
+  // Without one, the upload is a new hearing.
+  hearingId?: string;
+  // YYYY-MM-DD. Without one, the API dates the day today, in London.
+  hearingDate?: string;
+}
+
 export async function uploadRecording(
   request: APIRequestContext,
   fileName: string,
-  seconds = RECORDING_SECONDS
+  { seconds = RECORDING_SECONDS, hearingId, hearingDate }: RecordingUpload = {}
 ): Promise<string> {
   const audio = silentWav(seconds);
   const response = await request.post("/api/upload", {
@@ -86,12 +104,32 @@ export async function uploadRecording(
       "X-Upload-Size": String(audio.length),
       "X-Upload-Content-Type": "audio/wav",
       "X-Audio-Duration-Seconds": String(seconds),
+      ...(hearingId && { "X-Hearing-Id": hearingId }),
+      ...(hearingDate && { "X-Hearing-Date": hearingDate }),
     },
     data: audio,
   });
   expect(response.status(), await response.text()).toBe(201);
   const { job } = (await response.json()) as { job: { id: string } };
   return job.id;
+}
+
+/** The ids of the recordings of a spec's hearing, its own first: a new hearing takes that id too. */
+export async function uploadHearing(
+  request: APIRequestContext,
+  name: RecordingName
+): Promise<string[]> {
+  const fileName = recordingFileName(name);
+  const [firstDate, ...otherDates] = HEARING_DAYS[name] ?? [];
+  const hearingId = await uploadRecording(request, fileName, {
+    hearingDate: firstDate,
+  });
+  const others = await Promise.all(
+    otherDates.map((hearingDate) =>
+      uploadRecording(request, fileName, { hearingId, hearingDate })
+    )
+  );
+  return [hearingId, ...others];
 }
 
 const TRANSCRIPT_TIMEOUT_MS = 180_000;
@@ -149,7 +187,7 @@ async function freshRecording(
   name: RecordingName
 ): Promise<string> {
   test.info().setTimeout(test.info().timeout + TRANSCRIPT_TIMEOUT_MS);
-  const id = await uploadRecording(request, recordingFileName(name));
-  await waitForTranscript(request, id);
-  return id;
+  const ids = await uploadHearing(request, name);
+  await Promise.all(ids.map((id) => waitForTranscript(request, id)));
+  return ids[0];
 }

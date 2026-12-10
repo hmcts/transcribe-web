@@ -80,6 +80,19 @@ function searchResults(page: Page) {
     .getByRole("listitem");
 }
 
+function hearingDay(page: Page, day: number) {
+  return page.getByRole("region", { name: new RegExp(`^Day ${day},`) });
+}
+
+async function expectInPlayerAtResult(page: Page, day: number): Promise<void> {
+  await expect(
+    hearingDay(page, day).getByRole("button", { name: "In the player" })
+  ).toBeVisible();
+  await expect(
+    hearingDay(page, day).locator("mark[data-search-current]")
+  ).toBeInViewport();
+}
+
 test.describe("Transcript search", () => {
   test.beforeEach(async ({ page }) => {
     await openRecording(page, "transcript-search");
@@ -225,5 +238,50 @@ test.describe("Transcript search", () => {
     await expect(transcriptMatches(page)).toHaveCount(0);
     await expect(page.getByText(SECOND_SEGMENT)).toBeVisible();
     expect(page.url()).toBe(hearingPage);
+  });
+});
+
+// The setup adds a second day to this hearing (HEARING_DAYS), with the same transcript.
+test.describe("Transcript search across a hearing's days", () => {
+  test("searches every day, says which day each result is on, and opens that day's recording at it", async ({
+    page,
+  }) => {
+    await openRecording(page, "transcript-search-days");
+    await audioLoaded(page);
+    const [firstSpeaker, secondSpeaker] = await speakers(page);
+    await search(page, "speech");
+    await expectCount(page, "Result 1 of 4");
+
+    await searchStrip(page)
+      .getByRole("button", { name: "Show all results" })
+      .click();
+    const results = searchResults(page);
+    await expect(results).toHaveCount(4);
+    const labels = [
+      `Day 1 · 0:04 · ${firstSpeaker}`,
+      `Day 1 · 0:09 · ${secondSpeaker}`,
+      `Day 2 · 0:04 · ${firstSpeaker}`,
+      `Day 2 · 0:09 · ${secondSpeaker}`,
+    ];
+    for (const [place, label] of labels.entries()) {
+      await expect(
+        results.nth(place).getByText(label, { exact: true })
+      ).toBeVisible();
+    }
+
+    await results.nth(2).getByRole("button").click();
+    await expectCount(page, "Result 3 of 4");
+    await expectInPlayerAtResult(page, 2);
+    await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
+
+    await searchStrip(page).getByRole("button", { name: "Next" }).click();
+    await expectCount(page, "Result 4 of 4");
+    await expectInPlayerAtResult(page, 2);
+    await expectCuedAt(page, 9.5 - LEAD_IN_SECONDS);
+
+    await searchStrip(page).getByRole("button", { name: "Next" }).click();
+    await expectCount(page, "Result 1 of 4");
+    await expectInPlayerAtResult(page, 1);
+    await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
   });
 });
