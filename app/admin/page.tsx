@@ -457,8 +457,19 @@ function LegalWordingTab({
                   content={loaded}
                   lists={ownLists ?? []}
                   onListsChanged={async (id) => {
+                    const started = selection;
                     await loadLists();
-                    setSelection(id ? { category: "content-lists", id } : null);
+                    // Only if nothing else was opened meanwhile.
+                    setSelection((now) =>
+                      now &&
+                      now.category === started.category &&
+                      now.id === started.id &&
+                      !!now.isNew === !!started.isNew
+                        ? id
+                          ? { category: "content-lists", id }
+                          : null
+                        : now
+                    );
                   }}
                   selection={selection}
                   onRefresh={() => reload(true)}

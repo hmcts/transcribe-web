@@ -48,7 +48,7 @@ import {
   signedOffText,
   signOffToSend,
 } from "@/lib/sign-off";
-import { BUILT_IN_VALUES } from "@/lib/template-values";
+import { BUILT_IN_PREFIX, BUILT_IN_VALUES } from "@/lib/template-values";
 import {
   type AdminTemplate,
   ANSWER_TYPES,
@@ -1678,9 +1678,15 @@ function AnswerRules({
               <Select
                 value=""
                 // Prefixed: a question's tag can be the name of one of the values.
-                onValueChange={(choice) =>
-                  insert(index, choice.slice(choice.indexOf(":") + 1))
-                }
+                onValueChange={(choice) => {
+                  const name = choice.slice(choice.indexOf(":") + 1);
+                  // A value named as a question is tagged: {{Year}} would print
+                  // that question's answer.
+                  const shadowed =
+                    choice.startsWith("value:") &&
+                    answerable.some((q) => q.tag === name);
+                  insert(index, shadowed ? `${BUILT_IN_PREFIX}${name}` : name);
+                }}
               >
                 <SelectTrigger
                   aria-label={`Add an answer or value to ${label}`}

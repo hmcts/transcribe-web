@@ -318,6 +318,132 @@ describe("Admin area: content lists", () => {
     ).toBeTruthy();
   });
 
+  it("stays on the list opened while another one's item was saving", async () => {
+    const documents: ContentList = {
+      ...HEARINGS,
+      id: "documents",
+      name: "Documents considered",
+      items: [],
+      used_by: [],
+      parts_used_by: {},
+    };
+    serve([FRAMEWORKS, HEARINGS, documents]);
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const served = request.getMockImplementation();
+    let finish: () => void = () => undefined;
+    request.mockImplementation((endpoint: string, options?: RequestInit) =>
+      options?.method === "PUT"
+        ? new Promise((resolve) => {
+            finish = () =>
+              resolve({ data: { ...HEARINGS.items[0] }, status: 200 });
+          })
+        : (served?.(endpoint, options) as ReturnType<typeof request>)
+    );
+    await user.click(screen.getByRole("button", { name: /Save item/ }));
+    await user.click(
+      screen.getByRole("button", { name: "Documents considered" })
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Documents considered" })
+    ).toBeTruthy();
+    const listLoads = () =>
+      request.mock.calls.filter(
+        ([endpoint]) => endpoint === "/admin/document-content/lists"
+      ).length;
+    const before = listLoads();
+    finish();
+    // The save is done once the lists have loaded again.
+    await waitFor(() => expect(listLoads()).toBeGreaterThan(before));
+    expect(
+      screen.getByRole("heading", { name: "Documents considered" })
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Hearing types" })).toBeNull();
+  });
+
+  it("takes the list's name as saved, and locks its open item meanwhile", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const served = request.getMockImplementation();
+    let finish: () => void = () => undefined;
+    request.mockImplementation((endpoint: string, options?: RequestInit) =>
+      options?.method === "PUT" &&
+      endpoint === "/admin/document-content/lists/hearings"
+        ? new Promise((resolve) => {
+            finish = () => resolve({ data: HEARINGS, status: 200 });
+          })
+        : (served?.(endpoint, options) as ReturnType<typeof request>)
+    );
+    const name = screen.getByLabelText("Name") as HTMLInputElement;
+    await user.type(name, " ");
+    await user.click(screen.getByRole("button", { name: /Save list/ }));
+    const form = screen.getByRole("group", { name: "Edit “Video (CVP)”" });
+    // Saving the list loads it again: the item can't be changed meanwhile.
+    expect(
+      within(form)
+        .getByLabelText(/^Title/)
+        .matches(":disabled")
+    ).toBe(true);
+    finish();
+    await waitFor(() => expect(name.value).toBe("Hearing types"));
+    await waitFor(() =>
+      expect(
+        within(form)
+          .getByLabelText(/^Title/)
+          .matches(":disabled")
+      ).toBe(false)
+    );
+  });
+
+  it("keeps a new item as itself though the list could not load again", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    const served = request.getMockImplementation();
+    request.mockImplementation(
+      async (endpoint: string, options?: RequestInit) => {
+        const method = options?.method ?? "GET";
+        if (method === "POST" && endpoint.endsWith("/items"))
+          return {
+            data: { id: "remote", title: "Remote", values: {}, retired: false },
+            status: 201,
+          };
+        if (method === "GET" && endpoint === "/admin/document-content/lists")
+          throw new Error("offline");
+        return served?.(endpoint, options) as ReturnType<typeof request>;
+      }
+    );
+    await user.click(screen.getByRole("button", { name: /Add item/ }));
+    const form = screen.getByRole("group", { name: "New item" });
+    await user.click(within(form).getByLabelText(/^Title/));
+    await user.paste("Remote");
+    await user.click(within(form).getByRole("button", { name: /Save item/ }));
+    // Edited as the item saved, so a second save changes it, not adds another.
+    const saved = await screen.findByRole("group", { name: "Edit “Remote”" });
+    await user.click(within(saved).getByLabelText(/^Retired/));
+    await user.click(within(saved).getByRole("button", { name: /Save item/ }));
+    await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    expect(calls("PUT")[0][0]).toBe(
+      "/admin/document-content/lists/hearings/items/remote"
+    );
+    expect(calls("POST")).toHaveLength(1);
+  });
+
   it("puts items in a new order as a whole", async () => {
     serve();
     const user = userEvent.setup();

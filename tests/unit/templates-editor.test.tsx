@@ -933,6 +933,42 @@ describe("TemplatesEditor", () => {
     );
   });
 
+  it("tells the year apart from a question tagged Year", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          field("Reference", {
+            type: "written",
+            required: false,
+            rules: [{ field: "", answer: "", text: "" }],
+          }),
+          ...UPLOADED.fields.slice(1),
+          field("Year", { label: "Year of the claim" }),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    const add = async (option: string) => {
+      await user.click(
+        within(fields).getByRole("combobox", {
+          name: "Add an answer or value to paragraph 1 of Reference",
+        })
+      );
+      await user.click(await screen.findByRole("option", { name: option }));
+    };
+    await add("Year of the claim");
+    await add("This year");
+    expect(
+      (
+        within(fields).getByLabelText(
+          "Text of paragraph 1 of Reference"
+        ) as HTMLTextAreaElement
+      ).value
+    ).toBe("{{Year}}{{BenchNotes.Year}}");
+  });
+
   it("inserts an answer at the end of a saved paragraph the admin has not clicked into (DIAAT-412)", async () => {
     serve([
       {

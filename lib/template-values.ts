@@ -9,3 +9,7 @@ export const BUILT_IN_VALUES: { value: string; label: string }[] = [
   { value: "Year", label: "This year" },
   { value: "Today", label: "Today's date" },
 ];
+
+/** ``{{BenchNotes.Year}}`` is always the value, though a question is tagged Year
+ * (``{{Year}}`` then prints its answer). */
+export const BUILT_IN_PREFIX = "BenchNotes.";

@@ -111,6 +111,10 @@ export function ContentListEditor({
         list ? updateContentList(list.id, body) : createContentList(body)
       );
       toast.success(`Saved the list “${saved.name}”`);
+      // As saved (trimmed, parts with their ids): nothing left unsaved, though the
+      // editor stays open when the saved name and parts are those it opened with.
+      setName(saved.name);
+      setParts(saved.parts.map((p) => ({ ...p })));
       await onChanged(saved.id);
     } catch (err) {
       failed(err, "Save failed");
@@ -317,6 +321,9 @@ function ContentItems({
   const [unsaved, setUnsaved] = useState(false);
   const [itemBusy, setItemBusy] = useState(false);
   const [moving, setMoving] = useState(false);
+  // The item last saved, as the API gave it back: kept should the list not load again
+  // (a new item then still saves as itself, not as another new one).
+  const [lastSaved, setLastSaved] = useState<ContentListItem | null>(null);
   const busy = disabled || itemBusy || moving;
   useEffect(() => onUnsaved(unsaved), [unsaved, onUnsaved]);
   useEffect(() => onBusy(itemBusy || moving), [itemBusy, moving, onBusy]);
@@ -332,7 +339,10 @@ function ContentItems({
     setEditing(id);
   };
   const edited =
-    editing === "new" ? undefined : list.items.find((i) => i.id === editing);
+    editing === "new"
+      ? undefined
+      : (list.items.find((i) => i.id === editing) ??
+        (lastSaved?.id === editing ? lastSaved : undefined));
 
   async function move(index: number, by: -1 | 1) {
     const order = list.items.map((i) => i.id);
@@ -410,13 +420,15 @@ function ContentItems({
           key={editing}
           list={list}
           item={edited}
+          disabled={disabled || moving}
           onUnsaved={setUnsaved}
           onBusy={setItemBusy}
           onClose={() => edit(null)}
-          onChanged={async (id) => {
+          onChanged={async (saved) => {
             setUnsaved(false);
+            setLastSaved(saved);
             await onChanged(list.id);
-            setEditing(id);
+            setEditing(saved?.id ?? null);
           }}
         />
       )}
@@ -433,6 +445,7 @@ const lines = (text: string) =>
 function ContentItemForm({
   list,
   item,
+  disabled,
   onUnsaved,
   onBusy,
   onClose,
@@ -441,11 +454,13 @@ function ContentItemForm({
   list: ContentList;
   /** Undefined for a new item. */
   item?: ContentListItem;
+  /** While the list saves or its items move: it loads again then. */
+  disabled: boolean;
   onUnsaved: (unsaved: boolean) => void;
   onBusy: (busy: boolean) => void;
   onClose: () => void;
-  /** After a save or delete: the item to keep editing (null: none). */
-  onChanged: (id: string | null) => Promise<void>;
+  /** After a save or delete: the item saved, to keep editing (null: none). */
+  onChanged: (saved: ContentListItem | null) => Promise<void>;
 }) {
   const ids = useId();
   const [title, setTitle] = useState(item?.title ?? "");
@@ -493,7 +508,7 @@ function ContentItemForm({
       );
       toast.success(`Saved “${saved.title}”`);
       setLoaded(current);
-      await onChanged(saved.id);
+      await onChanged(saved);
     } catch (err) {
       failed(err, "Save failed");
     } finally {
@@ -516,7 +531,7 @@ function ContentItemForm({
 
   return (
     <fieldset
-      disabled={saving}
+      disabled={saving || disabled}
       className="space-y-3 rounded-md border bg-muted/30 p-3"
     >
       <legend className="px-1 text-sm font-medium">
