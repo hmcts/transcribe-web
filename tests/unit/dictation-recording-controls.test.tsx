@@ -74,10 +74,7 @@ const finished = (
 function renderDictation(props: SpeechDemoProps = {}) {
   const onTranscriptChange = vi.fn();
   const view = () => (
-    <LiveDictation
-      onTranscriptChange={onTranscriptChange}
-      {...props}
-    />
+    <LiveDictation onTranscriptChange={onTranscriptChange} {...props} />
   );
   const { rerender, unmount } = render(view());
   return {
