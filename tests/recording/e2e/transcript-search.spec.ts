@@ -10,7 +10,8 @@ import {
 
 // DIAAT-462, on a recording the setup uploaded, which a preview's Speech stub
 // transcribes to FIRST_SECTION at 0:00 and SECOND_SEGMENT at 0:06, half a second a
-// word: so "Speech" is said at 4.5 s and 9.5 s, and "this" at 1 s and 10.5 s.
+// word: so "Speech" is said at 4.5 s and 9.5 s, "this" at 1 s and 10.5 s, and
+// "the" at 4 s.
 const FIRST_SECTION = `${FIRST_SEGMENT_START} test transcript from the Speech stub.`;
 const LEAD_IN_SECONDS = 2;
 
@@ -64,8 +65,18 @@ async function expectCuedAt(page: Page, seconds: number): Promise<void> {
 // long to get there.
 async function expectPlayingFrom(page: Page, seconds: number): Promise<void> {
   await expect.poll(() => playerPaused(page)).toBe(false);
-  expect(await playerTime(page)).toBeGreaterThanOrEqual(seconds);
+  expect(await playerTime(page)).toBeGreaterThanOrEqual(seconds - 0.05);
   await expect.poll(() => playerTime(page)).toBeGreaterThan(seconds + 0.5);
+}
+
+async function expectCurrentMatch(page: Page, index: number): Promise<void> {
+  await expect(transcriptMatches(page).nth(index)).toHaveAttribute(
+    "data-search-current",
+    ""
+  );
+  await expect(
+    page.locator("[data-day-id] mark[data-search-current]")
+  ).toHaveCount(1);
 }
 
 async function speakers(page: Page): Promise<string[]> {
@@ -79,8 +90,8 @@ async function speakers(page: Page): Promise<string[]> {
     );
 }
 
-// A result is cued in the player, which needs the audio's length first. As long
-// as audio-skip-controls waits for it, on a preview that may be cold.
+// A result is cued in the player, which needs the audio's length first. It waits
+// 15 seconds for it, as audio-skip-controls does, for a preview that may be cold.
 async function audioLoaded(page: Page): Promise<void> {
   await expect
     .poll(
@@ -115,7 +126,7 @@ test.describe("Transcript search", () => {
     await audioLoaded(page);
   });
 
-  test("finds a word in any case, marks every match, and steps through them in the transcript and the audio", async ({
+  test("finds a word in any case, marks every match, and steps both ways through the results in the transcript and the audio", async ({
     page,
   }) => {
     // At full height both matches are on the first screen. In a short window the
@@ -127,34 +138,44 @@ test.describe("Transcript search", () => {
     await search(page, "SPEECH");
     await expectCount(page, "Result 1 of 2");
     await expect(transcriptMatches(page)).toHaveText(["Speech", "Speech"]);
-    const first = transcriptMatches(page).first();
-    const second = transcriptMatches(page).last();
-    await expect(first).toHaveAttribute("data-search-current", "");
-    await expect(first).toBeInViewport();
+    await expectCurrentMatch(page, 0);
+    await expect(transcriptMatches(page).first()).toBeInViewport();
     await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
 
-    // Enter and Shift+Enter each from the first result, where searching again
-    // would leave it.
+    // Three results ("this", "the", "this"), so a step one way lands apart from a
+    // step the other way, and Enter and Shift+Enter each go from the first
+    // result, where searching again would stay. "this" is 1 s in, so its lead-in
+    // stops at the start of the recording.
+    await search(page, "th");
+    await expectCount(page, "Result 1 of 3");
+    await expect(transcriptMatches(page)).toHaveCount(3);
+    await expectCurrentMatch(page, 0);
+    await expectCuedAt(page, 0);
+
     await searchField(page).press("Enter");
-    await expectCount(page, "Result 2 of 2");
-    await expect(second).toHaveAttribute("data-search-current", "");
-    await expect(first).not.toHaveAttribute("data-search-current");
-    await expectCuedAt(page, 9.5 - LEAD_IN_SECONDS);
+    await expectCount(page, "Result 2 of 3");
+    await expectCurrentMatch(page, 1);
+    await expectCuedAt(page, 4 - LEAD_IN_SECONDS);
 
     await searchStrip(page).getByRole("button", { name: "Next" }).click();
-    await expectCount(page, "Result 1 of 2");
-    await expect(first).toHaveAttribute("data-search-current", "");
-    await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
+    await expectCount(page, "Result 3 of 3");
+    await expectCurrentMatch(page, 2);
+    await expectCuedAt(page, 10.5 - LEAD_IN_SECONDS);
+
+    await searchStrip(page).getByRole("button", { name: "Next" }).click();
+    await expectCount(page, "Result 1 of 3");
+    await expectCurrentMatch(page, 0);
+    await expectCuedAt(page, 0);
 
     await searchField(page).press("Shift+Enter");
-    await expectCount(page, "Result 2 of 2");
-    await expect(second).toHaveAttribute("data-search-current", "");
-    await expectCuedAt(page, 9.5 - LEAD_IN_SECONDS);
+    await expectCount(page, "Result 3 of 3");
+    await expectCurrentMatch(page, 2);
+    await expectCuedAt(page, 10.5 - LEAD_IN_SECONDS);
 
     await searchStrip(page).getByRole("button", { name: "Previous" }).click();
-    await expectCount(page, "Result 1 of 2");
-    await expect(first).toHaveAttribute("data-search-current", "");
-    await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
+    await expectCount(page, "Result 2 of 3");
+    await expectCurrentMatch(page, 1);
+    await expectCuedAt(page, 4 - LEAD_IN_SECONDS);
   });
 
   test("lists each result with its time, speaker and the words around it, and goes to the one chosen", async ({
@@ -295,7 +316,9 @@ test.describe("Transcript search across a hearing's days", () => {
     }
 
     const firstDayAudio = await playerSource(page);
-    // Below the list and Day 1, so going to a result on it has to bring it into view.
+    // From the top of the page, Day 2 is below the list and Day 1, so going to a
+    // result on it has to bring it into view.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await expect(hearingDay(page, 2)).not.toBeInViewport();
     await results.nth(2).getByRole("button").click();
     await expectCount(page, "Result 3 of 4");

@@ -33,7 +33,7 @@ export type RecordingName = (typeof RECORDINGS)[number];
 /**
  * The dates of the days of a spec's hearing, where it has more than one. The
  * spec's recording is the first day, and the setup adds a recording to its
- * hearing for each other day while the API takes them (hearingDaysOn). It
+ * hearing for each other day while the API takes them (hearingDaysFlag). It
  * refuses them with its multi_day_hearings flag off, and the spec skips: the
  * other specs need not wait on a flag they do not use.
  */
@@ -125,7 +125,9 @@ export async function uploadHearing(
   const hearingId = await uploadRecording(request, fileName, {
     hearingDate: firstDate,
   });
-  if (otherDates.length === 0 || !(await hearingDaysOn(request))) {
+  // Flags it cannot read leave the hearing one day: every journey waits on this
+  // setup, and only the two-day search needs the flag.
+  if (otherDates.length === 0 || (await hearingDaysFlag(request)) !== true) {
     return [hearingId];
   }
   const others = await Promise.all(
@@ -140,16 +142,28 @@ export const HEARING_DAYS_OFF =
   "This preview's API has days of a hearing off (its multi_day_hearings flag)";
 
 /**
- * Whether the API takes further days of a hearing. The deployment sets its
- * multi_day_hearings flag, and a system administrator can change it in Admin.
+ * Whether the API takes further days of a hearing, or null if its flags cannot
+ * be read. The deployment sets its multi_day_hearings flag, and a system
+ * administrator can change it in Admin.
  */
+async function hearingDaysFlag(
+  request: APIRequestContext
+): Promise<boolean | null> {
+  const response = await request.get("/api/flags");
+  if (!response.ok()) return null;
+  const flags = (await response.json().catch(() => null)) as {
+    multi_day_hearings?: boolean;
+  } | null;
+  return flags ? flags.multi_day_hearings === true : null;
+}
+
+/** For the spec that needs the flag, which fails if the flags cannot be read. */
 export async function hearingDaysOn(
   request: APIRequestContext
 ): Promise<boolean> {
-  const response = await request.get("/api/flags");
-  expect(response.status(), await response.text()).toBe(200);
-  const flags = (await response.json()) as { multi_day_hearings?: boolean };
-  return flags.multi_day_hearings === true;
+  const on = await hearingDaysFlag(request);
+  expect(on, "the API's flags, from GET /api/flags").not.toBeNull();
+  return on === true;
 }
 
 const TRANSCRIPT_TIMEOUT_MS = 180_000;
