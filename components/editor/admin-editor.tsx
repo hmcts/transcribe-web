@@ -22,6 +22,9 @@ interface AdminEditorProps {
   className?: string;
   /** The id of the label naming the text box, for screen readers. */
   labelledBy?: string;
+  /** Read-only: a disabled fieldset disables the toolbar's buttons, but does not reach
+   * the text itself (a contenteditable). */
+  disabled?: boolean;
 }
 
 type MarkdownStorage = {
@@ -40,8 +43,10 @@ export function AdminEditor({
   onChange,
   className,
   labelledBy,
+  disabled = false,
 }: AdminEditorProps) {
   const editor = useEditor({
+    editable: !disabled,
     editorProps: {
       attributes: {
         role: "textbox",
@@ -82,6 +87,10 @@ export function AdminEditor({
       }
     }
   }, [editor, value]);
+
+  useEffect(() => {
+    if (editor && editor.isEditable === disabled) editor.setEditable(!disabled, false);
+  }, [editor, disabled]);
 
   const toggleHeading = useCallback(
     (level: 1 | 2 | 3) => {

@@ -5,6 +5,7 @@ import {
   fromDraftFormData,
   hasRestorableWork,
   hasWork,
+  inOneSection,
   type RecordDraftWork,
 } from "@/lib/record-draft";
 
@@ -237,5 +238,29 @@ describe("the record page's draft (DIAAT-414)", () => {
         templateRevision: "r1",
       }).template
     ).toEqual({ id: "t1", values: {}, revision: "r1" });
+  });
+});
+
+describe("inOneSection: a transcript dictated without a template", () => {
+  const entry = (text: string) => ({ speaker: "Judge", text, timestamp: "00:00" });
+
+  it("joins a retired IAC draft's sections in their order, whatever the order saved", () => {
+    expect(
+      inOneSection({
+        facts: [entry("F")],
+        evidence: [entry("E")],
+        background: [entry("B")],
+      })
+    ).toEqual({ background: [entry("B"), entry("E"), entry("F")] });
+  });
+
+  it("keeps a general draft's one section as it is, and anything else after it", () => {
+    expect(inOneSection({ background: [entry("B")] })).toEqual({
+      background: [entry("B")],
+    });
+    expect(
+      inOneSection({ other: [entry("O")], background: [entry("B")] })
+    ).toEqual({ background: [entry("B"), entry("O")] });
+    expect(inOneSection({})).toEqual({ background: [] });
   });
 });

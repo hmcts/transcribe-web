@@ -67,6 +67,7 @@ import {
   fitToTemplate,
   fromDraftFormData,
   hasRestorableWork,
+  inOneSection,
   hasTranscript,
   hasWork,
   type RecordDraftWork,
@@ -551,8 +552,13 @@ export default function RecordPage() {
               onClick: () => {
                 closeOffer();
                 const restored = fromDraftFormData(draft.form_data);
-                setSectionedTranscript(draft.transcript);
-                setRestoredTranscript(draft.transcript);
+                // Without a template, one section: a retired IAC draft's three are
+                // joined in their order (fitting would put the other two first).
+                const transcript = restored.template
+                  ? draft.transcript
+                  : inOneSection(draft.transcript ?? {});
+                setSectionedTranscript(transcript);
+                setRestoredTranscript(transcript);
                 setSpeechDemoKey(k => k + 1);
                 if (restored.notes !== null) {
                   setEditorContent(restored.notes);

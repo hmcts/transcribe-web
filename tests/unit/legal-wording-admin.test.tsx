@@ -180,6 +180,40 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     });
   });
 
+  it("makes Long text read-only while the item saves, as the other fields are", async () => {
+    let finishSave: () => void = () => undefined;
+    serve(
+      [FRAMEWORKS],
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        })
+    );
+    const { user, form } = await openItem("Credibility");
+    const content = await within(form).findByRole("textbox", {
+      name: /^Content/,
+    });
+    expect(content.getAttribute("contenteditable")).toBe("true");
+
+    await user.click(within(form).getByRole("button", { name: /Save item/ }));
+    await waitFor(() =>
+      expect(content.getAttribute("contenteditable")).toBe("false")
+    );
+    expect(
+      within(form).getByRole("button", { name: "Undo" }).matches(":disabled")
+    ).toBe(true);
+
+    finishSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole("group", { name: "Edit “Credibility”" })
+        ).getByRole("textbox", { name: /^Content/ }).getAttribute("contenteditable")
+      ).toBe("true")
+    );
+  });
+
   it.each([
     [
       "jurisdiction_not_available",

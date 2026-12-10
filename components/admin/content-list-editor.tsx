@@ -573,6 +573,7 @@ function ContentItemForm({
             // document prints (headings, lists, citations, quotations).
             <AdminEditor
               labelledBy={`${ids}-${part.id}-label`}
+              disabled={saving || disabled}
               className="rounded-md border p-2"
               value={values[part.id] ?? ""}
               onChange={(text) =>

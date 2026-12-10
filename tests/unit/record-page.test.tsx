@@ -210,9 +210,10 @@ describe("Live draft restore", () => {
       fireEvent.click(screen.getByRole("button", { name: /restore/i }));
     });
 
-    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual(
-      TEST_TRANSCRIPT
-    );
+    // Without a template: its one section (the empty others dropped).
+    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual({
+      background: TEST_TRANSCRIPT.background,
+    });
   });
 
   it("reports a restore only when the user restores the draft (OBS-4)", async () => {
@@ -320,9 +321,29 @@ describe("Live draft restore", () => {
       fireEvent.click(await screen.findByRole("button", { name: /restore/i }));
     });
 
-    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual(dictated);
+    // Joined in the order dictated: Background, then Evidence, then Facts.
+    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual({
+      background: [...dictated.background, ...dictated.evidence, ...dictated.facts],
+    });
     expect(lastSpeechDemoProps.current.sections).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /copy text/i })).toBeTruthy();
+
+    // And copied in that order.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /copy text/i }));
+      });
+      await waitFor(() => expect(writeText).toHaveBeenCalled());
+      const copied = String(writeText.mock.calls[0][0]);
+      expect(copied.indexOf("Background")).toBeGreaterThanOrEqual(0);
+      expect(copied.indexOf("Background")).toBeLessThan(copied.indexOf("Evidence"));
+      expect(copied.indexOf("Evidence")).toBeLessThan(copied.indexOf("Facts"));
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("does not offer a draft holding only the retired hearing form's details", async () => {
@@ -1643,6 +1664,8 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
       fireEvent.click(await screen.findByRole("button", { name: /restore/i }));
     });
 
-    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual(TEST_TRANSCRIPT);
+    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual({
+      background: TEST_TRANSCRIPT.background,
+    });
   });
 });

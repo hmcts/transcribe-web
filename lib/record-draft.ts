@@ -1,5 +1,8 @@
 import {
+  IAC_SECTIONS,
   type SectionedTranscript,
+  SINGLE_SECTION,
+  sectionEntries,
   transcriptSize,
 } from "@/components/audio/dictation/types";
 import { normalizeOptionalEditorText } from "@/lib/editor-contracts";
@@ -108,6 +111,27 @@ export function fromDraftFormData(saved: DraftFormData | null | undefined): {
             }),
           }
         : null,
+  };
+}
+
+/** A transcript dictated without a template, as the page's one section now holds it.
+ * A draft of the retired IAC hearing form kept Background, Evidence and Facts apart:
+ * they are joined in that order, as the judge dictated and the form printed them. */
+export function inOneSection(
+  transcript: SectionedTranscript
+): SectionedTranscript {
+  const [only] = SINGLE_SECTION;
+  const iacKeys = new Set<string>(IAC_SECTIONS.map((section) => section.key));
+  const others = Object.entries(transcript).flatMap(([key, entries]) =>
+    iacKeys.has(key) ? [] : (entries ?? [])
+  );
+  return {
+    [only.key]: [
+      ...IAC_SECTIONS.flatMap((section) =>
+        sectionEntries(transcript, section.key)
+      ),
+      ...others,
+    ],
   };
 }
 
