@@ -51,9 +51,21 @@ function playerPaused(page: Page): Promise<boolean> {
   return page.evaluate(() => document.querySelector("audio")?.paused ?? true);
 }
 
+function playerSource(page: Page): Promise<string> {
+  return page.evaluate(() => document.querySelector("audio")?.currentSrc ?? "");
+}
+
 async function expectCuedAt(page: Page, seconds: number): Promise<void> {
   await expect.poll(() => playerTime(page)).toBeCloseTo(seconds, 1);
   expect(await playerPaused(page)).toBe(true);
+}
+
+// Read as soon as it plays: from the start of the recording, it would take that
+// long to get there.
+async function expectPlayingFrom(page: Page, seconds: number): Promise<void> {
+  await expect.poll(() => playerPaused(page)).toBe(false);
+  expect(await playerTime(page)).toBeGreaterThanOrEqual(seconds);
+  await expect.poll(() => playerTime(page)).toBeGreaterThan(seconds + 0.5);
 }
 
 async function speakers(page: Page): Promise<string[]> {
@@ -67,11 +79,13 @@ async function speakers(page: Page): Promise<string[]> {
     );
 }
 
-// A result is cued in the player, which needs the audio's length first.
+// A result is cued in the player, which needs the audio's length first. As long
+// as audio-skip-controls waits for it, on a preview that may be cold.
 async function audioLoaded(page: Page): Promise<void> {
   await expect
-    .poll(() =>
-      page.evaluate(() => document.querySelector("audio")?.duration ?? 0)
+    .poll(
+      () => page.evaluate(() => document.querySelector("audio")?.duration ?? 0),
+      { timeout: 15_000 }
     )
     .toBeGreaterThan(0);
 }
@@ -104,6 +118,12 @@ test.describe("Transcript search", () => {
   test("finds a word in any case, marks every match, and steps through them in the transcript and the audio", async ({
     page,
   }) => {
+    // At full height both matches are on the first screen. In a short window the
+    // transcript starts below it, so going to the first match has to bring it
+    // into view.
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await expect(page.getByText(FIRST_SECTION)).not.toBeInViewport();
+
     await search(page, "SPEECH");
     await expectCount(page, "Result 1 of 2");
     await expect(transcriptMatches(page)).toHaveText(["Speech", "Speech"]);
@@ -113,23 +133,28 @@ test.describe("Transcript search", () => {
     await expect(first).toBeInViewport();
     await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
 
-    await searchStrip(page).getByRole("button", { name: "Next" }).click();
+    // Enter and Shift+Enter each from the first result, where searching again
+    // would leave it.
+    await searchField(page).press("Enter");
     await expectCount(page, "Result 2 of 2");
     await expect(second).toHaveAttribute("data-search-current", "");
     await expect(first).not.toHaveAttribute("data-search-current");
     await expectCuedAt(page, 9.5 - LEAD_IN_SECONDS);
 
-    await searchField(page).press("Enter");
+    await searchStrip(page).getByRole("button", { name: "Next" }).click();
     await expectCount(page, "Result 1 of 2");
+    await expect(first).toHaveAttribute("data-search-current", "");
     await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
 
     await searchField(page).press("Shift+Enter");
     await expectCount(page, "Result 2 of 2");
+    await expect(second).toHaveAttribute("data-search-current", "");
     await expectCuedAt(page, 9.5 - LEAD_IN_SECONDS);
 
     await searchStrip(page).getByRole("button", { name: "Previous" }).click();
     await expectCount(page, "Result 1 of 2");
     await expect(first).toHaveAttribute("data-search-current", "");
+    await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
   });
 
   test("lists each result with its time, speaker and the words around it, and goes to the one chosen", async ({
@@ -179,9 +204,7 @@ test.describe("Transcript search", () => {
     await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
 
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    await expect
-      .poll(() => playerTime(page))
-      .toBeGreaterThan(4.5 - LEAD_IN_SECONDS + 0.5);
+    await expectPlayingFrom(page, 4.5 - LEAD_IN_SECONDS);
     await page.getByRole("button", { name: "Pause", exact: true }).click();
     await expect.poll(() => playerPaused(page)).toBe(true);
 
@@ -202,9 +225,7 @@ test.describe("Transcript search", () => {
     // Back to the first result while playing: only its cue can put the player
     // behind where it was, and it plays on from there.
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    await expect
-      .poll(() => playerTime(page))
-      .toBeGreaterThan(9.5 - LEAD_IN_SECONDS + 0.5);
+    await expectPlayingFrom(page, 9.5 - LEAD_IN_SECONDS);
     await searchStrip(page).getByRole("button", { name: "Previous" }).click();
     await expectCount(page, "Result 1 of 2");
     await expect
@@ -243,7 +264,8 @@ test.describe("Transcript search", () => {
   });
 });
 
-// The setup adds a second day to this hearing (HEARING_DAYS), with the same transcript.
+// The setup adds a second day to this hearing (HEARING_DAYS), with the same transcript
+// and audio: only the player's source tells the days' recordings apart.
 test.describe("Transcript search across a hearing's days", () => {
   test("searches every day, says which day each result is on, and opens that day's recording at it", async ({
     page,
@@ -272,9 +294,13 @@ test.describe("Transcript search across a hearing's days", () => {
       ).toBeVisible();
     }
 
+    const firstDayAudio = await playerSource(page);
+    // Below the list and Day 1, so going to a result on it has to bring it into view.
+    await expect(hearingDay(page, 2)).not.toBeInViewport();
     await results.nth(2).getByRole("button").click();
     await expectCount(page, "Result 3 of 4");
     await expectInPlayerAtResult(page, 2);
+    await expect.poll(() => playerSource(page)).not.toBe(firstDayAudio);
     await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
 
     await searchStrip(page).getByRole("button", { name: "Next" }).click();
@@ -285,6 +311,7 @@ test.describe("Transcript search across a hearing's days", () => {
     await searchStrip(page).getByRole("button", { name: "Next" }).click();
     await expectCount(page, "Result 1 of 4");
     await expectInPlayerAtResult(page, 1);
+    await expect.poll(() => playerSource(page)).toBe(firstDayAudio);
     await expectCuedAt(page, 4.5 - LEAD_IN_SECONDS);
   });
 });
