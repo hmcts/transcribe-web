@@ -16,8 +16,7 @@ import {
 } from "@/lib/templates-api";
 import { waitForToastsToGo } from "../toast-helpers";
 
-// DIAAT-344: in a jurisdiction without the decision template, a judge chooses one of
-// its uploaded templates and fills that template's own Hearing Details form, then
+// DIAAT-344: a judge chooses one of the jurisdiction's uploaded templates and fills that template's own Hearing Details form, then
 // submits the hearing. With none, the page works as before: copy the text out.
 
 const mockFetchTemplates = vi.hoisted(() => vi.fn());
@@ -26,10 +25,14 @@ const lastSpeechDemoProps = vi.hoisted(() => ({ current: null as any }));
 const mockRouterPush = vi.hoisted(() => vi.fn());
 const signedIn = vi.hoisted(() => ({ user: null as { email: string } | null }));
 
+let mockJurisdiction: "IAC" | "ET" = "ET";
+
 waitForToastsToGo();
 
 vi.mock("@/providers/jurisdiction", async () =>
-  (await import("../jurisdiction-helpers")).mockJurisdictionModule(() => "ET")
+  (await import("../jurisdiction-helpers")).mockJurisdictionModule(
+    () => mockJurisdiction
+  )
 );
 vi.mock("@/lib/templates-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/templates-api")>()),
@@ -56,9 +59,6 @@ vi.mock("@/components/audio/dictation", () => ({
     lastSpeechDemoProps.current = props;
     return <div>Transcript area</div>;
   },
-}));
-vi.mock("@/lib/document-content-api", () => ({
-  fetchUserDocumentContent: vi.fn(),
 }));
 vi.mock("@/lib/admin-access", () => ({
   getAdminAccessStatus: vi.fn().mockResolvedValue("unauthorised"),
@@ -193,6 +193,7 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
     signedIn.user = null;
+    mockJurisdiction = "ET";
   });
 
   it("works as before without templates: no form, copy the text out", async () => {
@@ -224,7 +225,7 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       "/api/live-transcription/submission"
     );
-    // Past Front Door's WAF, as the decision's submission (DIAAT-322).
+    // Past Front Door's WAF (DIAAT-322).
     expect(fetchMock.mock.calls[0][1].headers["Content-Type"]).toBe(
       "application/octet-stream"
     );
@@ -238,6 +239,15 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     });
     expect(body).not.toHaveProperty("form_data");
     await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/decisions"));
+  });
+
+  it("offers the IAC its uploaded templates too, its own hearing form being retired", async () => {
+    mockJurisdiction = "IAC";
+    await renderPage([JUDGMENT]);
+
+    expect(await screen.findByText("Hearing details")).toBeTruthy();
+    expect(screen.getByText("Judgment (England and Wales)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /submit hearing/i })).toBeTruthy();
   });
 
   it("names each required field left empty and does not submit", async () => {

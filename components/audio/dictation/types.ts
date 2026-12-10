@@ -38,7 +38,6 @@ export interface SpeechDemoProps {
   onExit?: () => void;
   headerSubtitle?: string;
   exitLabel?: string;
-  hideForm?: boolean;
   recordingActive?: boolean;
   onToggleRecording?: () => void;
   activeSection?: TranscriptSection;
@@ -57,8 +56,8 @@ export interface SpeechDemoProps {
    * warning banner; otherwise this component renders its own.
    */
   onSpeechSessionChange?: (report: SpeechSessionReport) => void;
-  /** The sections dictated into, in order (DIAAT-416): the IAC decision's unless the
-   * page gives a template's. */
+  /** The sections dictated into, in order (DIAAT-416): Background, Evidence and
+   * Facts (the speech demo's) unless the page gives a template's. */
   sections?: DictationSection[];
 }
 

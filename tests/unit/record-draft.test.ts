@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { defaultFormValues } from "@/components/audio/dictation/formData";
 import {
   draftFormData,
   fitToTemplate,
   fromDraftFormData,
+  hasRestorableWork,
   hasWork,
   type RecordDraftWork,
 } from "@/lib/record-draft";
 
-// DIAAT-414: the record page's draft keeps the hearing details, notes and a
-// template's answers, as well as the transcript.
+// DIAAT-414: the record page's draft keeps the notes and a template's answers,
+// as well as the transcript.
 
 const NOTES = "<p>Default notes</p>";
 const BLANK: RecordDraftWork = {
   transcript: { background: [], evidence: [], facts: [] },
-  formData: defaultFormValues,
   notes: NOTES,
   defaultNotes: NOTES,
   templateId: null,
@@ -22,21 +21,19 @@ const BLANK: RecordDraftWork = {
 };
 
 describe("the record page's draft (DIAAT-414)", () => {
-  it("has nothing to save on an untouched page, or with only the judge's own name", () => {
+  it("has nothing to save on an untouched page", () => {
     expect(hasWork(BLANK)).toBe(false);
-    expect(
-      hasWork({
-        ...BLANK,
-        formData: { ...defaultFormValues, judgeName: "Judge Smith" },
-      })
-    ).toBe(false);
   });
 
   it("has work to save once anything is entered", () => {
     expect(
       hasWork({
         ...BLANK,
-        formData: { ...defaultFormValues, appellantName: "A Person" },
+        transcript: {
+          background: [
+            { speaker: "Judge", text: "Heard.", timestamp: "10:00" },
+          ],
+        },
       })
     ).toBe(true);
     expect(hasWork({ ...BLANK, notes: "<p>Credibility</p>" })).toBe(true);
@@ -54,35 +51,76 @@ describe("the record page's draft (DIAAT-414)", () => {
   });
 
   it("keeps the notes and template answers only when there are any, and splits them back", () => {
-    expect(draftFormData(BLANK)).toEqual(defaultFormValues);
+    expect(draftFormData(BLANK)).toEqual({});
 
     const work = {
       ...BLANK,
-      formData: { ...defaultFormValues, appellantName: "A Person" },
       notes: "<p>Credibility</p>",
       templateId: "t1",
       templateValues: { Reference: "1/2026" },
     };
     const saved = draftFormData(work);
-    expect(saved).toMatchObject({
-      appellantName: "A Person",
+    expect(saved).toEqual({
       notes: "<p>Credibility</p>",
       template: { id: "t1", values: { Reference: "1/2026" } },
     });
 
     expect(fromDraftFormData(saved)).toEqual({
-      formData: work.formData,
       notes: "<p>Credibility</p>",
       template: { id: "t1", values: { Reference: "1/2026" } },
     });
   });
 
-  it("reads a draft saved before DIAAT-414: hearing details only, over the blank form", () => {
+  it("reads past the retired IAC hearing form's details in an older draft, keeping its notes", () => {
+    const saved = {
+      appellantName: "A Person",
+      hearingType: "cvp",
+      legalIssues: ["credibility"],
+      judgeName: "Judge Smith",
+      notes: "<h3>Background</h3><ul><li><p>Arrived 2019</p></li></ul>",
+    };
+    expect(fromDraftFormData(saved)).toEqual({
+      notes: "<h3>Background</h3><ul><li><p>Arrived 2019</p></li></ul>",
+      template: null,
+    });
     expect(fromDraftFormData({ appellantName: "A Person" })).toEqual({
-      formData: { ...defaultFormValues, appellantName: "A Person" },
       notes: null,
       template: null,
     });
+    // Nothing, or something malformed: nothing to restore, and no error.
+    expect(fromDraftFormData(undefined)).toEqual({
+      notes: null,
+      template: null,
+    });
+    expect(fromDraftFormData({ notes: 3, template: "t1" } as never)).toEqual({
+      notes: null,
+      template: null,
+    });
+  });
+
+  it("offers a draft for restore only when the page can restore something of it", () => {
+    const empty = { background: [], evidence: [], facts: [] };
+    // The retired IAC hearing form's details alone: nothing to restore.
+    expect(hasRestorableWork(empty, { appellantName: "A Person" })).toBe(false);
+    expect(hasRestorableWork(empty, {})).toBe(false);
+    expect(hasRestorableWork(null, null)).toBe(false);
+    // Its dictation, in the IAC's sections, which the page fits to its own.
+    expect(
+      hasRestorableWork(
+        {
+          background: [],
+          evidence: [{ speaker: "Judge", text: "Heard.", timestamp: "10:00" }],
+          facts: [],
+        },
+        { appellantName: "A Person", legalIssues: ["credibility"] }
+      )
+    ).toBe(true);
+    expect(hasRestorableWork(empty, { notes: "<p>Credibility</p>" })).toBe(
+      true
+    );
+    expect(
+      hasRestorableWork(empty, { template: { id: "t1", values: {} } })
+    ).toBe(true);
   });
 
   it("fits restored answers to their template as it is now", () => {

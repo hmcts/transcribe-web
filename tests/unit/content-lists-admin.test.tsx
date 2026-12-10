@@ -10,8 +10,8 @@ import { ME } from "../access-helpers";
 import { DT } from "../jurisdiction-helpers";
 
 // Content lists: a jurisdiction's Legal Text Manager keeps lists of wording its
-// templates choose from and print (Hearing types, Documents considered...), with parts
-// and items of their own, and no release.
+// templates choose from and print (Legal frameworks, Hearing types, Documents
+// considered...), with parts and items of their own, and no release. None is built in.
 
 let mockContext = jurisdictionContextValue(DT);
 const mockPersona: MeResponse = ME.legalTextManager;
@@ -46,28 +46,9 @@ Element.prototype.hasPointerCapture ??= vi.fn(() => false);
 Element.prototype.releasePointerCapture ??= vi.fn();
 Element.prototype.setPointerCapture ??= vi.fn();
 
-// A jurisdiction without the decision template: its legal frameworks and its lists.
-const WORDING = {
-  jurisdiction: { code: "DT", name: "Decision Tribunal" },
-  has_legal_wording: true,
-  decision_template: false,
-  hearing_types: [],
-  legal_frameworks: [
-    {
-      id: "credibility",
-      title: "Credibility",
-      rank: 1,
-      content: "Credibility text",
-      issues: [],
-    },
-  ],
-  anonymity: { statuses: [] },
-};
-
 const HEARINGS: ContentList = {
   id: "hearings",
   name: "Hearing types",
-  built_in: false,
   parts: [
     { id: "wording", name: "Wording", tag: "Wording", kind: "long_text" },
     { id: "rooms", name: "Rooms", tag: "Rooms", kind: "lines" },
@@ -88,22 +69,19 @@ const HEARINGS: ContentList = {
 const FRAMEWORKS: ContentList = {
   id: "legal_frameworks",
   name: "Legal frameworks",
-  built_in: true,
   parts: [],
   items: [],
   used_by: [],
   parts_used_by: {},
 };
 
-/** A fake of the API: the wording, the lists, and each change to them. */
+/** A fake of the API: the lists, and each change to them. */
 function serve(lists: ContentList[] = [FRAMEWORKS, HEARINGS]) {
   let current = lists;
   request.mockImplementation(
     async (endpoint: string, options?: RequestInit) => {
       const method = options?.method ?? "GET";
       if (/\/templates$/.test(endpoint)) return { data: [], status: 200 };
-      if (endpoint === "/admin/document-content")
-        return { data: WORDING, status: 200 };
       if (endpoint === "/admin/document-content/lists" && method === "GET")
         return { data: { lists: current }, status: 200 };
       if (endpoint === "/admin/document-content/lists" && method === "POST") {
@@ -111,8 +89,7 @@ function serve(lists: ContentList[] = [FRAMEWORKS, HEARINGS]) {
         const created: ContentList = {
           id: "documents",
           name: body.name,
-          built_in: false,
-          parts: body.parts.map(
+                  parts: body.parts.map(
             (p: { name: string; kind: string }, i: number) => ({
               ...p,
               id: `p${i}`,
@@ -167,13 +144,11 @@ describe("Admin area: content lists", () => {
     const user = userEvent.setup();
     render(<AdminPage />);
 
-    // Its own lists only: the built-in ones are edited in their own sections.
-    await user.click(
-      await screen.findByRole("button", { name: "Hearing types" })
-    );
+    // Every list is its own, Legal frameworks too.
     expect(
-      screen.queryByRole("button", { name: "Legal frameworks" })
-    ).toBeNull();
+      await screen.findByRole("button", { name: "Legal frameworks" })
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Hearing types" }));
     expect(
       screen.getByText(/Templates choose from this list: “DT decision”/)
     ).toBeTruthy();
@@ -484,18 +459,38 @@ describe("Admin area: content lists", () => {
 
   it("shows no lists against an API from before them", async () => {
     request.mockImplementation(async (endpoint: string) => {
-      if (endpoint === "/admin/document-content")
-        return { data: WORDING, status: 200 };
       if (endpoint === "/admin/document-content/lists")
         return { error: "Not Found", status: 404 };
       return { data: [], status: 200 };
     });
     render(<AdminPage />);
 
-    expect(
-      await screen.findByRole("button", { name: "Credibility" })
-    ).toBeTruthy();
-    expect(screen.queryByText("Content lists")).toBeNull();
+    expect(await screen.findByText("Select a list")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps the lists it has when they fail to load again, and says so", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<AdminPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const form = screen.getByRole("group", { name: "Edit “Video (CVP)”" });
+    request.mockImplementation(async (_endpoint: string, options?: RequestInit) =>
+      options?.method === "PUT"
+        ? { data: { id: "cvp", title: "Video (CVP)", values: {}, retired: false }, status: 200 }
+        : { error: "HTTP error! status: 500", status: 500 }
+    );
+    await user.click(within(form).getByRole("button", { name: /Save item/ }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("HTTP error! status: 500")
+    );
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Hearing types" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

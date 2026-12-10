@@ -27,11 +27,11 @@ export const ET: CurrentJurisdiction = {
   wording: {},
 };
 
-/** A jurisdiction other than the IAC that uses the decision template (DIAAT-342). */
+/** Another jurisdiction other than the IAC, with legal wording of its own (DIAAT-342). */
 export const DT: CurrentJurisdiction = {
   code: "DT",
   name: "Decision Tribunal",
-  template: "iac_decision",
+  template: null,
   features: { hearing_recordings: false },
   wording: {},
 };

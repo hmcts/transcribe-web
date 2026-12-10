@@ -4,23 +4,15 @@ import {
   BookOpen,
   Building2,
   Flag,
-  Gavel,
   Inbox,
-  Info,
   Loader2,
-  Plus,
-  Save,
-  Scale,
-  Shield,
   ShieldAlert,
   ShieldCheck,
-  Trash2,
   UserCog,
   Users,
-  X,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalsPanel } from "@/components/admin/approvals-panel";
 import { ContentListEditor } from "@/components/admin/content-list-editor";
@@ -31,73 +23,18 @@ import { UserAccountsPanel } from "@/components/admin/user-accounts-panel";
 import { SuperAdministratorsPanel } from "@/components/admin/super-administrators-panel";
 import { UsersPanel } from "@/components/admin/users-panel";
 import { AppSidebar, type Selection } from "@/components/app-sidebar";
-import { AdminEditor } from "@/components/editor/admin-editor";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-
-import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
-import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
-import { useLegalWording } from "@/hooks/use-legal-wording";
-import type {
-  AnonymityStatus,
-  ContentList,
-  DocumentContent,
-  HearingType,
-  LegalFramework,
-} from "@/lib/admin-api";
+import type { Permission } from "@/lib/access/types";
+import type { ContentList } from "@/lib/admin-api";
 import {
-  createHearingType,
-  createLegalFramework,
-  deleteHearingType,
-  deleteLegalFramework,
   describeLegalWordingError,
   fetchContentLists,
   isLegalWordingRefusal,
-  updateAnonymityStatus,
-  updateHearingType,
-  updateLegalFramework,
 } from "@/lib/admin-api";
-import { hasLegalWording, usesDecisionTemplate } from "@/lib/editor-contracts";
-import type { Permission } from "@/lib/access/types";
 import { useAccess } from "@/providers/access";
 import { useJurisdiction } from "@/providers/jurisdiction";
-
-function getDefaultSelection(content: DocumentContent): Selection | null {
-  // DIAAT-415: without the decision template only legal frameworks are edited.
-  const decision = usesDecisionTemplate(content);
-  const firstHearingType = decision ? content.hearing_types[0] : undefined;
-  if (firstHearingType) {
-    return { category: "hearing-types", id: firstHearingType.id };
-  }
-
-  const firstLegalFramework = content.legal_frameworks[0];
-  if (firstLegalFramework) {
-    return { category: "legal-frameworks", id: firstLegalFramework.id };
-  }
-
-  const firstAnonymityStatus = decision
-    ? content.anonymity.statuses[0]
-    : undefined;
-  if (firstAnonymityStatus) {
-    return { category: "anonymity", id: firstAnonymityStatus.id };
-  }
-
-  return null;
-}
 
 /**
  * The Admin tabs (DIAAT-384). Each shows only to a context holding one of its
@@ -323,6 +260,16 @@ function LoadingState() {
   );
 }
 
+type ListsState =
+  | { status: "loading" }
+  | { status: "loaded"; lists: ContentList[] }
+  | { status: "error"; error: unknown };
+
+/**
+ * The jurisdiction's legal wording: its content lists, every one its own (legal
+ * frameworks, hearing types, or anything else its Legal Text Manager keeps). None is
+ * built in.
+ */
 function LegalWordingTab({
   code,
   name,
@@ -330,38 +277,46 @@ function LegalWordingTab({
   code: string | null;
   name: string | null;
 }) {
-  const { state, reload } = useLegalWording(code);
+  const [state, setState] = useState<ListsState>({ status: "loading" });
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Selection | null>(null);
-  const content = state.status === "loaded" ? state.content : null;
-  // What the API calls it, else what this tab was told.
-  const label = content?.jurisdiction?.name ?? name ?? code ?? undefined;
-  // Its own content lists; null until loaded, or when they could not be.
-  const [lists, setLists] = useState<ContentList[] | null>(null);
+  const label = name ?? code ?? undefined;
+  // Whether the lists have loaded once (the tab is keyed by jurisdiction).
+  const loaded = useRef(false);
+
   const loadLists = useCallback(async () => {
     try {
-      setLists(await fetchContentLists());
+      // An API from before content lists has none to offer.
+      const lists = (await fetchContentLists()) ?? [];
+      loaded.current = true;
+      setState({ status: "loaded", lists });
+      return lists;
     } catch (err) {
-      // Keeps what was loaded: one failed reload does not hide the lists.
-      toast.error(
-        describeLegalWordingError(
-          err,
-          undefined,
-          "The content lists could not be loaded"
-        )
-      );
+      if (loaded.current) {
+        // A failed reload keeps what was loaded: it is told, not hidden.
+        toast.error(
+          describeLegalWordingError(
+            err,
+            undefined,
+            "The content lists could not be loaded"
+          )
+        );
+      } else {
+        setState({ status: "error", error: err });
+      }
+      return null;
     }
   }, []);
-  useEffect(() => {
-    if (code) void loadLists();
-  }, [code, loadLists]);
-  const ownLists = lists?.filter((l) => !l.built_in);
 
-  // Only on new content: a selection cleared by a delete waits for the refreshed content.
   useEffect(() => {
-    if (content)
-      setSelection((current) => current ?? getDefaultSelection(content));
-  }, [content]);
+    if (!code) return;
+    setState({ status: "loading" });
+    void loadLists().then((lists) => {
+      const first = lists?.[0];
+      setSelection((current) =>
+        current ?? (first ? { category: "content-lists", id: first.id } : null)
+      );
+    });
+  }, [code, loadLists]);
 
   if (!code) {
     return (
@@ -377,51 +332,30 @@ function LegalWordingTab({
         message={describeLegalWordingError(state.error, label)}
         // Trying again cannot change who you are or where you work.
         onRetry={
-          isLegalWordingRefusal(state.error) ? undefined : () => reload()
+          isLegalWordingRefusal(state.error)
+            ? undefined
+            : () => {
+                setState({ status: "loading" });
+                void loadLists();
+              }
         }
       />
     );
   }
 
-  const { content: loaded } = state;
-  const deleteName = deleteTarget ? resolveItemTitle(loaded, deleteTarget) : "";
-  const deletesLastFramework =
-    deleteTarget?.category === "legal-frameworks" &&
-    loaded.legal_frameworks.length === 1;
-  const decision = usesDecisionTemplate(loaded);
-  // What a jurisdiction without legal frameworks lacks: with the decision
-  // template, its legal issues step and sections; else, DIAAT-415, anything for
-  // its templates' legal issues questions and legal framework boxes.
-  const withoutFrameworks = decision
-    ? "Judges are not asked for legal issues, and their decisions leave out the Issues and Legal Framework sections. Add a legal framework to turn them on."
-    : 'Its templates\' legal issues questions have nothing to offer, and their legal framework boxes print only their "when left empty" text. Add a legal framework for them to use.';
-  const lastFrameworkWarning = decision
-    ? `This is the last legal framework of ${label}. Without one, judges are no longer asked for legal issues and their decisions leave out the Issues and Legal Framework sections.`
-    : `This is the last legal framework of ${label}. Without one, its templates' legal issues questions have nothing to offer, so it cannot be deleted while judges must answer one.`;
-
+  const { lists } = state;
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 border-b bg-muted/40 px-4 py-2 text-sm">
         <p>
-          Editing the legal wording of <strong>{label}</strong>
-          {loaded.jurisdiction && <> ({loaded.jurisdiction.code})</>}. Changes
-          apply to this jurisdiction only.
+          Editing the legal wording of <strong>{label}</strong>. Changes apply
+          to this jurisdiction only.
         </p>
-        {!decision && (
-          <p className="mt-1 text-muted-foreground">
-            {label} uses its own templates, so its legal frameworks and its own
-            content lists are edited here. Its templates offer their items in
-            their questions and print their wording in their boxes.
-          </p>
-        )}
-        {!hasLegalWording(loaded) && (
-          <p className="mt-1 flex items-start gap-1.5 text-muted-foreground">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              {label} has no legal frameworks yet. {withoutFrameworks}
-            </span>
-          </p>
-        )}
+        <p className="mt-1 text-muted-foreground">
+          Its content lists hold the wording its templates offer in their
+          questions and print in their boxes: legal frameworks, hearing types or
+          anything else. Add the lists {label} needs.
+        </p>
       </div>
       <div className="flex min-h-0 w-full flex-1 justify-center overflow-hidden">
         <div className="h-full w-full max-w-[1280px] min-w-0">
@@ -439,9 +373,7 @@ function LegalWordingTab({
                 className="absolute inset-y-0 right-full w-[100vw] bg-sidebar"
               />
               <AppSidebar
-                documentContent={loaded}
-                frameworksOnly={!decision}
-                contentLists={ownLists}
+                contentLists={lists}
                 selection={selection}
                 onItemSelect={setSelection}
               />
@@ -453,16 +385,15 @@ function LegalWordingTab({
               />
               {selection ? (
                 <ContentPanel
-                  key={`${selection.category}-${selection.id}-${selection.isNew}`}
-                  content={loaded}
-                  lists={ownLists ?? []}
+                  key={`${selection.id}-${selection.isNew}`}
+                  lists={lists}
+                  selection={selection}
                   onListsChanged={async (id) => {
                     const started = selection;
                     await loadLists();
                     // Only if nothing else was opened meanwhile.
                     setSelection((now) =>
                       now &&
-                      now.category === started.category &&
                       now.id === started.id &&
                       !!now.isNew === !!started.isNew
                         ? id
@@ -471,10 +402,6 @@ function LegalWordingTab({
                         : now
                     );
                   }}
-                  selection={selection}
-                  onRefresh={() => reload(true)}
-                  onSelect={setSelection}
-                  onDelete={setDeleteTarget}
                 />
               ) : (
                 <EmptyState />
@@ -483,30 +410,6 @@ function LegalWordingTab({
           </SidebarProvider>
         </div>
       </div>
-
-      <DeleteConfirmDialog
-        open={!!deleteTarget}
-        name={deleteName}
-        warning={deletesLastFramework ? lastFrameworkWarning : undefined}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
-        onConfirm={async () => {
-          if (!deleteTarget) return;
-          if (deleteTarget.category === "hearing-types") {
-            await holdJurisdictionSwitch(deleteHearingType(deleteTarget.id));
-          } else if (deleteTarget.category === "legal-frameworks") {
-            await holdJurisdictionSwitch(deleteLegalFramework(deleteTarget.id));
-          }
-          toast.success(`Deleted "${deleteName}"`);
-          if (
-            selection?.category === deleteTarget.category &&
-            selection?.id === deleteTarget.id
-          ) {
-            setSelection(null);
-          }
-          setDeleteTarget(null);
-          await reload(true);
-        }}
-      />
     </div>
   );
 }
@@ -540,633 +443,47 @@ function BlockedState({
   );
 }
 
-/** The same form values: what the editors compare to know what is unsaved. */
-function sameForm(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-// The saved version replaces the form only if nothing was typed while the save was under
-// way; later edits stay, and show as unsaved.
-function keepLaterEdits<T>(
-  setForm: (update: (prev: T) => T) => void,
-  submitted: T,
-  saved: T
-): void {
-  setForm((prev) => (sameForm(prev, submitted) ? saved : prev));
-}
-
-function resolveItemTitle(content: DocumentContent, sel: Selection): string {
-  if (sel.category === "hearing-types") {
-    return content.hearing_types.find((h) => h.id === sel.id)?.title ?? sel.id;
-  }
-  if (sel.category === "legal-frameworks") {
-    return (
-      content.legal_frameworks.find((f) => f.id === sel.id)?.title ?? sel.id
-    );
-  }
-  return (
-    content.anonymity.statuses.find((a) => a.id === sel.id)?.title ?? sel.id
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Empty state
-// ---------------------------------------------------------------------------
-
 function EmptyState() {
   return (
     <div className="flex h-full items-center justify-center p-8 text-center">
       <div className="max-w-sm space-y-2">
         <BookOpen className="mx-auto h-10 w-10 text-muted-foreground/40" />
         <h2 className="text-lg font-medium text-muted-foreground">
-          Select an item
+          Select a list
         </h2>
         <p className="text-sm text-muted-foreground/70">
-          Choose a hearing type, legal framework, or anonymity status from the
-          sidebar to view and edit its contents.
+          Choose a content list from the sidebar to edit it and its items, or
+          add a list.
         </p>
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Content panel (dispatches to the right editor)
-// ---------------------------------------------------------------------------
-
+/** The open list's editor, or a new list's. */
 function ContentPanel({
-  content,
   lists,
-  onListsChanged,
   selection,
-  onRefresh,
-  onSelect,
-  onDelete,
+  onListsChanged,
 }: {
-  content: DocumentContent;
   lists: ContentList[];
-  onListsChanged: (id: string | null) => Promise<void>;
   selection: Selection;
-  onRefresh: () => Promise<void>;
-  onSelect: (sel: Selection | null) => void;
-  onDelete: (sel: Selection) => void;
+  onListsChanged: (id: string | null) => Promise<void>;
 }) {
-  if (selection.category === "hearing-types") {
-    const item = selection.isNew
-      ? undefined
-      : content.hearing_types.find((h) => h.id === selection.id);
-    return (
-      <HearingTypeEditor
-        item={item}
-        isNew={!!selection.isNew}
-        onSaved={async (saved) => {
-          await onRefresh();
-          onSelect({ category: "hearing-types", id: saved.id });
-        }}
-        onDelete={item ? () => onDelete(selection) : undefined}
-      />
-    );
-  }
-
-  if (selection.category === "legal-frameworks") {
-    const item = selection.isNew
-      ? undefined
-      : content.legal_frameworks.find((f) => f.id === selection.id);
-    return (
-      <LegalFrameworkEditor
-        item={item}
-        isNew={!!selection.isNew}
-        onSaved={async (saved) => {
-          await onRefresh();
-          onSelect({ category: "legal-frameworks", id: saved.id });
-        }}
-        onDelete={item ? () => onDelete(selection) : undefined}
-      />
-    );
-  }
-
-  if (selection.category === "content-lists") {
-    const list = selection.isNew
-      ? undefined
-      : lists.find((l) => l.id === selection.id);
-    if (!selection.isNew && !list) return <EmptyState />;
-    return (
-      <ContentListEditor
-        // Opened again with its saved name and parts after a save (new parts get ids).
-        key={
-          list
-            ? `${list.name}:${list.parts.map((p) => `${p.id}${p.kind}${p.name}`).join("|")}`
-            : "new"
-        }
-        list={list}
-        onChanged={onListsChanged}
-      />
-    );
-  }
-
-  const item = content.anonymity.statuses.find((a) => a.id === selection.id);
-  if (!item) return <EmptyState />;
-
+  const list = selection.isNew
+    ? undefined
+    : lists.find((l) => l.id === selection.id);
+  if (!selection.isNew && !list) return <EmptyState />;
   return (
-    <AnonymityEditor
-      item={item}
-      onSaved={async () => {
-        await onRefresh();
-      }}
+    <ContentListEditor
+      // Opened again with its saved name and parts after a save (new parts get ids).
+      key={
+        list
+          ? `${list.name}:${list.parts.map((p) => `${p.id}${p.kind}${p.name}`).join("|")}`
+          : "new"
+      }
+      list={list}
+      onChanged={onListsChanged}
     />
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Hearing Type Editor
-// ---------------------------------------------------------------------------
-
-function HearingTypeEditor({
-  item,
-  isNew,
-  onSaved,
-  onDelete,
-}: {
-  item?: HearingType;
-  isNew: boolean;
-  onSaved: (saved: HearingType) => Promise<void>;
-  onDelete?: () => void;
-}) {
-  const blank = {
-    id: "",
-    title: "",
-    hearing_title: "",
-    hearing_description: "",
-  };
-  const [form, setForm] = useState<HearingType>(item ?? blank);
-  const [saving, setSaving] = useState(false);
-  // DIAAT-332: a switch reloads the tab, losing edits not saved, or a save under way.
-  useJurisdictionSwitchGuard({
-    busy: saving,
-    unsaved: !sameForm(form, item ?? blank),
-  });
-
-  const set = (field: keyof HearingType, value: string) =>
-    setForm((prev) => ({ ...prev, [field]: value }));
-
-  async function handleSave() {
-    if (isNew && (!form.id || !form.title)) {
-      toast.error("ID and Title are required");
-      return;
-    }
-    setSaving(true);
-    const submitted = form;
-    try {
-      if (isNew) {
-        await holdJurisdictionSwitch(createHearingType(form));
-        toast.success(`Created "${form.title}"`);
-      } else {
-        // The API's (trimmed) version is what is saved, so nothing shows as unsaved.
-        const saved = await holdJurisdictionSwitch(
-          updateHearingType(form.id, form)
-        );
-        keepLaterEdits(setForm, submitted, saved);
-        toast.success(`Saved "${form.title}"`);
-      }
-      await onSaved(form);
-    } catch (err: unknown) {
-      toast.error(describeLegalWordingError(err, undefined, "Save failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <EditorShell
-      title={isNew ? "New Hearing Type" : form.title}
-      subtitle={isNew ? "Create a new hearing type" : form.id}
-      icon={<Gavel className="h-5 w-5" />}
-      saving={saving}
-      onSave={handleSave}
-      onDelete={onDelete}
-    >
-      <div className="grid gap-5">
-        {isNew && (
-          <div className="grid grid-cols-2 gap-4">
-            <FieldRow label="ID" description="Unique identifier (snake_case)">
-              <Input
-                value={form.id}
-                onChange={(e) => set("id", e.target.value)}
-                className="font-mono"
-              />
-            </FieldRow>
-            <FieldRow label="Title">
-              <Input
-                value={form.title}
-                onChange={(e) => set("title", e.target.value)}
-              />
-            </FieldRow>
-          </div>
-        )}
-        <FieldRow
-          label="Hearing Title"
-          description="Section heading in the generated document"
-        >
-          <Input
-            value={form.hearing_title}
-            onChange={(e) => set("hearing_title", e.target.value)}
-          />
-        </FieldRow>
-        <FieldRow label="Hearing Description">
-          <AdminEditor
-            value={form.hearing_description}
-            onChange={(v) => set("hearing_description", v)}
-          />
-        </FieldRow>
-      </div>
-    </EditorShell>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Legal Framework Editor
-// ---------------------------------------------------------------------------
-
-function LegalFrameworkEditor({
-  item,
-  isNew,
-  onSaved,
-  onDelete,
-}: {
-  item?: LegalFramework;
-  isNew: boolean;
-  onSaved: (saved: LegalFramework) => Promise<void>;
-  onDelete?: () => void;
-}) {
-  const blank = { id: "", title: "", rank: 1, content: "", issues: [] };
-  const [form, setForm] = useState<LegalFramework>(item ?? blank);
-  const [saving, setSaving] = useState(false);
-  const [newIssue, setNewIssue] = useState("");
-  useJurisdictionSwitchGuard({
-    busy: saving,
-    unsaved: !sameForm(form, item ?? blank) || newIssue.trim() !== "",
-  });
-
-  const set = <K extends keyof LegalFramework>(
-    field: K,
-    value: LegalFramework[K]
-  ) => setForm((prev) => ({ ...prev, [field]: value }));
-
-  function addIssue() {
-    const trimmed = newIssue.trim();
-    if (!trimmed) return;
-    set("issues", [...form.issues, trimmed]);
-    setNewIssue("");
-  }
-
-  function removeIssue(index: number) {
-    set(
-      "issues",
-      form.issues.filter((_, i) => i !== index)
-    );
-  }
-
-  function updateIssue(index: number, value: string) {
-    const updated = [...form.issues];
-    updated[index] = value;
-    set("issues", updated);
-  }
-
-  async function handleSave() {
-    if (isNew && (!form.id || !form.title)) {
-      toast.error("ID and Title are required");
-      return;
-    }
-    setSaving(true);
-    const submitted = form;
-    try {
-      if (isNew) {
-        await holdJurisdictionSwitch(createLegalFramework(form));
-        toast.success(`Created "${form.title}"`);
-      } else {
-        const saved = await holdJurisdictionSwitch(
-          updateLegalFramework(form.id, form)
-        );
-        keepLaterEdits(setForm, submitted, saved);
-        toast.success(`Saved "${form.title}"`);
-      }
-      await onSaved(form);
-    } catch (err: unknown) {
-      toast.error(describeLegalWordingError(err, undefined, "Save failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <EditorShell
-      title={isNew ? "New Legal Framework" : form.title}
-      subtitle={isNew ? "Create a new legal framework" : form.id}
-      icon={<Scale className="h-5 w-5" />}
-      saving={saving}
-      onSave={handleSave}
-      onDelete={onDelete}
-    >
-      <div className="grid gap-5">
-        {isNew && (
-          <div className="grid grid-cols-3 gap-4">
-            <FieldRow label="ID" description="Unique identifier (snake_case)">
-              <Input
-                value={form.id}
-                onChange={(e) => set("id", e.target.value)}
-                className="font-mono"
-              />
-            </FieldRow>
-            <FieldRow label="Title">
-              <Input
-                value={form.title}
-                onChange={(e) => set("title", e.target.value)}
-              />
-            </FieldRow>
-            <FieldRow label="Rank" description="Display order (lower = first)">
-              <Input
-                type="number"
-                min={1}
-                value={form.rank}
-                onChange={(e) =>
-                  set("rank", Number.parseInt(e.target.value, 10) || 1)
-                }
-              />
-            </FieldRow>
-          </div>
-        )}
-
-        <FieldRow label="Content" description="The main legal text">
-          <AdminEditor
-            value={form.content}
-            onChange={(v) => set("content", v)}
-          />
-        </FieldRow>
-
-        <div className="space-y-2">
-          <Label>Issues / Questions</Label>
-          <p className="text-xs text-muted-foreground">
-            Legal questions generated in the document for this framework.
-          </p>
-          <div className="space-y-2">
-            {form.issues.map((issue, idx) => (
-              <div key={idx} className="flex items-start gap-2">
-                <span className="mt-2.5 text-xs font-medium text-muted-foreground min-w-[24px]">
-                  ({String.fromCharCode(97 + idx)})
-                </span>
-                <Textarea
-                  value={issue}
-                  onChange={(e) => updateIssue(idx, e.target.value)}
-                  rows={2}
-                  className="flex-1 text-sm"
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="mt-1 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:ring-destructive/40"
-                  onClick={() => removeIssue(idx)}
-                  aria-label={`Remove issue ${idx + 1}`}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              placeholder="Add a new issue&hellip;"
-              aria-label="New issue"
-              value={newIssue}
-              onChange={(e) => setNewIssue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addIssue();
-                }
-              }}
-            />
-            <Button variant="outline" size="sm" onClick={addIssue}>
-              <Plus className="mr-1 h-4 w-4" />
-              Add
-            </Button>
-          </div>
-        </div>
-      </div>
-    </EditorShell>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Anonymity Editor
-// ---------------------------------------------------------------------------
-
-function AnonymityEditor({
-  item,
-  onSaved,
-}: {
-  item: AnonymityStatus;
-  onSaved: () => Promise<void>;
-}) {
-  const [form, setForm] = useState<AnonymityStatus>(item);
-  const [saving, setSaving] = useState(false);
-  useJurisdictionSwitchGuard({ busy: saving, unsaved: !sameForm(form, item) });
-
-  const set = (field: keyof AnonymityStatus, value: string) =>
-    setForm((prev) => ({ ...prev, [field]: value }));
-
-  async function handleSave() {
-    setSaving(true);
-    const submitted = form;
-    try {
-      const saved = await holdJurisdictionSwitch(
-        updateAnonymityStatus(form.id, form)
-      );
-      keepLaterEdits(setForm, submitted, saved);
-      toast.success(`Saved "${form.title}"`);
-      await onSaved();
-    } catch (err: unknown) {
-      toast.error(describeLegalWordingError(err, undefined, "Save failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <EditorShell
-      title={form.title}
-      subtitle={form.id}
-      icon={<Shield className="h-5 w-5" />}
-      saving={saving}
-      onSave={handleSave}
-    >
-      <div className="grid gap-5">
-        <FieldRow label="Content">
-          <AdminEditor
-            value={form.content}
-            onChange={(v) => set("content", v)}
-          />
-        </FieldRow>
-        <div className="grid grid-cols-2 gap-4">
-          <FieldRow label="Header">
-            <Input
-              value={form.header}
-              onChange={(e) => set("header", e.target.value)}
-            />
-          </FieldRow>
-          <FieldRow label="Order Header">
-            <Input
-              value={form.order_header}
-              onChange={(e) => set("order_header", e.target.value)}
-            />
-          </FieldRow>
-        </div>
-        <FieldRow label="Order Text">
-          <AdminEditor
-            value={form.order_text}
-            onChange={(v) => set("order_text", v)}
-          />
-        </FieldRow>
-      </div>
-    </EditorShell>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Shared
-// ---------------------------------------------------------------------------
-
-function EditorShell({
-  title,
-  icon,
-  saving,
-  onSave,
-  onDelete,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  icon: React.ReactNode;
-  saving: boolean;
-  onSave: () => void;
-  onDelete?: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-center justify-between border-b px-6 py-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="text-muted-foreground">{icon}</div>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold leading-tight">
-              {title}
-            </h1>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {onDelete && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onDelete}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:ring-destructive/40"
-            >
-              <Trash2 className="mr-1.5 h-4 w-4" />
-              Delete
-            </Button>
-          )}
-          <Button size="sm" onClick={onSave} disabled={saving}>
-            {saving ? (
-              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="mr-1.5 h-4 w-4" />
-            )}
-            Save
-          </Button>
-        </div>
-      </header>
-      <div className="flex-1 overflow-y-auto px-6 py-6">
-        <div className="mx-auto">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function FieldRow({
-  label,
-  description,
-  children,
-}: {
-  label: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label>{label}</Label>
-      {description && (
-        <p className="text-xs text-muted-foreground">{description}</p>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function DeleteConfirmDialog({
-  open,
-  name,
-  warning,
-  onOpenChange,
-  onConfirm,
-}: {
-  open: boolean;
-  name: string;
-  /** What else deleting it does (DIAAT-342), beyond removing the entry. */
-  warning?: string;
-  onOpenChange: (open: boolean) => void;
-  onConfirm: () => Promise<void>;
-}) {
-  const [deleting, setDeleting] = useState(false);
-  useJurisdictionSwitchGuard({ busy: deleting, unsaved: false });
-
-  async function handleConfirm() {
-    setDeleting(true);
-    try {
-      await onConfirm();
-    } catch (err: unknown) {
-      toast.error(describeLegalWordingError(err, undefined, "Delete failed"));
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete &ldquo;{name}&rdquo;?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This action cannot be undone. The entry will be permanently removed
-            from the document content configuration.
-            {warning && (
-              <strong className="mt-2 block text-foreground">{warning}</strong>
-            )}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={(e) => {
-              e.preventDefault();
-              handleConfirm();
-            }}
-            disabled={deleting}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {deleting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

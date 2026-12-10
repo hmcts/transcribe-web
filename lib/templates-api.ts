@@ -195,7 +195,6 @@ export interface TemplateListPart {
 export interface TemplateContentList {
   id: string;
   name: string;
-  built_in: boolean;
   parts: TemplateListPart[];
   items: { id: string; title: string; retired: boolean }[];
 }

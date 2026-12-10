@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AdminEditor } from "@/components/editor/admin-editor";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import {
   type ContentItemWrite,
@@ -548,7 +549,10 @@ function ContentItemForm({
       </div>
       {list.parts.map((part) => (
         <div key={part.id} className="space-y-1.5">
-          <Label htmlFor={`${ids}-${part.id}`}>
+          <Label
+            id={`${ids}-${part.id}-label`}
+            htmlFor={part.kind === "long_text" ? undefined : `${ids}-${part.id}`}
+          >
             {part.name}{" "}
             <span className="font-normal text-muted-foreground">
               ({kindLabel(part.kind)}
@@ -564,10 +568,21 @@ function ContentItemForm({
                 setValues((all) => ({ ...all, [part.id]: e.target.value }))
               }
             />
+          ) : part.kind === "long_text" ? (
+            // The same editor as the live site's: what it writes is the Markdown the
+            // document prints (headings, lists, citations, quotations).
+            <AdminEditor
+              labelledBy={`${ids}-${part.id}-label`}
+              className="rounded-md border p-2"
+              value={values[part.id] ?? ""}
+              onChange={(text) =>
+                setValues((all) => ({ ...all, [part.id]: text }))
+              }
+            />
           ) : (
             <Textarea
               id={`${ids}-${part.id}`}
-              rows={part.kind === "long_text" ? 8 : 4}
+              rows={4}
               value={values[part.id] ?? ""}
               onChange={(e) =>
                 setValues((all) => ({ ...all, [part.id]: e.target.value }))
@@ -576,12 +591,6 @@ function ContentItemForm({
           )}
         </div>
       ))}
-      {list.parts.some((p) => p.kind === "long_text") && (
-        <p className="text-xs text-muted-foreground">
-          Long text keeps **bold**, *italic* and lists (1. or -) in the
-          document.
-        </p>
-      )}
       <div className="flex items-center gap-2">
         <Checkbox
           id={`${ids}-retired`}
