@@ -20,6 +20,7 @@ import {
   shortReference,
   UNAVAILABLE,
   UNREADABLE,
+  UNREADABLE_AFTER_NO_ANSWER,
   UNUSABLE_NAME,
 } from "@/lib/recording/upload-failure";
 import {
@@ -648,20 +649,22 @@ describe("AudioUpload when the recording is not added", () => {
     expect(document.activeElement).toBe(button());
   });
 
-  it("says to choose the file again when the browser could not read it to send it, and does not look for it", async () => {
-    mocks.uploadRecording.mockRejectedValueOnce(
-      new RecordingUploadError(NO_ANSWER)
-    );
+  it("refuses a file the browser can no longer read once Upload is pressed, without sending it", async () => {
     const user = userEvent.setup();
     render(<AudioUpload onUploaded={vi.fn()} />);
     await user.upload(input(), unreadable(audio(), 2));
+    await screen.findByText("Selected: day2.mp3");
 
     await user.click(button());
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(UNREADABLE.message);
-    expect(screen.queryByText(/Checking whether/)).toBeNull();
-    expect(mocks.transferFailed).not.toHaveBeenCalled();
+    expect(mocks.uploadRecording).not.toHaveBeenCalled();
+    expect(mocks.track).toHaveBeenCalledWith(
+      "file_upload_validation_failed",
+      expect.objectContaining({ reason: "unreadable" })
+    );
+    expect(screen.queryByText(/Selected:/)).toBeNull();
   });
 
   it("makes a new reference once the date of the hearing changes", async () => {
@@ -965,6 +968,111 @@ describe("AudioUpload after no answer", () => {
     expect(
       await screen.findByText(/Checking whether your recording arrived/)
     ).toBeDefined();
+  });
+
+  // As a file moved while the server worked on all of it, whose answer was
+  // then lost.
+  async function noAnswerThenUnreadable() {
+    mocks.uploadRecording.mockImplementationOnce(async (file: File) => {
+      unreadable(file);
+      throw new RecordingUploadError(NO_ANSWER);
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onUploaded = vi.fn();
+    render(<AudioUpload onUploaded={onUploaded} />);
+    const file = audio();
+    await user.upload(input(), file);
+    await user.click(button());
+    await screen.findByText(/Checking whether your recording arrived/);
+    return { user, onUploaded, file, reference: sent().reference };
+  }
+
+  it("finds the recording after all when the file can no longer be read once sent", async () => {
+    mocks.findUploadedJob.mockResolvedValueOnce(JOB);
+    const { onUploaded, file, reference } = await noAnswerThenUnreadable();
+
+    await wait(5_000);
+
+    expect(mocks.findUploadedJob).toHaveBeenCalledWith(
+      reference,
+      expect.any(AbortSignal)
+    );
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Your recording was added after all"
+    );
+    expect(onUploaded).toHaveBeenCalledWith(JOB, file);
+  });
+
+  it.each([
+    ["found nothing", async () => null],
+    [
+      "could not be made",
+      async () => {
+        throw new Error("Could not look: 502");
+      },
+    ],
+  ])("refuses the file on Try again once it can no longer be read, after checks that %s, saying to look for the recording first", async (_label, lookup) => {
+    mocks.findUploadedJob.mockImplementation(lookup);
+    const { user, reference } = await noAnswerThenUnreadable();
+    await wait(180_000);
+
+    await user.click(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: "Try again",
+      })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNREADABLE_AFTER_NO_ANSWER.message
+      )
+    );
+    expect(
+      within(screen.getByRole("alert")).getByText(
+        shortReference(reference as string)
+      )
+    ).toBeDefined();
+    expect(mocks.uploadRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it("still says to look for the recording first after a later try was refused, as the first may have arrived", async () => {
+    mocks.uploadRecording
+      .mockRejectedValueOnce(new RecordingUploadError(NO_ANSWER))
+      .mockImplementationOnce(async (file: File) => {
+        unreadable(file);
+        throw new RecordingUploadError(UNAVAILABLE, 502);
+      });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AudioUpload onUploaded={vi.fn()} />);
+    await user.upload(input(), audio());
+    await user.click(button());
+    await screen.findByText(/Checking whether your recording arrived/);
+    const reference = sent().reference as string;
+    await wait(180_000);
+    const tryAgain = () =>
+      user.click(
+        within(screen.getByRole("alert")).getByRole("button", {
+          name: "Try again",
+        })
+      );
+
+    await tryAgain();
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNAVAILABLE.message
+      )
+    );
+    await tryAgain();
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNREADABLE_AFTER_NO_ANSWER.message
+      )
+    );
+    expect(
+      within(screen.getByRole("alert")).getByText(shortReference(reference))
+    ).toBeDefined();
+    expect(mocks.uploadRecording).toHaveBeenCalledTimes(2);
   });
 
   it("moves the focus to what it found, while the user has not moved it", async () => {

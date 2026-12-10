@@ -39,6 +39,7 @@ import {
   tooLarge,
   UNAVAILABLE,
   UNREADABLE,
+  UNREADABLE_AFTER_NO_ANSWER,
   type UploadFailure,
   type UploadFailureKind,
 } from "@/lib/recording/upload-failure";
@@ -164,8 +165,13 @@ export function AudioUpload({
   const submitButton = useRef<HTMLButtonElement>(null);
   const inspection = useRef<Promise<Inspection> | null>(null);
   // DIAAT-460: the reference of this choice of file, date and case reference,
-  // the same on every try of it, and how many tries it has had.
-  const sending = useRef<{ reference: string; attempts: number } | null>(null);
+  // the same on every try of it, how many tries it has had, and whether one
+  // got no answer, so may have arrived.
+  const sending = useRef<{
+    reference: string;
+    attempts: number;
+    answerLost?: boolean;
+  } | null>(null);
   const onUploadedNow = useRef(onUploaded);
   onUploadedNow.current = onUploaded;
   const maxRecording = describeRecordingLimit(useMaxRecordingSeconds());
@@ -199,7 +205,7 @@ export function AudioUpload({
   }, []);
 
   const refuse = useCallback(
-    (file: File, failure: UploadFailure) => {
+    (file: File, failure: UploadFailure, reference?: string) => {
       const reason = REJECTED_REASONS[failure.kind];
       if (reason) {
         track("file_upload_validation_failed", {
@@ -209,7 +215,7 @@ export function AudioUpload({
         });
       }
       choose(null);
-      show({ state: "failed", failure });
+      show({ state: "failed", failure, reference });
     },
     [choose, show]
   );
@@ -285,6 +291,9 @@ export function AudioUpload({
     if (status === 409) sending.current = null;
     // null: a refusal about who the user is, which the access notice shows.
     if (failure === null) return;
+    if (failure.kind === "no_answer" && sending.current) {
+      sending.current.answerLost = true;
+    }
     browserFailures.transferFailed({
       code:
         failure.kind === "no_answer"
@@ -320,6 +329,15 @@ export function AudioUpload({
       refuse(file, refusedForLength);
       return;
     }
+    // Checked here, not after a failed send: a file that changes once all of
+    // it has been sent may still have arrived.
+    if ((await firstBytes(file)) === null) {
+      const lost = sending.current?.answerLost
+        ? sending.current.reference
+        : undefined;
+      refuse(file, lost ? UNREADABLE_AFTER_NO_ANSWER : UNREADABLE, lost);
+      return;
+    }
     sending.current ??= { reference: randomUuid(), attempts: 0 };
     sending.current.attempts += 1;
     const { reference, attempts } = sending.current;
@@ -332,15 +350,6 @@ export function AudioUpload({
         durationSeconds: inspected.seconds,
       });
     } catch (err) {
-      // Not sent at all: the browser could no longer read the file.
-      const unsent =
-        err instanceof RecordingUploadError &&
-        err.status === undefined &&
-        (await firstBytes(file)) === null;
-      if (unsent) {
-        refuse(file, UNREADABLE);
-        return;
-      }
       failed(err, file, reference, attempts);
       return;
     }

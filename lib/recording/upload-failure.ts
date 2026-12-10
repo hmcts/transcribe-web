@@ -86,6 +86,13 @@ export const UNREADABLE = refusedBeforeSending(
   "This file can't be read. It may have been moved or changed since you chose it. Choose it again."
 );
 
+export const UNREADABLE_AFTER_NO_ANSWER: UploadFailure = {
+  ...UNREADABLE,
+  message:
+    "This file can't be read. It may have been moved or changed since you chose it. Look in your recordings list before choosing it again.",
+  showReference: true,
+};
+
 export function tooLarge(message: string): UploadFailure {
   return refusedBeforeSending("too_large", message);
 }
