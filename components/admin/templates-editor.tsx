@@ -1132,6 +1132,8 @@ function fieldToSave(
     rules: f.type === "written" ? (f.rules ?? []) : undefined,
     content_list: listed ? f.content_list : undefined,
     question: f.type === "from_list" ? (f.question ?? "") : undefined,
+    every_question:
+      f.type === "from_list" && f.every_question ? true : undefined,
     part: printing && f.part !== TITLE_PART ? f.part || undefined : undefined,
     print_as:
       f.type === "multi_select" || f.type === "from_list"
@@ -1276,6 +1278,9 @@ function FieldConfiguration({
     );
     const question = onLists.find((o) => o.tag === field.question);
     const list = lists.find((l) => l.id === question?.content_list);
+    const sameList = onLists.filter(
+      (o) => question && o.content_list === question.content_list
+    );
     return (
       <div className="space-y-2">
         <div className="space-y-1">
@@ -1309,6 +1314,20 @@ function FieldConfiguration({
             </p>
           )}
         </div>
+        {question && (sameList.length > 1 || field.every_question) && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={`${hintId}-every`}
+              checked={!!field.every_question}
+              onCheckedChange={(value) =>
+                onChange({ every_question: value === true })
+              }
+            />
+            <Label htmlFor={`${hintId}-every`} className="text-xs font-normal">
+              Also print the items chosen in the other questions on this list
+            </Label>
+          </div>
+        )}
         {question && (
           <PrintSettings
             name={name}

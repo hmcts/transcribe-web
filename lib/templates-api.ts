@@ -142,6 +142,10 @@ export interface TemplateField {
   heading?: string | null;
   /** Printed before the items. */
   text_before?: string | null;
+  /** From a list: the items chosen in every question on its question's list, not its
+   * own question's only (what a legal framework box from before content lists
+   * printed). Sent only when set. */
+  every_question?: boolean;
   /** DIAAT-438: the judge's form shows the question without its title. Sent only
    * when set, so a field without it is saved as before. */
   hide_label?: boolean;

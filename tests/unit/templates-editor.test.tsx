@@ -531,6 +531,65 @@ describe("TemplatesEditor", () => {
     expect(question).not.toHaveProperty("question");
   });
 
+  it("keeps an old legal framework box printing every question's items until the admin unticks it", async () => {
+    // As the API reads a template from before content lists: its legal framework box
+    // prints the frameworks chosen in each Legal issues question.
+    const old: AdminTemplate = {
+      ...UPLOADED,
+      boxes: [
+        ...UPLOADED.boxes,
+        {
+          key: "MoreIssues",
+          label: "MoreIssues",
+          kind: "text",
+          options: [],
+          count: 1,
+        },
+      ],
+      fields: [
+        field("Reference", {
+          type: "from_list",
+          required: false,
+          question: "Party1Title",
+          part: "wording",
+          every_question: true,
+        }),
+        field("Party1Title", {
+          type: "multi_select",
+          content_list: "hearings",
+        }),
+        UPLOADED.fields[2],
+        field("MoreIssues", { type: "multi_select", content_list: "hearings" }),
+      ],
+    };
+    serve([old]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    const every = within(fields).getByRole("checkbox", {
+      name: "Also print the items chosen in the other questions on this list",
+    });
+    expect(every.getAttribute("aria-checked")).toBe("true");
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0]).toMatchObject({
+      type: "from_list",
+      every_question: true,
+    });
+
+    // Loaded again after the save.
+    const again = await screen.findByRole("region", {
+      name: "Fields of ET judgment",
+    });
+    await user.click(
+      within(again).getByRole("checkbox", {
+        name: "Also print the items chosen in the other questions on this list",
+      })
+    );
+    await user.click(within(again).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1].fields[0]).not.toHaveProperty("every_question");
+  });
+
   it("drops a list's print settings when the question goes back to typed options, and asks Choose one for no layout", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
