@@ -78,6 +78,8 @@ const ME_ROW = person({
 interface Server {
   users: AdminUser[];
   roles: string[];
+  /** What the API says can be in a test group; undefined: an API that does not say. */
+  testerRoles?: string[];
   history: RoleHistoryEntry[];
   refuse?: Record<string, { error: string; status: number; code?: string }>;
 }
@@ -95,12 +97,22 @@ function serve(initial: Partial<Server> = {}) {
     const [path, query = ""] = endpoint.split("?");
     const params = new URLSearchParams(query);
     if (state.refuse?.[`${method} ${path}`]) return state.refuse[`${method} ${path}`];
-    if (path === "/admin/roles") return { data: { roles: state.roles } };
+    if (path === "/admin/roles") {
+      const testers =
+        "testerRoles" in initial
+          ? state.testerRoles
+          : state.roles.filter((r) => r === "Judge" || r === "LegalTextManager");
+      return { data: { roles: state.roles, ...(testers ? { tester_roles: testers } : {}) } };
+    }
     if (path === "/admin/users" && method === "GET") {
       const search = (params.get("search") ?? "").toLowerCase();
       const size = Number(params.get("page_size") ?? 25);
       const page = Number(params.get("page") ?? 1);
-      const rows = state.users.filter((u) => u.email.includes(search));
+      const rows = state.users.filter(
+        (u) =>
+          u.email.includes(search) &&
+          (params.get("tester") !== "true" || u.assignments.some((a) => a.tester))
+      );
       return {
         data: {
           items: rows.slice((page - 1) * size, page * size),
@@ -120,6 +132,19 @@ function serve(initial: Partial<Server> = {}) {
         assignments: u.assignments.filter((a) => a.id !== id),
       }));
       return { data: undefined, status: 204 };
+    }
+    const patched = path.match(/^\/admin\/assignments\/([^/]+)$/);
+    if (patched && method === "PATCH") {
+      let found: unknown;
+      state.users = state.users.map((u) => ({
+        ...u,
+        assignments: u.assignments.map((a) => {
+          if (a.id !== patched[1]) return a;
+          found = { ...a, tester: body.tester };
+          return found as typeof a;
+        }),
+      }));
+      return { data: found };
     }
     const toggle = path.match(/^\/admin\/users\/([^/]+)\/(deactivate|reactivate)$/);
     if (toggle && method === "POST") {
@@ -230,7 +255,7 @@ describe("the people list", () => {
       "Jurisdiction administrator in IAC",
     ]);
     await waitFor(() =>
-      expect(chips.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      expect(chips.getAllByRole("button", { name: /^Remove / }).map((b) => b.getAttribute("aria-label"))).toEqual([
         "Remove Judge in IAC from many@example.test",
         "Remove Legal text manager in IAC from many@example.test",
       ])
@@ -245,7 +270,7 @@ describe("the people list", () => {
 
     const chips = within(await screen.findByRole("list", { name: "Roles of x@example.test" }));
     await waitFor(() =>
-      expect(chips.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      expect(chips.getAllByRole("button", { name: /^Remove / }).map((b) => b.getAttribute("aria-label"))).toEqual([
         "Remove Judge in IAC from x@example.test",
       ])
     );
@@ -298,7 +323,7 @@ describe("the roles on offer come from the API", () => {
     expect(within(bob).getByText("Jurisdiction administrator in IAC")).toBeTruthy();
     expect(within(bob).queryByRole("button")).toBeNull();
     const anna = screen.getByRole("list", { name: "Roles of anna@example.test" });
-    expect(within(anna).getAllByRole("button")).toHaveLength(2);
+    expect(within(anna).getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
   });
 
   it("lets a caller whose list includes it remove that role", async () => {
@@ -796,5 +821,109 @@ describe("what the Users screen never says", () => {
     await user.click(screen.getByRole("button", { name: "Role history" }));
     await screen.findByText("Role given");
     expect(container.textContent).not.toMatch(/system ?administrator|sysadmin/i);
+  });
+});
+
+describe("the test group", () => {
+  const TESTER = person({
+    id: "u-tess",
+    email: "tess@example.test",
+    assignments: [{ ...at("as-9", "Judge"), tester: true }],
+  });
+
+  it("marks who is in it, on their role", async () => {
+    serve({ users: [ANNA, TESTER] });
+    render(<UsersPanel />);
+
+    const tess = await screen.findByRole("list", { name: "Roles of tess@example.test" });
+    expect(within(tess).getByText("Test group")).toBeTruthy();
+    const anna = screen.getByRole("list", { name: "Roles of anna@example.test" });
+    expect(within(anna).queryByText("Test group")).toBeNull();
+    expect(screen.getByText(/The test group sees the jurisdiction, and its templates, while they are in test/)).toBeTruthy();
+  });
+
+  it("puts a role in it and takes it out again", async () => {
+    serve({ users: [ANNA] });
+    const user = userEvent.setup();
+    render(<UsersPanel />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Put Judge in IAC of anna@example.test in the test group" })
+    );
+    await waitFor(() => expect(calls("PATCH", "/admin/assignments/as-1")).toHaveLength(1));
+    expect(JSON.parse(String(calls("PATCH", "/admin/assignments/as-1")[0][1]?.body))).toEqual({ tester: true });
+    expect(toast.success).toHaveBeenCalledWith("Put anna@example.test in the IAC test group as judge");
+    const anna = screen.getByRole("list", { name: "Roles of anna@example.test" });
+    await waitFor(() => expect(within(anna).getByText("Test group")).toBeTruthy());
+
+    await user.click(
+      screen.getByRole("button", { name: "Take Judge in IAC of anna@example.test out of the test group" })
+    );
+    await waitFor(() => expect(calls("PATCH", "/admin/assignments/as-1")).toHaveLength(2));
+    expect(JSON.parse(String(calls("PATCH", "/admin/assignments/as-1")[1][1]?.body))).toEqual({ tester: false });
+    await waitFor(() => expect(within(anna).queryByText("Test group")).toBeNull());
+  });
+
+  it("is offered only for the roles the API says can be in it", async () => {
+    serve({
+      users: [ANNA, BOB],
+      roles: ["Judge", "LegalTextManager", "JurisdictionAdministrator"],
+      testerRoles: ["Judge"],
+    });
+    render(<UsersPanel />);
+
+    await screen.findByRole("list", { name: "Roles of bob@example.test" });
+    // Bob's administrator role can be removed here, but is never in a test group.
+    expect(screen.getByRole("button", { name: "Remove Jurisdiction administrator in IAC from bob@example.test" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /test group/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Put Judge in IAC of anna@example.test in the test group",
+    ]);
+  });
+
+  it("is not offered by an API that does not say which roles can be in it", async () => {
+    serve({ users: [ANNA], testerRoles: undefined });
+    render(<UsersPanel />);
+
+    await screen.findByRole("list", { name: "Roles of anna@example.test" });
+    expect(screen.queryByRole("button", { name: /test group/ })).toBeNull();
+  });
+
+  it("lists only the test group when asked", async () => {
+    serve({ users: [ANNA, TESTER] });
+    const user = userEvent.setup();
+    render(<UsersPanel />);
+
+    await screen.findByRole("list", { name: "Roles of anna@example.test" });
+    await user.click(screen.getByLabelText("Only the test group"));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Roles of anna@example.test" })).toBeNull()
+    );
+    expect(screen.getByRole("list", { name: "Roles of tess@example.test" })).toBeTruthy();
+    const last = calls("GET", "/admin/users").at(-1)?.[0];
+    expect(String(last)).toContain("tester=true");
+  });
+
+  it("puts someone in it as they are given a role", async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<UsersPanel />);
+
+    const form = await screen.findByRole("region", { name: "Add a user or give roles" });
+    expect(within(form).queryByLabelText("In the test group")).toBeNull();
+    await user.type(within(form).getByLabelText("Sign-in email"), "tester@example.test");
+    await user.click(await within(form).findByLabelText("Judge"));
+    await user.click(within(form).getByLabelText("In the test group"));
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(calls("POST", "/admin/assignments")).toHaveLength(1));
+    expect(JSON.parse(String(calls("POST", "/admin/assignments")[0][1]?.body))).toEqual({
+      user_id: null,
+      email: "tester@example.test",
+      jurisdiction: "IAC",
+      role: "Judge",
+      tester: true,
+    });
+    expect(toast.success).toHaveBeenCalledWith("Added tester@example.test to IAC as judge, in the test group");
   });
 });

@@ -688,7 +688,7 @@ function TemplateFieldsEditor({
           <p id={`${ids}-stage-hint`} className="text-xs text-muted-foreground">
             {template.stage === "live" && template.sign_off
               ? `${signedOffText(template.sign_off)}.`
-              : "Its test group: the users marked as testers there, and its administrators."}
+              : "Test: its test group (choose who is in it in Users) and its administrators."}
           </p>
         </div>
         {canShare && (
