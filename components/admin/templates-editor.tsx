@@ -1142,6 +1142,7 @@ function fieldToSave(
     heading: printing ? f.heading || undefined : undefined,
     text_before: choice || printing ? kept(f.text_before) : undefined,
     empty_text: choice || printing ? kept(f.empty_text) : undefined,
+    same_as: f.type === "same_as" ? (f.same_as ?? "") : undefined,
   };
 }
 
@@ -1337,6 +1338,40 @@ function FieldConfiguration({
             onChange={onChange}
           />
         )}
+      </div>
+    );
+  }
+  if (field.type === "same_as") {
+    // Any other box that prints something of its own: not itself, not another copy.
+    const sources = fields.filter(
+      (o) => o.tag !== field.tag && o.type !== "same_as"
+    );
+    return (
+      <div className="space-y-1">
+        <Label htmlFor={`${hintId}-same-as`} className="text-xs">
+          Prints the same as
+        </Label>
+        <Select
+          value={field.same_as || undefined}
+          onValueChange={(v) => onChange({ same_as: v })}
+        >
+          <SelectTrigger
+            id={`${hintId}-same-as`}
+            aria-label={`Box whose content ${name} prints`}
+          >
+            <SelectValue placeholder="Choose a box" />
+          </SelectTrigger>
+          <SelectContent>
+            {sources.map((o) => (
+              <SelectItem key={o.tag} value={o.tag}>
+                {o.label || o.tag} ({o.tag})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          Not on the judge&apos;s form: it prints whatever that box prints.
+        </p>
       </div>
     );
   }
