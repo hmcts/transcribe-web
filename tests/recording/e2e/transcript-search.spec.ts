@@ -293,6 +293,10 @@ test.describe("Transcript search across a hearing's days", () => {
   }) => {
     test.skip(!(await hearingDaysOn(page.request)), HEARING_DAYS_OFF);
     await openRecording(page, "transcript-search-days");
+    await expect(
+      hearingDay(page, 2),
+      "the hearing's second day, which the setup adds only when it can read the multi_day_hearings flag"
+    ).toBeAttached();
     await audioLoaded(page);
     const [firstSpeaker, secondSpeaker] = await speakers(page);
     await search(page, "speech");

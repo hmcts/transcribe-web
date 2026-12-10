@@ -149,8 +149,8 @@ export const HEARING_DAYS_OFF =
 async function hearingDaysFlag(
   request: APIRequestContext
 ): Promise<boolean | null> {
-  const response = await request.get("/api/flags");
-  if (!response.ok()) return null;
+  const response = await request.get("/api/flags").catch(() => null);
+  if (!response?.ok()) return null;
   const flags = (await response.json().catch(() => null)) as {
     multi_day_hearings?: boolean;
   } | null;
