@@ -80,6 +80,7 @@ import type {
 } from "@/lib/recording/types";
 import { rawUploadHeaders } from "@/lib/recording/upload-contract";
 import { cn } from "@/lib/recording/utils";
+import { useFeedbackAbout } from "@/providers/feedback";
 import {
   useMultiDayHearings,
   useTranscriptAnnouncements,
@@ -187,7 +188,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         window.innerHeight / 2;
       element.style.position = sticks ? "" : "static";
       stickyHeight.current = `${sticks ? element.offsetHeight : 0}px`;
-      page.style.scrollPaddingTop = stickyHeight.current;
+      page.style.scrollPaddingTop = `calc(${stickyHeight.current} + var(--pinned-top))`;
       sidebar.current?.style.setProperty(
         "--sticky-height",
         stickyHeight.current
@@ -236,6 +237,21 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       setActiveDayId(activeDay.id);
     }
   }, [activeDayPlayable, activeDay.id, activeDayId]);
+  // DIAAT-461: the feedback form names the hearing as this page does; only ids
+  // are sent. Every day's transcript is on the page, so no day is named unless
+  // there is only one.
+  useFeedbackAbout({
+    hearingId: hearing.id,
+    dayId: severalDays ? null : activeDay.id,
+    label: [
+      hearing.caseReference,
+      severalDays
+        ? `${days.length} days`
+        : formatHearingDate(activeDay.hearingDate),
+    ]
+      .filter(Boolean)
+      .join(", "),
+  });
 
   const loadingDayIds = useRef(new Set<string>());
   const [loadingShown, setLoadingShown] = useState<ReadonlySet<string>>(
@@ -1377,7 +1393,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         </audio>
       )}
 
-      <div ref={stickyRef} className="sticky top-0 z-10">
+      <div ref={stickyRef} className="sticky top-[var(--pinned-top)] z-10">
         {activeDayPlayable &&
           (audioAvailable ? (
             <AudioPlayerBar
@@ -1566,7 +1582,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           {activeDay.accuracy && (
             <aside
               ref={sidebarRef}
-              className="w-72 shrink-0 space-y-4 sticky top-[calc(var(--sticky-height,4.5rem)_+_0.5rem)] max-h-[calc(100vh_-_var(--sticky-height,4.5rem)_-_1.5rem)] overflow-y-auto"
+              className="w-72 shrink-0 space-y-4 sticky top-[calc(var(--sticky-height,4.5rem)_+_0.5rem_+_var(--pinned-top))] max-h-[calc(100vh_-_var(--sticky-height,4.5rem)_-_1.5rem_-_var(--pinned-top))] overflow-y-auto"
             >
               {severalDays && (
                 <p className="text-sm font-semibold">{dayName(activeDay)}</p>

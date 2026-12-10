@@ -180,9 +180,11 @@ export const config = {
       // (app/api/upload/route.ts). /api/upload-audio is the
       // dictation upload: deployed, Caddy sends it straight to the API; in local
       // development the dev proxy (app/api/[...path]/route.ts) streams it, and
-      // must not be buffered first either.
+      // must not be buffered first either. Nor must /api/feedback, which can
+      // carry a screen recording of up to 64 MiB (DIAAT-461): it too goes
+      // straight to the API when deployed, and through the dev proxy locally.
       source:
-        "/((?!_next/static|_next/image|favicon.ico|api/upload(?:-audio)?$).*)",
+        "/((?!_next/static|_next/image|favicon.ico|api/(?:upload(?:-audio)?|feedback)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

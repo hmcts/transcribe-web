@@ -1543,7 +1543,7 @@ describe("searching a hearing of several days", () => {
 
     expect(sticky?.style.position).toBe("");
     expect(document.documentElement.style.scrollPaddingTop).toBe(
-      `${window.innerHeight - 100}px`
+      `calc(${window.innerHeight - 100}px + var(--pinned-top))`
     );
   });
 

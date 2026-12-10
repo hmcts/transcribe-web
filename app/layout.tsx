@@ -9,9 +9,11 @@ import { CookieBanner } from "@/components/cookie-banner/cookie-banner";
 import { CookieManagerInit } from "@/components/cookie-banner/cookie-manager-init";
 import Header from "@/components/layout/header";
 import { Toaster } from "@/components/ui/sonner";
+import { appVersion } from "@/lib/app-version";
 import cn from "@/lib/utils";
 import { AccessProvider } from "@/providers/access";
 import { AppAccessGate } from "@/providers/app-access-gate";
+import { FeedbackProvider } from "@/providers/feedback";
 import { JurisdictionProvider } from "@/providers/jurisdiction";
 import PageViewTracker from "@/providers/page-view-tracker";
 import { RuntimeFlagsProvider } from "@/providers/runtime-flags";
@@ -42,7 +44,7 @@ export default async function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className="scroll-smooth scroll-pt-20"
+      className="scroll-smooth scroll-pt-[calc(var(--chrome-top)_+_1.5rem)]"
     >
       <head>
         <script src="/env-config.js" />
@@ -68,12 +70,19 @@ export default async function RootLayout({
                 <AppAccessGate>
                   <JurisdictionProvider>
                     <TranscriptsProvider>
-                      <div className="flex min-h-screen min-w-0 flex-col">
-                        <Header />
-                        <div className={cn("mx-auto flex w-full min-w-0 flex-1")}>
-                          <main className="mt-14 w-full min-w-0">{children}</main>
+                      {/* DIAAT-461: the form to report an issue, and what the page is about. */}
+                      <FeedbackProvider webVersion={appVersion()}>
+                        <div className="flex min-h-screen min-w-0 flex-col">
+                          <Header />
+                          <div
+                            className={cn("mx-auto flex w-full min-w-0 flex-1")}
+                          >
+                            <main className="mt-[var(--chrome-top)] w-full min-w-0">
+                              {children}
+                            </main>
+                          </div>
                         </div>
-                      </div>
+                      </FeedbackProvider>
                       <Toaster />
                     </TranscriptsProvider>
                   </JurisdictionProvider>

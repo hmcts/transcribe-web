@@ -19,6 +19,10 @@ import { apiClient } from "@/lib/api-client";
  * automated announcements in a hearing transcript, so a section can be marked
  * as one. An API from before it sends none: off.
  *
+ * DIAAT-461: `feedback_reports` says whether a signed-in user can report a
+ * problem, or send feedback, from inside BenchNotes. An API from before it
+ * sends none: off.
+ *
  * The deploy-time value (`NEXT_PUBLIC_DICTATION_ENABLED`, see
  * `isDictationEnabled` in lib/environment.ts) stays as the default: it is what
  * the app uses until the flags have loaded, and whenever they cannot be read
@@ -31,6 +35,7 @@ export interface RuntimeFlags {
   max_recording_seconds?: number;
   multi_day_hearings?: boolean;
   transcript_announcements?: boolean;
+  feedback_reports?: boolean;
 }
 
 /** The body of `GET /api/flags` if it is the promised shape, else null. */
@@ -47,6 +52,7 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
       .multi_day_hearings;
     const announcements = (body as { transcript_announcements?: unknown })
       .transcript_announcements;
+    const feedback = (body as { feedback_reports?: unknown }).feedback_reports;
     return {
       dictation_enabled: (body as RuntimeFlags).dictation_enabled,
       ...(typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
@@ -58,6 +64,7 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
       ...(typeof announcements === "boolean"
         ? { transcript_announcements: announcements }
         : {}),
+      ...(typeof feedback === "boolean" ? { feedback_reports: feedback } : {}),
     };
   }
   return null;

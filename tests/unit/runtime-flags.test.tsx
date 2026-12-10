@@ -6,6 +6,7 @@ import { parseRuntimeFlags, resolveDictationEnabled } from "@/lib/flags/runtime-
 import {
   RuntimeFlagsProvider,
   useDictationEnabled,
+  useFeedbackReports,
   useMultiDayHearings,
   useRecordingLimitSeconds,
   useTranscriptAnnouncements,
@@ -314,5 +315,74 @@ describe("the recording limit to refuse by", () => {
     render(<LimitProbe />);
 
     expect(screen.getByText("limit 14400")).toBeTruthy();
+  });
+});
+
+// DIAAT-461: whether a report of a problem, or feedback, can be sent from
+// inside BenchNotes. Off unless the API says it is on.
+describe("the feedback_reports flag", () => {
+  function FeedbackProbe() {
+    return <p>{useFeedbackReports() ? "reports on" : "reports off"}</p>;
+  }
+
+  it("is read when the API sends it, and false when it does not or sends something else", () => {
+    expect(
+      parseRuntimeFlags({ dictation_enabled: true, feedback_reports: true })
+    ).toEqual({ dictation_enabled: true, feedback_reports: true });
+    for (const value of [undefined, "true", 1, null]) {
+      expect(
+        parseRuntimeFlags({ dictation_enabled: true, feedback_reports: value })
+          ?.feedback_reports
+      ).toBeUndefined();
+    }
+  });
+
+  it("is off until the flags load, then follows them", async () => {
+    request.mockResolvedValue({
+      data: { dictation_enabled: true, feedback_reports: true },
+    });
+    render(
+      <RuntimeFlagsProvider>
+        <FeedbackProbe />
+      </RuntimeFlagsProvider>
+    );
+    expect(screen.getByText("reports off")).toBeTruthy();
+    expect(await screen.findByText("reports on")).toBeTruthy();
+  });
+
+  it("is off where there is no provider", () => {
+    render(<FeedbackProbe />);
+    expect(screen.getByText("reports off")).toBeTruthy();
+  });
+
+  it("is read again when a report is refused because it was switched off", async () => {
+    const original = window.fetch;
+    request.mockResolvedValueOnce({
+      data: { dictation_enabled: true, feedback_reports: true },
+    });
+    window.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            detail: { code: "feedback_reports_disabled", message: "Off." },
+          }),
+          { status: 403 }
+        )
+    ) as typeof fetch;
+    try {
+      render(
+        <RuntimeFlagsProvider>
+          <FeedbackProbe />
+        </RuntimeFlagsProvider>
+      );
+      expect(await screen.findByText("reports on")).toBeTruthy();
+
+      request.mockResolvedValue({ data: { dictation_enabled: true } });
+      await fetch("/api/feedback", { method: "POST" });
+
+      expect(await screen.findByText("reports off")).toBeTruthy();
+    } finally {
+      window.fetch = original;
+    }
   });
 });

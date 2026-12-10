@@ -14,7 +14,7 @@ export function DictationSwitchedOff(): React.ReactNode {
   return (
     <div
       role="alert"
-      className="sticky top-0 z-50 border-b border-border bg-destructive/10 px-4 py-3 text-sm text-foreground"
+      className="sticky top-[var(--pinned-top)] z-50 border-b border-border bg-destructive/10 px-4 py-3 text-sm text-foreground"
     >
       <strong>Dictation has been switched off.</strong> What you have already
       typed or dictated stays on this page, so copy it somewhere safe now: it

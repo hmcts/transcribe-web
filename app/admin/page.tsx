@@ -131,7 +131,7 @@ function AdminTabs() {
   }
 
   return (
-    <div className="fixed inset-0 top-14 flex flex-col bg-background">
+    <div className="fixed inset-0 top-[var(--chrome-top)] flex flex-col bg-background">
       <Tabs
         value={
           tabs.some((tab) => tab.value === active) ? active : tabs[0].value
