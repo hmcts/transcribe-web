@@ -227,6 +227,18 @@ export class BackendApiError extends Error {
 }
 
 /**
+ * DIAAT-460: POST /api/v1/jobs gave no answer, or failed on the API's side,
+ * after the recording was stored: its job may have been made all the same,
+ * under the upload's reference (its idempotency key).
+ */
+export class SubmitUnconfirmedError extends Error {
+  constructor(cause: unknown) {
+    super("Whether the job was created is not known", { cause });
+    this.name = "SubmitUnconfirmedError";
+  }
+}
+
+/**
  * POST /api/v1/uploads refused the audio file because of the file itself
  * (DIAAT-408): 413 for a file over the API's size limit, 422 for one that is
  * not a supported or decodable audio file or is longer than the API allows
@@ -663,7 +675,15 @@ function toHearingSummary(hearing: BackendHearingSummary): HearingSummary {
 }
 
 export async function listJobs(
-  params: { status?: string; limit?: number; offset?: number } | undefined,
+  params:
+    | {
+        status?: string;
+        limit?: number;
+        offset?: number;
+        // DIAAT-460: only the job submitted with this key (an upload's reference).
+        idempotencyKey?: string;
+      }
+    | undefined,
   auth: BackendAuthContext | null
 ): Promise<{
   jobs: TranscriptionJob[];
@@ -675,6 +695,8 @@ export async function listJobs(
   if (params?.status) query.set("status", params.status);
   if (params?.limit !== undefined) query.set("limit", String(params.limit));
   if (params?.offset !== undefined) query.set("offset", String(params.offset));
+  if (params?.idempotencyKey !== undefined)
+    query.set("idempotency_key", params.idempotencyKey);
   const qs = query.toString();
   const response = await backendFetch(
     `/api/v1/jobs${qs ? `?${qs}` : ""}`,
@@ -916,7 +938,8 @@ export async function getJobAudio(
 function postFile(
   path: string,
   file: UploadFile,
-  auth: BackendAuthContext | null
+  auth: BackendAuthContext | null,
+  headers: Record<string, string> = {}
 ): Promise<Response> {
   const multipart = multipartFileBody("file", file);
   return backendFetch(
@@ -924,6 +947,7 @@ function postFile(
     {
       method: "POST",
       headers: {
+        ...headers,
         "Content-Type": multipart.contentType,
         "Content-Length": String(multipart.contentLength),
       },
@@ -940,12 +964,27 @@ function postFile(
   );
 }
 
+// DIAAT-460: the API takes a UUID in X-Request-Id as the request's id
+// (hmcts-otel's RequestIdMiddleware), so its logs, spans and audit rows carry
+// the upload's reference.
+function requestIdHeader(
+  reference: string | undefined
+): Record<string, string> {
+  return reference === undefined ? {} : { "X-Request-Id": reference };
+}
+
 export async function uploadAudio(
   file: UploadFile,
-  auth: BackendAuthContext | null
+  auth: BackendAuthContext | null,
+  reference?: string
 ): Promise<BackendUpload> {
   try {
-    const response = await postFile("/api/v1/uploads", file, auth);
+    const response = await postFile(
+      "/api/v1/uploads",
+      file,
+      auth,
+      requestIdHeader(reference)
+    );
     return await response.json();
   } catch (err) {
     if (
@@ -981,13 +1020,19 @@ export async function submitJob(
   blobName: string | undefined,
   audioDurationSeconds: number | undefined,
   auth: BackendAuthContext | null,
-  hearing: HearingDayOptions = {}
+  hearing: HearingDayOptions = {},
+  // DIAAT-460: the upload's reference, as the job's idempotency key: a retry
+  // of the same upload gets the job the first try made, never a second.
+  reference?: string
 ): Promise<TranscriptionJob> {
   const response = await backendFetch(
     "/api/v1/jobs",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        ...requestIdHeader(reference),
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
         audio_url: audioUrl,
         blob_name: blobName,
@@ -999,6 +1044,7 @@ export async function submitJob(
         },
         hearing_id: hearing.hearingId,
         hearing_date: hearing.hearingDate,
+        idempotency_key: reference,
       }),
     },
     auth
@@ -1170,20 +1216,28 @@ export async function uploadAndSubmit(
   audioDurationSeconds: number | undefined,
   auth: BackendAuthContext | null,
   hearing: HearingDayOptions = {},
-  caseReference?: string
+  caseReference?: string,
+  reference?: string
 ): Promise<TranscriptionJob> {
-  const { audio_url, blob_name } = await uploadAudio(file, auth);
+  const { audio_url, blob_name } = await uploadAudio(file, auth, reference);
   const filename = file.filename;
-  return submitJob(
-    audio_url,
-    {
-      caseReference: caseReference ?? automaticCaseReference(filename),
-      tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
-      audioFileName: filename,
-    },
-    blob_name,
-    audioDurationSeconds,
-    auth,
-    hearing
-  );
+  try {
+    return await submitJob(
+      audio_url,
+      {
+        caseReference: caseReference ?? automaticCaseReference(filename),
+        tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
+        audioFileName: filename,
+      },
+      blob_name,
+      audioDurationSeconds,
+      auth,
+      hearing,
+      reference
+    );
+  } catch (err) {
+    const refused = err instanceof BackendApiError && err.status < 500;
+    if (refused || reference === undefined) throw err;
+    throw new SubmitUnconfirmedError(err);
+  }
 }

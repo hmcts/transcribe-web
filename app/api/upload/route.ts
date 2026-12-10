@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import {
   BackendApiError,
   type HearingDayOptions,
+  SubmitUnconfirmedError,
   uploadAndSubmit,
 } from "@/lib/recording/api-client";
 import { getBackendAuthContext } from "@/lib/recording/auth-utils";
@@ -20,6 +21,9 @@ import {
 } from "@/lib/recording/upload-limits";
 import {
   AUDIO_UPLOAD_TYPES,
+  isUploadReference,
+  SUBMIT_UNCONFIRMED_ERROR,
+  UPLOAD_FAILED_ERROR,
   UPLOAD_HEADERS,
 } from "@/lib/recording/upload-contract";
 
@@ -36,6 +40,9 @@ import {
 //   X-Case-Reference          a new hearing's case reference, URL-encoded
 //                             (optional; without it, one made from the file's
 //                             name, as before a judge could type one)
+//   X-Upload-Reference        the upload's reference, a UUID the page makes
+//                             (optional; DIAAT-460): the API's request id for
+//                             both calls and the job's idempotency key
 //
 // A recording added to a hearing (DIAAT-428) comes here too, not to a path of
 // its own: this is the one path the WAF lets an audio body through to.
@@ -162,6 +169,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const reference = request.headers.get(UPLOAD_HEADERS.reference);
+  if (reference !== null && !isUploadReference(reference)) {
+    return badRequest(`Invalid ${UPLOAD_HEADERS.reference} header`);
+  }
+
   const maxBytes = maxUploadBytes();
   const upload = readRawUpload(request, {
     maxBytes,
@@ -180,7 +192,8 @@ export async function POST(request: NextRequest) {
       audioDurationSeconds,
       auth,
       hearing,
-      parsedCaseReference.caseReference
+      parsedCaseReference.caseReference,
+      reference ?? undefined
     );
     return NextResponse.json({ job }, { status: 201 });
   } catch (err) {
@@ -191,12 +204,18 @@ export async function POST(request: NextRequest) {
       return tooLarge();
     }
     console.error("Failed to upload and submit job", err);
+    if (err instanceof SubmitUnconfirmedError) {
+      return NextResponse.json(
+        { error: SUBMIT_UNCONFIRMED_ERROR },
+        { status: 502 }
+      );
+    }
     if (hearing.hearingId !== undefined) {
       const refused = hearingRefused(err);
       if (refused) return refused;
     }
     // The API's own 413 and 422 for the file (too big, too long, not
     // decodable) carry a message for the user, which backendFailed passes on.
-    return backendFailed(err, "Failed to submit audio for transcription");
+    return backendFailed(err, UPLOAD_FAILED_ERROR);
   }
 }

@@ -1,7 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
-import { apiClient } from "@/lib/api-client";
+import { type ApiResponse, apiClient } from "@/lib/api-client";
 import {
   DEFAULT_MAX_RECORDING_SECONDS,
   describeRecordingLimit,
@@ -15,6 +21,17 @@ import { ME } from "../../../access-helpers";
 // API accepts now (GET /api/flags, max_recording_seconds), not a fixed string.
 
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
+const { readAudioDurationSeconds, uploadRecording } = vi.hoisted(() => ({
+  readAudioDurationSeconds: vi.fn(),
+  uploadRecording: vi.fn(),
+}));
+vi.mock("@/lib/recording/audio-duration", () => ({ readAudioDurationSeconds }));
+vi.mock("@/lib/recording/upload-recording", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/recording/upload-recording")
+  >()),
+  uploadRecording,
+}));
 vi.mock("@/providers/access", () => ({ useAccess: () => ({ me: ME.judge }) }));
 
 const request = vi.mocked(apiClient.request);
@@ -22,7 +39,7 @@ const request = vi.mocked(apiClient.request);
 const mount = () =>
   render(
     <RuntimeFlagsProvider>
-      <AudioUpload onUpload={vi.fn()} uploading={false} />
+      <AudioUpload onUploaded={vi.fn()} />
     </RuntimeFlagsProvider>
   );
 
@@ -50,6 +67,77 @@ describe("the dropzone's length hint", () => {
     request.mockResolvedValue({ data: { dictation_enabled: true } });
     mount();
     expect(await screen.findByText(/up to 4 hours\./i)).toBeTruthy();
+  });
+});
+
+// DIAAT-460: the length is checked against the API's limit before sending,
+// also when the limit arrives after the file was chosen.
+describe("the length check", () => {
+  it("refuses at submit a recording chosen before a lower limit was known", async () => {
+    let flags: (value: ApiResponse<unknown>) => void = () => undefined;
+    request.mockReturnValue(
+      new Promise<ApiResponse<unknown>>((resolve) => {
+        flags = resolve;
+      })
+    );
+    readAudioDurationSeconds.mockResolvedValue(2 * 60 * 60);
+    mount();
+
+    fireEvent.change(screen.getByLabelText("Audio file input"), {
+      target: {
+        files: [new File(["x"], "hearing.wav", { type: "audio/wav" })],
+      },
+    });
+    expect(await screen.findByText("Selected: hearing.wav")).toBeTruthy();
+    await waitFor(() => expect(readAudioDurationSeconds).toHaveBeenCalled());
+    flags({
+      data: { dictation_enabled: true, max_recording_seconds: 3_600 },
+    });
+    expect(await screen.findByText(/up to 1 hour\./i)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Transcribe a recording" })
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByRole("heading").textContent).toBe(
+      "This file can't be uploaded"
+    );
+    expect(alert.textContent).toContain(
+      "The recording is 2 hours long. Recordings can be at most 1 hour."
+    );
+    expect(uploadRecording).not.toHaveBeenCalled();
+  });
+});
+
+describe("the length check before the limit is known", () => {
+  it("does not refuse by 4 hours a recording the API's own limit takes", async () => {
+    let flags: (value: ApiResponse<unknown>) => void = () => undefined;
+    request.mockReturnValue(
+      new Promise<ApiResponse<unknown>>((resolve) => {
+        flags = resolve;
+      })
+    );
+    readAudioDurationSeconds.mockResolvedValue(5 * 60 * 60);
+    uploadRecording.mockResolvedValue({ id: "job-1" });
+    mount();
+
+    fireEvent.change(screen.getByLabelText("Audio file input"), {
+      target: {
+        files: [new File(["x"], "hearing.wav", { type: "audio/wav" })],
+      },
+    });
+    expect(await screen.findByText("Selected: hearing.wav")).toBeTruthy();
+    await waitFor(() => expect(readAudioDurationSeconds).toHaveBeenCalled());
+    flags({
+      data: { dictation_enabled: true, max_recording_seconds: 8 * 60 * 60 },
+    });
+    expect(await screen.findByText(/up to 8 hours\./i)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Transcribe a recording" })
+    );
+
+    await waitFor(() => expect(uploadRecording).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

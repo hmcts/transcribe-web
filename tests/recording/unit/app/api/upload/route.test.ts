@@ -191,6 +191,88 @@ describe("POST /api/upload", () => {
     });
   });
 
+  // DIAAT-460: the page's reference for the upload, the same on every try of
+  // it, so that a retry whose first answer was lost makes no second job.
+  it("sends the upload's reference as the API's request id on both calls, and as the job's idempotency key", async () => {
+    const reference = "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d";
+    const { POST } = await import("@/app/api/upload/route");
+
+    const response = await POST(
+      uploadRequest(AUDIO, { "x-upload-reference": reference })
+    );
+
+    expect(response.status).toBe(201);
+    const [, uploadInit] = uploadsCall() as [string, RequestInit];
+    expect((uploadInit.headers as Record<string, string>)["X-Request-Id"]).toBe(
+      reference
+    );
+    const [, jobsInit] = jobsCall() as [string, RequestInit];
+    expect((jobsInit.headers as Record<string, string>)["X-Request-Id"]).toBe(
+      reference
+    );
+    expect(JSON.parse(jobsInit.body as string).idempotency_key).toBe(reference);
+  });
+
+  it("says it cannot tell whether the recording was added when its job's submit got no answer", async () => {
+    const reference = "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d";
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      await consumeBody(init);
+      if (url === `${BACKEND}/api/v1/uploads`) {
+        return jsonResponse(
+          {
+            audio_url: "https://storage.example.com/uploads/u/x.wav",
+            blob_name: "uploads/u/x.wav",
+          },
+          201
+        );
+      }
+      throw new TypeError("fetch failed");
+    });
+    const { POST } = await import("@/app/api/upload/route");
+    const { SUBMIT_UNCONFIRMED_ERROR } = await import(
+      "@/lib/recording/upload-contract"
+    );
+
+    const response = await POST(
+      uploadRequest(AUDIO, { "x-upload-reference": reference })
+    );
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: SUBMIT_UNCONFIRMED_ERROR });
+  });
+
+  it("checks the reference with the other headers, before the body", async () => {
+    const { POST } = await import("@/app/api/upload/route");
+
+    const response = await POST(
+      uploadRequest(AUDIO, {
+        "x-upload-reference": "ref-1",
+        "content-type": "multipart/form-data",
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends neither without a reference", async () => {
+    const { POST } = await import("@/app/api/upload/route");
+
+    await POST(uploadRequest(AUDIO));
+
+    const [, uploadInit] = uploadsCall() as [string, RequestInit];
+    expect(Object.keys(uploadInit.headers as object)).not.toContain(
+      "X-Request-Id"
+    );
+    const [, jobsInit] = jobsCall() as [string, RequestInit];
+    expect(Object.keys(jobsInit.headers as object)).not.toContain(
+      "X-Request-Id"
+    );
+    expect(Object.keys(JSON.parse(jobsInit.body as string))).not.toContain(
+      "idempotency_key"
+    );
+  });
+
   it("decodes a URL-encoded filename", async () => {
     const { POST } = await import("@/app/api/upload/route");
     const name = "R v Smith & O'Brien – day 2.m4a";
@@ -405,6 +487,7 @@ describe("POST /api/upload", () => {
       ["missing size", { "x-upload-size": undefined }],
       ["non-integer size", { "x-upload-size": "12.5" }],
       ["non-numeric size", { "x-upload-size": "12abc" }],
+      ["a reference that is not a UUID", { "x-upload-reference": "ref-1" }],
     ])("%s", async (_label, headers) => {
       const { POST } = await import("@/app/api/upload/route");
 

@@ -1,10 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import { toast } from "sonner";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
 import type { TranscriptionJob } from "@/lib/recording/types";
-import { uploadRecording } from "@/lib/recording/upload-recording";
 
 interface AddAudioPanelProps {
   hearingId: string;
@@ -21,28 +19,9 @@ export function AddAudioPanel({
   onAdded,
   onBusyChange,
 }: AddAudioPanelProps) {
-  const [uploading, setUploading] = useState(false);
-  // A new key clears the chosen file once it has been added, so it is not
-  // added twice by accident.
-  const [added, setAdded] = useState(0);
-
-  const add = async (file: File, hearingDate?: string) => {
-    setUploading(true);
-    onBusyChange(true);
-    try {
-      const job = await uploadRecording(file, { hearingId, hearingDate });
-      toast.success(`"${file.name}" added to this hearing`);
-      setAdded((n) => n + 1);
-      onAdded(job);
-    } catch (err) {
-      console.error(err);
-      toast.error(
-        err instanceof Error ? err.message : "Failed to submit audio file"
-      );
-    } finally {
-      setUploading(false);
-      onBusyChange(false);
-    }
+  const added = (job: TranscriptionJob, file: File) => {
+    toast.success(`"${file.name}" added to this hearing`);
+    onAdded(job);
   };
 
   return (
@@ -56,9 +35,9 @@ export function AddAudioPanel({
       </p>
       <div className="max-w-xl">
         <AudioUpload
-          key={added}
-          onUpload={add}
-          uploading={uploading}
+          hearingId={hearingId}
+          onUploaded={added}
+          onBusyChange={onBusyChange}
           askHearingDate
           submitLabel="Add to this hearing"
         />

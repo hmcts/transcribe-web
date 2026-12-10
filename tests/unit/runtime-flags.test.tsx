@@ -1,12 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DictationOnly } from "@/components/flags/dictation-only";
-import { apiClient } from "@/lib/api-client";
+import { type ApiResponse, apiClient } from "@/lib/api-client";
 import { parseRuntimeFlags, resolveDictationEnabled } from "@/lib/flags/runtime-flags";
 import {
   RuntimeFlagsProvider,
   useDictationEnabled,
   useMultiDayHearings,
+  useRecordingLimitSeconds,
   useTranscriptAnnouncements,
 } from "@/providers/runtime-flags";
 import { ME } from "../access-helpers";
@@ -267,5 +268,51 @@ describe("the transcript_announcements flag", () => {
   it("is off where there is no provider", () => {
     render(<AnnouncementsProbe />);
     expect(screen.getByText("announcements off")).toBeTruthy();
+  });
+});
+
+// DIAAT-460: the recording page refuses a recording for its length only by a
+// limit the API has said.
+describe("the recording limit to refuse by", () => {
+  function LimitProbe() {
+    const limit = useRecordingLimitSeconds();
+    return <p>{limit === null ? "limit unknown" : `limit ${limit}`}</p>;
+  }
+
+  it("is unknown until the flags are read, then the API's", async () => {
+    let flags: (value: ApiResponse<unknown>) => void = () => undefined;
+    request.mockReturnValue(
+      new Promise<ApiResponse<unknown>>((resolve) => {
+        flags = resolve;
+      })
+    );
+    render(
+      <RuntimeFlagsProvider>
+        <LimitProbe />
+      </RuntimeFlagsProvider>
+    );
+    expect(screen.getByText("limit unknown")).toBeTruthy();
+
+    flags({ data: { dictation_enabled: true, max_recording_seconds: 28_800 } });
+
+    expect(await screen.findByText("limit 28800")).toBeTruthy();
+  });
+
+  it("stays unknown when the flags cannot be read", async () => {
+    request.mockResolvedValue({ error: "Backend unavailable", status: 502 });
+    render(
+      <RuntimeFlagsProvider>
+        <LimitProbe />
+      </RuntimeFlagsProvider>
+    );
+
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(screen.getByText("limit unknown")).toBeTruthy();
+  });
+
+  it("is 4 hours where there is no provider", () => {
+    render(<LimitProbe />);
+
+    expect(screen.getByText("limit 14400")).toBeTruthy();
   });
 });

@@ -6,7 +6,8 @@
  *   name, where it was caught, the route (IDs replaced) and the Next.js digest:
  *   never its message or stack, which can quote page content.
  * - `upload.transfer_failed`: a dictation upload the browser could not send to
- *   storage after its retries.
+ *   storage after its retries, or a hearing recording /api/upload did not add
+ *   (DIAAT-460).
  *
  * Both are operational events, sent through the relay without analytics consent
  * (transcribe-api's telemetry contract). Repeats of one error on a page are sent

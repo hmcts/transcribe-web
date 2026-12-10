@@ -51,7 +51,16 @@ export type EventPropertiesMap = {
     file_size_bytes: number;
   };
   file_upload_validation_failed: {
-    reason: "unsupported_mime_type" | "file_too_large";
+    // From "archive": a hearing recording refused by the page (DIAAT-460).
+    reason:
+      | "unsupported_mime_type"
+      | "file_too_large"
+      | "archive"
+      | "several_files"
+      | "too_long"
+      | "empty"
+      | "unreadable"
+      | "unusable_name";
     file_type: string;
     file_size_bytes: number;
   };
