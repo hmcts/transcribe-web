@@ -1010,7 +1010,7 @@ describe("TranscriptsProvider — leaving while recording or processing", () => 
     return view;
   }
 
-  function unload() {
+  function unload(): BeforeUnloadEvent {
     const event = new Event("beforeunload", { cancelable: true });
     // jsdom's BeforeUnloadEvent cannot be constructed and its returnValue is a
     // boolean; a browser's holds the string the page sets.
