@@ -75,7 +75,6 @@ function renderDictation(props: SpeechDemoProps = {}) {
   const onTranscriptChange = vi.fn();
   const view = () => (
     <LiveDictation
-      hideForm
       onTranscriptChange={onTranscriptChange}
       {...props}
     />

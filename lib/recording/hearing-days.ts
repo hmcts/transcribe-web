@@ -146,6 +146,22 @@ export function withNewDay(hearing: Hearing, job: TranscriptionJob): Hearing {
   );
 }
 
+export function withoutTranscript(hearing: Hearing, dayId: string): Hearing {
+  return {
+    ...hearing,
+    days: hearing.days.map((day) =>
+      day.id === dayId
+        ? {
+            ...day,
+            segments: undefined,
+            accuracy: undefined,
+            lowConfidenceSegments: undefined,
+          }
+        : day
+    ),
+  };
+}
+
 /** The hearing without a day just deleted, the others renumbered. */
 export function withoutDay(hearing: Hearing, dayId: string): Hearing {
   return numbered(

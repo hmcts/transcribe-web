@@ -15,17 +15,9 @@ import AnimatedMicrophone from "@/components/audio/animated-microphone";
 import { SpeechDemo } from "@/components/audio/dictation";
 import RecordAlertBanner from "@/components/audio/recording/record-alert-banner";
 import RecordStatusRow from "@/components/audio/recording/record-status-row";
-import DictationForm from "@/components/audio/dictation/dictation-form";
-import {
-  asksForLegalIssues,
-  type DictationFormValues,
-  defaultFormValues,
-  getDictationFormSchema,
-} from "@/components/audio/dictation/formData";
 import {
   type DictationSection,
   fitTranscript,
-  IAC_SECTIONS,
   SECTION_COLORS,
   type SectionedTranscript,
   SINGLE_SECTION,
@@ -56,7 +48,6 @@ import {
   SUBMISSION_CONTENT_TYPE,
   SUBMISSION_PATH,
 } from "@/lib/dictation-submission";
-import { IAC_CODE } from "@/lib/jurisdiction-context";
 import { jurisdictionHeaders } from "@/lib/jurisdiction-session";
 import {
   isLeavingForJurisdictionSwitch,
@@ -75,17 +66,14 @@ import {
   draftFormData,
   fitToTemplate,
   fromDraftFormData,
+  hasRestorableWork,
+  inOneSection,
   hasTranscript,
   hasWork,
   type RecordDraftWork,
 } from "@/lib/record-draft";
-import { fetchUserDocumentContent } from "@/lib/document-content-api";
 import { DECISIONS_HREF } from "@/lib/navigation";
 import {
-  contentForJurisdiction,
-  type DocumentContent,
-  liveTranscriptionSubmissionPayloadSchema,
-  liveTranscriptionSubmissionPayloadWithoutLegalIssuesSchema,
   liveTranscriptionSubmissionResponseSchema,
   normalizeOptionalEditorText,
   submissionErrorResponseSchema,
@@ -151,10 +139,8 @@ const EMPTY_SECTIONED_TRANSCRIPT: SectionedTranscript = {
   facts: [],
 };
 
-const DEFAULT_NOTES_EDITOR_CONTENT =
-  "<h3>Background</h3><ul><li><p></p></li></ul><h3>Evidence</h3><ul><li><p></p></li></ul><h3>Facts</h3><ul><li><p></p></li></ul>";
-/** DIAAT-333: blank notes where there is no decision template to section them. */
-const GENERAL_NOTES_EDITOR_CONTENT = "<p></p>";
+/** Blank notes (DIAAT-333). */
+const DEFAULT_NOTES = "<p></p>";
 
 const RECORD_NOTES_EDITOR_ID = "record-notes-editor";
 const RECORD_TRANSCRIPT_TAB_ID = "record-transcript-tab";
@@ -163,16 +149,11 @@ const RECORD_TRANSCRIPT_PANEL_ID = "record-transcript-panel";
 const RECORD_NOTES_PANEL_ID = "record-notes-panel";
 
 export default function RecordPage() {
-  // DIAAT-333: without the decision template, the judge dictates into the general
-  // section and copies the text out: no hearing form, no section tabs, no
-  // submission. Unless (DIAAT-344) the jurisdiction has uploaded templates: then
-  // the chosen one's form, and a submission, but still no IAC sections.
-  const { current, wording, hasDecisionTemplate } = useJurisdiction();
-  const jurisdictionCode = current?.code;
-  const jurisdictionName = current?.name;
-  const defaultNotes = hasDecisionTemplate
-    ? DEFAULT_NOTES_EDITOR_CONTENT
-    : GENERAL_NOTES_EDITOR_CONTENT;
+  // DIAAT-333: without a template, the judge dictates into the general section
+  // and copies the text out: no hearing form, no section tabs, no submission.
+  // Where the jurisdiction has uploaded templates (DIAAT-344): the chosen one's
+  // form, its dictated sections, and a submission.
+  const { wording } = useJurisdiction();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { setIsRecording } = useTranscripts();
@@ -185,34 +166,9 @@ export default function RecordPage() {
   const [isRecordingActive, setIsRecordingActive] = useState(false);
   const [activeSection, setActiveSection] =
     useState<TranscriptSection>("background");
-  const [activeView, setActiveView] = useState<RecordView>(
-    hasDecisionTemplate ? "form" : "transcript"
-  );
-  const [formData, setFormData] =
-    useState<DictationFormValues>(defaultFormValues);
-  const [fetched, setFetched] = useState<{
-    code: string | undefined;
-    content: DocumentContent;
-  }>();
-  // DIAAT-342: only this jurisdiction's wording, and the IAC's shipped legal
-  // issues only for the IAC; with no legal wording the form has no legal issues.
-  const documentContent =
-    fetched?.code === jurisdictionCode
-      ? contentForJurisdiction(fetched?.content, jurisdictionCode)
-      : undefined;
-  const legalIssuesFallback = jurisdictionCode === IAC_CODE;
-  const asksLegalIssues = asksForLegalIssues(
-    documentContent,
-    legalIssuesFallback
-  );
-  // Another jurisdiction's wording is not guessed: until its own has loaded (or
-  // when it could not), a hearing is not submitted, since whether it has legal
-  // issues to ask for is not yet known.
-  const [contentFailed, setContentFailed] = useState(false);
-  const legalWordingPending =
-    hasDecisionTemplate && !legalIssuesFallback && !documentContent;
-  // DIAAT-344: a jurisdiction without the decision template may have uploaded
-  // templates; the judge chooses one and fills its own Hearing Details form.
+  const [activeView, setActiveView] = useState<RecordView>("transcript");
+  // DIAAT-344: the jurisdiction's uploaded templates; the judge chooses one and
+  // fills its own Hearing Details form.
   const [templates, setTemplates] = useState<AvailableTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [templateValues, setTemplateValues] = useState<TemplateValues>({});
@@ -250,25 +206,21 @@ export default function RecordPage() {
     choosableTemplates.find((t) => t.id === templateId) ??
     choosableTemplates[0] ??
     null;
+  // A form to fill and a hearing to submit, rather than text to copy out.
   // DIAAT-339: also while a restored draft's template loads, which may be one no
   // longer offered: its status shows where Hearing details goes.
-  const hasTemplateForm =
-    !hasDecisionTemplate &&
-    (chosenTemplate !== null || startedPending !== null);
-  // A form to fill and a hearing to submit, rather than text to copy out.
-  const hasHearingForm = hasDecisionTemplate || hasTemplateForm;
-  // DIAAT-416: the sections the judge dictates into: the IAC decision's, or an
-  // uploaded template's dictated boxes when it has several, each by its box (so it
-  // keeps its dictation if the admin reorders them); else one, as before. What is
-  // dictated before the templates load joins the first (fitTranscript).
-  const templateSections = hasTemplateForm
+  const hasHearingForm = chosenTemplate !== null || startedPending !== null;
+  // DIAAT-416: the sections the judge dictates into: an uploaded template's
+  // dictated boxes when it has several, each by its box (so it keeps its
+  // dictation if the admin reorders them); else one, as before. What is dictated
+  // before the templates load joins the first (fitTranscript).
+  const templateSections = hasHearingForm
     ? chosenTemplate?.sections
     : undefined;
   const [restoredTranscript, setRestoredTranscript] = useState<
     SectionedTranscript | undefined
   >();
   const dictationSections = useMemo<DictationSection[]>(() => {
-    if (hasDecisionTemplate) return IAC_SECTIONS;
     // DIAAT-339: while the draft's template version loads (or could not be
     // loaded), the sections its dictation was kept in, so nothing is moved out of
     // them meanwhile. Named by their boxes until the template has loaded.
@@ -290,12 +242,7 @@ export default function RecordPage() {
       label: section.label,
       color: SECTION_COLORS[index % SECTION_COLORS.length],
     }));
-  }, [
-    hasDecisionTemplate,
-    templateSections,
-    startedPending,
-    restoredTranscript,
-  ]);
+  }, [templateSections, startedPending, restoredTranscript]);
   const hasSectionChoice = dictationSections.length > 1;
   const [sectionedTranscript, setSectionedTranscript] =
     useState<SectionedTranscript>(EMPTY_SECTIONED_TRANSCRIPT);
@@ -332,10 +279,7 @@ export default function RecordPage() {
     null
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formErrors, setFormErrors] = useState<
-    Partial<Record<keyof DictationFormValues, string>>
-  >({});
-  const [editorContent, setEditorContent] = useState(defaultNotes);
+  const [editorContent, setEditorContent] = useState(DEFAULT_NOTES);
   const formScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const restoreToastIdRef = useRef<string | number | undefined>(undefined);
   // State for what the page shows and does, the ref for the save and switch
@@ -353,31 +297,26 @@ export default function RecordPage() {
   const chosenTemplateId = chosenTemplate?.id ?? null;
   const chosenTemplateRevision = chosenTemplate?.revision;
   const work = useMemo<RecordDraftWork>(() => {
-    const template: DraftTemplate | null = hasDecisionTemplate
-      ? null
-      : (restoredTemplate ??
-        (chosenTemplateId === null
-          ? null
-          : {
-              id: chosenTemplateId,
-              values: templateValues,
-              revision: chosenTemplateRevision,
-            }));
+    const template: DraftTemplate | null =
+      restoredTemplate ??
+      (chosenTemplateId === null
+        ? null
+        : {
+            id: chosenTemplateId,
+            values: templateValues,
+            revision: chosenTemplateRevision,
+          });
     return {
       transcript: sectionedTranscript,
-      formData,
       notes: editorContent,
-      defaultNotes,
+      defaultNotes: DEFAULT_NOTES,
       templateId: template?.id ?? null,
       templateValues: template?.values ?? {},
       templateRevision: template?.revision,
     };
   }, [
     sectionedTranscript,
-    formData,
     editorContent,
-    defaultNotes,
-    hasDecisionTemplate,
     restoredTemplate,
     chosenTemplateId,
     chosenTemplateRevision,
@@ -399,11 +338,10 @@ export default function RecordPage() {
    * The current draft, or null when there is nothing worth saving.
    *
    * DIAAT-414: the draft holds all of the judge's work: the transcript, the
-   * hearing details, the notes and a template's answers, so none is lost when
-   * they leave the page or switch jurisdiction. An earlier draft is not written
-   * over until the lookup for it has answered and, if one was found, the judge
-   * restores or discards it (or starts recording, which leaves it behind, as
-   * before).
+   * notes and a template's answers, so none is lost when they leave the page or
+   * switch jurisdiction. An earlier draft is not written over until the lookup
+   * for it has answered and, if one was found, the judge restores or discards it
+   * (or starts recording, which leaves it behind, as before).
    */
   const getAutosavePayload = useCallback(() => {
     const current = workRef.current;
@@ -502,10 +440,6 @@ export default function RecordPage() {
   // An answer still on its way is for a page left behind or an earlier attempt.
   const templatesRequest = useRef(0);
   const loadTemplates = useCallback(async () => {
-    if (hasDecisionTemplate) {
-      setTemplates([]);
-      return;
-    }
     const request = ++templatesRequest.current;
     try {
       const list = await fetchAvailableTemplates();
@@ -536,7 +470,7 @@ export default function RecordPage() {
         }
       );
     }
-  }, [hasDecisionTemplate]);
+  }, []);
 
   useEffect(() => {
     void loadTemplates();
@@ -545,31 +479,6 @@ export default function RecordPage() {
       templatesRequest.current += 1;
     };
   }, [loadTemplates]);
-
-  const contentRequest = useRef(0);
-  const loadContent = useCallback(async () => {
-    // The hearing form's options: the decision template's alone.
-    if (!hasDecisionTemplate) return;
-    const request = ++contentRequest.current;
-    setContentFailed(false);
-    try {
-      const content = await fetchUserDocumentContent();
-      if (request === contentRequest.current) {
-        setFetched({ code: jurisdictionCode, content });
-      }
-    } catch (error) {
-      console.error("Failed to load document content", error);
-      if (request === contentRequest.current) setContentFailed(true);
-    }
-  }, [hasDecisionTemplate, jurisdictionCode]);
-
-  useEffect(() => {
-    void loadContent();
-    return () => {
-      // An answer still on its way is for a jurisdiction (or page) left behind.
-      contentRequest.current += 1;
-    };
-  }, [loadContent]);
 
   // Keep the Easy Auth session alive during idle/paused recording — the token is only
   // refreshed on API calls, so a long pause would otherwise expire the 1-hour Azure AD token.
@@ -610,8 +519,14 @@ export default function RecordPage() {
         const draft = await getLiveDraft();
         console.debug("[live-draft] GET result:", draft ? `found (saved_at: ${draft.saved_at})` : "not found");
         if (cancelled) return;
-        // None, or a recording started meanwhile and is saved over it.
-        if (!draft || draftLookupRef.current === "settled") {
+        // None, or a recording started meanwhile and is saved over it. A draft
+        // the page can restore nothing of (the retired IAC hearing form's
+        // details alone) is not offered: it is saved over, or expires.
+        if (
+          !draft ||
+          draftLookupRef.current === "settled" ||
+          !hasRestorableWork(draft.transcript, draft.form_data)
+        ) {
           setDraftLookup("settled");
           return;
         }
@@ -637,9 +552,13 @@ export default function RecordPage() {
               onClick: () => {
                 closeOffer();
                 const restored = fromDraftFormData(draft.form_data);
-                setSectionedTranscript(draft.transcript);
-                setFormData(restored.formData);
-                setRestoredTranscript(draft.transcript);
+                // Without a template, one section: a retired IAC draft's three are
+                // joined in their order (fitting would put the other two first).
+                const transcript = restored.template
+                  ? draft.transcript
+                  : inOneSection(draft.transcript ?? {});
+                setSectionedTranscript(transcript);
+                setRestoredTranscript(transcript);
                 setSpeechDemoKey(k => k + 1);
                 if (restored.notes !== null) {
                   setEditorContent(restored.notes);
@@ -779,7 +698,7 @@ export default function RecordPage() {
   }, [restoredTemplate, templatesLoaded, templates]);
 
   // Delete the server draft as soon as the page holds nothing of the judge's
-  // (the transcript cleared, the hearing details reset), so stale drafts don't
+  // (the transcript cleared, the answers cleared), so stale drafts don't
   // reappear on the next visit.
   useEffect(() => {
     if (!pageHasWork) {
@@ -861,8 +780,8 @@ export default function RecordPage() {
     saveDraftNow("late-finalisation");
   }, [sectionedTranscript, saveDraftNow]);
 
-  // Throttle: save every 10 seconds while actively recording, but only if
-  // transcript or formData changed since the last save.
+  // Throttle: save every 3 seconds while actively recording, but only if the
+  // page's work changed since the last save.
   useEffect(() => {
     if (!isRecordingActive) return;
 
@@ -952,7 +871,7 @@ export default function RecordPage() {
     setSectionedTranscript(EMPTY_SECTIONED_TRANSCRIPT);
     setRestoredTranscript(EMPTY_SECTIONED_TRANSCRIPT);
     setSpeechDemoKey((k) => k + 1);
-    setEditorContent(defaultNotes);
+    setEditorContent(DEFAULT_NOTES);
     setNotesEditorKey((k) => k + 1);
     setSessionHadFailure(false);
     setSessionHadNoContent(false);
@@ -970,7 +889,6 @@ export default function RecordPage() {
     fittedTranscript,
     editorContent,
     deleteDraft,
-    defaultNotes,
   ]);
 
   // The toast's button outlives the render that showed it: it must judge the page
@@ -1008,100 +926,51 @@ export default function RecordPage() {
   const handleSubmitHearing = useCallback(async () => {
     // What this submission sends: the page's work as of this render (DIAAT-441).
     const submittingWork = JSON.stringify(work);
-    let buildBody: () => string;
-    if (!hasDecisionTemplate) {
-      // DIAAT-344: the chosen template, filled with the judge's values. Not while
-      // a restored draft's answers wait for their template (DIAAT-339).
-      if (startedPending) {
-        toast.error(
-          "Hearing details are not ready yet: wait for the draft's template to load, then submit again."
-        );
-        return;
-      }
-      if (!chosenTemplate) return;
-      const answers = withPrefills(chosenTemplate, templateValues, judgeName);
-      const missing = missingValues(chosenTemplate, answers);
-      setTemplateErrors(missing);
-      if (Object.keys(missing).length > 0) {
-        toast.error(
-          `Please review the highlighted fields: ${Object.values(missing).slice(0, 3).join("; ")}`
-        );
-        return;
-      }
-      // DIAAT-416: with several sections, each one's dictation by its box, so it
-      // goes in that box alone; and all of it, in order, as before.
-      const sectionsByBox =
-        hasSectionChoice && templateSections
-          ? Object.fromEntries(
-              templateSections.map((section, index) => [
-                section.tag,
-                sectionEntries(fittedTranscript, dictationSections[index].key),
-              ])
-            )
-          : undefined;
-      buildBody = () =>
-        JSON.stringify({
-          template_id: chosenTemplate.id,
-          // DIAAT-339: the version the work was started with makes the document.
-          ...(chosenTemplate.revision && {
-            template_revision: chosenTemplate.revision,
-          }),
-          values: valuesToSend(chosenTemplate, answers),
-          messages: {
-            background: dictationSections.flatMap((section) =>
-              sectionEntries(fittedTranscript, section.key)
-            ),
-          },
-          ...(sectionsByBox && { sections: sectionsByBox }),
-          notes: normalizeOptionalEditorText(editorContent),
-        });
-    } else {
-      if (legalWordingPending) {
-        toast.error(
-          contentFailed
-            ? `Legal wording for ${jurisdictionName ?? "this jurisdiction"} could not be loaded, reload and try again.`
-            : `Legal wording for ${jurisdictionName ?? "this jurisdiction"} hasn't loaded yet, reload and try again.`,
-          { action: { label: "Try again", onClick: () => void loadContent() } }
-        );
-        return;
-      }
-      const validation = getDictationFormSchema(asksLegalIssues).safeParse(formData);
-      if (!validation.success) {
-        const fieldErrors: Partial<Record<keyof DictationFormValues, string>> =
-          {};
-        const messages: string[] = [];
-        validation.error.issues.forEach(({ path, message }) => {
-          const key = path[0] as keyof DictationFormValues | undefined;
-          if (key) {
-            fieldErrors[key] = message;
-            messages.push(message);
-          }
-        });
-        setFormErrors(fieldErrors);
-        toast.error(
-          `Please review the highlighted fields: ${messages.slice(0, 3).join("; ")}`
-        );
-        return;
-      }
-
-      setFormErrors({});
-      const formValues = validation.data;
-      buildBody = () =>
-        JSON.stringify(
-          (asksLegalIssues
-            ? liveTranscriptionSubmissionPayloadSchema
-            : liveTranscriptionSubmissionPayloadWithoutLegalIssuesSchema
-          ).parse({
-            // No legal issues where there is no legal wording, whatever a
-            // restored draft still carries.
-            form_data: asksLegalIssues
-              ? formValues
-              : { ...formValues, legalIssues: [] },
-            messages: fittedTranscript,
-            notes: normalizeOptionalEditorText(editorContent),
-          })
-        );
+    // DIAAT-344: the chosen template, filled with the judge's values. Not while
+    // a restored draft's answers wait for their template (DIAAT-339).
+    if (startedPending) {
+      toast.error(
+        "Hearing details are not ready yet: wait for the draft's template to load, then submit again."
+      );
+      return;
     }
+    if (!chosenTemplate) return;
+    const answers = withPrefills(chosenTemplate, templateValues, judgeName);
+    const missing = missingValues(chosenTemplate, answers);
+    setTemplateErrors(missing);
+    if (Object.keys(missing).length > 0) {
+      toast.error(
+        `Please review the highlighted fields: ${Object.values(missing).slice(0, 3).join("; ")}`
+      );
+      return;
+    }
+    // DIAAT-416: with several sections, each one's dictation by its box, so it
+    // goes in that box alone; and all of it, in order, as before.
+    const sectionsByBox =
+      hasSectionChoice && templateSections
+        ? Object.fromEntries(
+            templateSections.map((section, index) => [
+              section.tag,
+              sectionEntries(fittedTranscript, dictationSections[index].key),
+            ])
+          )
+        : undefined;
+    const buildBody = () =>
+      JSON.stringify({
+        template_id: chosenTemplate.id,
+        // DIAAT-339: the version the work was started with makes the document.
+        ...(chosenTemplate.revision && {
+          template_revision: chosenTemplate.revision,
+        }),
+        values: valuesToSend(chosenTemplate, answers),
+        messages: {
+          background: dictationSections.flatMap((section) =>
+            sectionEntries(fittedTranscript, section.key)
+          ),
+        },
+        ...(sectionsByBox && { sections: sectionsByBox }),
+        notes: normalizeOptionalEditorText(editorContent),
+      });
 
     const submissionPromise = (async () => {
       // OBS-4: the submission's outcome and timing, in the dictation session.
@@ -1203,7 +1072,6 @@ export default function RecordPage() {
 
     submitHearingToast(submissionPromise);
   }, [
-    formData,
     fittedTranscript,
     dictationSections,
     hasSectionChoice,
@@ -1212,12 +1080,6 @@ export default function RecordPage() {
     editorContent,
     mode,
     stopDraftSaves,
-    asksLegalIssues,
-    legalWordingPending,
-    contentFailed,
-    jurisdictionName,
-    loadContent,
-    hasDecisionTemplate,
     chosenTemplate,
     templateValues,
     judgeName,
@@ -1414,16 +1276,8 @@ export default function RecordPage() {
     </div>
   );
 
-  // The decision's form, or the chosen template's (DIAAT-344).
-  const hearingForm = hasDecisionTemplate ? (
-    <DictationForm
-      initialValues={formData}
-      onFormStateChange={setFormData}
-      externalErrors={formErrors}
-      documentContent={documentContent}
-      legalIssuesFallback={legalIssuesFallback}
-    />
-  ) : startedPending ? (
+  // The chosen template's form (DIAAT-344).
+  const hearingForm = startedPending ? (
     // DIAAT-339: the draft's answers are for the version it started with.
     <p role="status" className="text-sm text-muted-foreground">
       {startedPending === "loading"
@@ -1480,16 +1334,6 @@ export default function RecordPage() {
     />
   ) : null;
 
-  const hasNotesContent =
-    normalizeOptionalEditorText(editorContent) !==
-    normalizeOptionalEditorText(defaultNotes);
-  // Without a template the workspace is all there is: notes can come first.
-  const isWorkspaceNavigationEnabled =
-    !hasDecisionTemplate ||
-    isRecordingActive ||
-    hasTranscriptContent ||
-    hasNotesContent;
-
   const workspaceToggleTabs = (
     <div
       role="tablist"
@@ -1503,7 +1347,6 @@ export default function RecordPage() {
         aria-selected={activeView === "transcript"}
         aria-controls={RECORD_TRANSCRIPT_PANEL_ID}
         onClick={() => handleWorkspaceViewChange("transcript")}
-        tabIndex={isWorkspaceNavigationEnabled ? 0 : -1}
         className={cn(
           "relative z-0 inline-flex h-full min-w-[80px] items-center justify-center whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-all focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-0",
           activeView === "transcript"
@@ -1521,7 +1364,6 @@ export default function RecordPage() {
         aria-controls={RECORD_NOTES_PANEL_ID}
         onClick={() => handleWorkspaceViewChange("tiptap")}
         onKeyDown={handleNotesTabKeyDown}
-        tabIndex={isWorkspaceNavigationEnabled ? 0 : -1}
         className={cn(
           "relative z-0 inline-flex h-full min-w-[80px] items-center justify-center whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-all focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-0",
           activeView === "tiptap"
@@ -1698,7 +1540,6 @@ export default function RecordPage() {
                               initialTranscript={[]}
                               initialSectionedTranscript={restoredTranscript}
                               headerSubtitle={recordingModeDescription}
-                              hideForm
                               recordingActive={isRecordingActive}
                               activeSection={activeSection}
                               onActiveSectionChange={setActiveSection}
@@ -1766,7 +1607,6 @@ export default function RecordPage() {
                         initialTranscript={[]}
                         initialSectionedTranscript={restoredTranscript}
                         headerSubtitle={recordingModeDescription}
-                        hideForm
                         recordingActive={isRecordingActive}
                         activeSection={activeSection}
                         onActiveSectionChange={setActiveSection}

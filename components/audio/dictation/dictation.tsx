@@ -1,48 +1,22 @@
 "use client";
 
-import { FileText, Pause, Play } from "lucide-react";
-import { useRouter } from "next/navigation";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type WheelEvent,
-} from "react";
+import { Pause, Play } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import AnimatedMicrophone from "@/components/audio/animated-microphone";
-import DictationFormContainer from "@/components/audio/dictation/dictation-form-container";
-import {
-  type DictationFormValues,
-  defaultFormValues,
-  dictationFormSchema,
-} from "@/components/audio/dictation/formData";
 import RecordAlertBanner from "@/components/audio/recording/record-alert-banner";
-import submitHearingToast from "@/components/notifications/submitting-hearing";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { useNoSpeechWatchdog } from "@/hooks/use-no-speech-watchdog";
 import {
   type TranscriptionSegment,
   useRealtimeTranscription,
 } from "@/hooks/use-realtime-transcription";
 import { shouldPrepopulateLocalDemoData } from "@/lib/environment";
-import { submitDictation } from "@/lib/dictation-submission";
 import { type SectionSwitch, splitBySection } from "@/lib/section-switches";
 import { describeSpeechAlert } from "@/lib/speech-alerts";
-import { DECISIONS_HREF } from "@/lib/navigation";
 import { isCapturingSpeech } from "@/lib/speech-session-health";
 import cn, { getJudgeNameFromEmail } from "@/lib/utils";
 import { useWording } from "@/providers/jurisdiction";
@@ -182,7 +156,6 @@ export default function LiveDictation({
   initialTranscript,
   onExit,
   headerSubtitle,
-  hideForm = false,
   recordingActive,
   onToggleRecording,
   activeSection: controlledActiveSection,
@@ -197,7 +170,6 @@ export default function LiveDictation({
   sections = IAC_SECTIONS,
 }: SpeechDemoProps) {
   const wording = useWording();
-  const router = useRouter();
   const { user } = useUserSettings();
   const { segments, error, session, connect, disconnect } =
     useRealtimeTranscription();
@@ -233,14 +205,6 @@ export default function LiveDictation({
   // DIAAT-417: of what is being said, the parts said before the judge switched
   // section, shown under the sections they were said in until Speech finishes it.
   const [interimEarlier, setInterimEarlier] = useState<InterimPart[]>([]);
-  const [formData, setFormData] =
-    useState<DictationFormValues>(defaultFormValues);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formErrors, setFormErrors] = useState<
-    Partial<Record<keyof DictationFormValues, string>>
-  >({});
-
-  const formScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const speakerLabelMapRef = useRef<Record<string, string>>({});
   const sessionSpeakerNameRef = useRef<string>(DEFAULT_SPEAKER_NAME);
   // Ref to track active section for use in speech callbacks (avoids stale closure)
@@ -376,17 +340,12 @@ export default function LiveDictation({
 
   // An embedder that takes the transcript (the record page) saves its work
   // before a switch itself. Standalone, nothing here is saved, so a switch
-  // would lose it. The judge's name is filled in from their sign-in.
+  // would lose it.
   const ownsUnsavedWork = onTranscriptChange === undefined;
-  const { judgeName: _filledIn, ...enteredForm } = formData;
-  const { judgeName: _blank, ...blankForm } = defaultFormValues;
   useJurisdictionSwitchGuard({
-    busy: ownsUnsavedWork && isSubmitting,
+    busy: false,
     unsaved:
-      ownsUnsavedWork &&
-      (isSessionRequested ||
-        totalTranscriptEntries > 0 ||
-        JSON.stringify(enteredForm) !== JSON.stringify(blankForm)),
+      ownsUnsavedWork && (isSessionRequested || totalTranscriptEntries > 0),
   });
 
   const entriesAtSessionStartRef = useRef<number | null>(null);
@@ -616,90 +575,6 @@ export default function LiveDictation({
     [controlledActiveSection, onActiveSectionChange]
   );
 
-  const handleFormGutterWheel = useCallback(
-    (event: WheelEvent<HTMLDivElement>) => {
-      const formContainer = formScrollContainerRef.current;
-      if (!formContainer) return;
-
-      // Convert line/page deltas to pixels so wheel behavior is consistent.
-      const deltaMultiplier =
-        event.deltaMode === 1
-          ? 16
-          : event.deltaMode === 2
-            ? formContainer.clientHeight
-            : 1;
-      const nextTop = event.deltaY * deltaMultiplier;
-      if (nextTop === 0) return;
-
-      formContainer.scrollBy({ top: nextTop, behavior: "auto" });
-    },
-    []
-  );
-
-  const handleSaveTranscript = useCallback(async () => {
-    const validation = dictationFormSchema.safeParse(formData);
-    if (!validation.success) {
-      // Extract field errors from validation result
-      const fieldErrors: Partial<Record<keyof DictationFormValues, string>> =
-        {};
-      const errorMessages: string[] = [];
-
-      validation.error.issues.forEach(({ path, message }) => {
-        const key = path[0] as keyof DictationFormValues | undefined;
-        if (key) {
-          fieldErrors[key] = message;
-          errorMessages.push(message);
-        }
-      });
-
-      // Set errors so the form can display them
-      setFormErrors(fieldErrors);
-
-      // Show a toast with the first few errors
-      const errorSummary = errorMessages.slice(0, 3).join("; ");
-      toast.error(`Please review the highlighted fields: ${errorSummary}`);
-
-      // Move focus to the first invalid field so keyboard and screen-reader
-      // users are guided directly to the field that needs correction
-      const firstErrorKey = Object.keys(fieldErrors)[0];
-      if (firstErrorKey) {
-        document.getElementById(firstErrorKey)?.focus();
-      }
-      return;
-    }
-
-    // Clear any previous errors
-    setFormErrors({});
-
-    // Create the submission promise
-    const submissionPromise = (async () => {
-      try {
-        setIsSubmitting(true);
-
-        // Reports the outcome and ends the dictation session as submitted, with
-        // the session's ID on the request (OBS-4), as the record page does.
-        const data = await submitDictation<
-          Awaited<Parameters<typeof submitHearingToast>[0]>
-        >(
-          {
-            form_data: validation.data,
-            // Send sectioned messages to backend
-            messages: sectionedTranscript,
-          },
-          { mode: "mic" }
-        );
-
-        router.push(DECISIONS_HREF);
-
-        return data;
-      } finally {
-        setIsSubmitting(false);
-      }
-    })();
-
-    submitHearingToast(submissionPromise);
-  }, [formData, sectionedTranscript, router]);
-
   const handleMicButtonClick = useCallback(() => {
     if (onToggleRecording) {
       onToggleRecording();
@@ -739,8 +614,6 @@ export default function LiveDictation({
   ]);
 
   const transcriptSectionPadding = shouldRenderHeader ? "py-4" : "py-8";
-  const isInlineFormLayout = useMediaQuery("(min-width: 1280px)");
-  const shouldShowForm = !hideForm;
 
   if (embedded) {
     return (
@@ -773,28 +646,6 @@ export default function LiveDictation({
       )}
     >
       <div className="flex h-full w-full max-w-[1280px] min-w-0">
-        {/* Left Sidebar - Form (desktop wide) */}
-        {shouldShowForm && isInlineFormLayout && (
-          <aside className="relative h-full w-[420px] bg-neutral-50 dark:bg-neutral-900 2xl:w-[480px]">
-            <div
-              aria-hidden="true"
-              className="absolute inset-y-0 right-full w-[100vw] bg-neutral-50 dark:bg-neutral-900"
-              onWheel={handleFormGutterWheel}
-            />
-            <div className="flex h-full w-full flex-col gap-6 px-4 py-6 sm:px-6">
-              <DictationFormContainer
-                formScrollContainerRef={formScrollContainerRef}
-                formData={formData}
-                formErrors={formErrors}
-                transcriptLength={totalTranscriptEntries}
-                isSubmitting={isSubmitting}
-                onFormStateChange={setFormData}
-                onSaveTranscript={handleSaveTranscript}
-              />
-            </div>
-          </aside>
-        )}
-
         {/* Main Content - Transcript */}
         <main className="relative h-full min-w-0 flex-1 bg-white dark:bg-neutral-950">
           <div className="flex h-full w-full min-w-0 flex-col overflow-hidden px-4 py-6 sm:px-6">
@@ -823,44 +674,6 @@ export default function LiveDictation({
 
             <div className="flex w-full flex-wrap items-center gap-3 sm:gap-4 min-[960px]:flex-nowrap">
               <div className="flex w-full items-center justify-between gap-3 min-[960px]:w-auto min-[960px]:justify-start min-[960px]:gap-4">
-                {/* Form sheet trigger (mobile) */}
-                {shouldShowForm && !isInlineFormLayout && (
-                  <Sheet>
-                    <SheetTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="lg"
-                        className="shrink-0 border-neutral-200 bg-white hover:bg-neutral-100 hover:border-neutral-200 dark:border-neutral-700 dark:bg-neutral-700 dark:hover:border-neutral-900 dark:hover:bg-neutral-900"
-                      >
-                        <FileText className="size-4" />
-                        Hearing details
-                      </Button>
-                    </SheetTrigger>
-                    <SheetContent
-                      side="left"
-                      className="w-[92vw] max-w-[460px] p-0 sm:max-w-[460px]"
-                    >
-                      <SheetHeader className="border-b border-neutral-200 px-4 py-4 dark:border-neutral-800 sm:px-6">
-                        <SheetTitle>Hearing details</SheetTitle>
-                        <SheetDescription>
-                          Complete required fields before submitting.
-                        </SheetDescription>
-                      </SheetHeader>
-                      <div className="flex h-[calc(100%-4.5rem)] flex-col gap-6 px-4 py-6 sm:px-6">
-                        <DictationFormContainer
-                          formScrollContainerRef={formScrollContainerRef}
-                          formData={formData}
-                          formErrors={formErrors}
-                          transcriptLength={totalTranscriptEntries}
-                          isSubmitting={isSubmitting}
-                          onFormStateChange={setFormData}
-                          onSaveTranscript={handleSaveTranscript}
-                        />
-                      </div>
-                    </SheetContent>
-                  </Sheet>
-                )}
-
                 {showRecordingControls && (
                   <div className="ml-auto flex items-center gap-3 sm:ml-0">
                     {/* Mic icon */}

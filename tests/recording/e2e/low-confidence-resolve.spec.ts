@@ -10,7 +10,7 @@ import { openRecording } from "../../e2e/support/recordings";
 
 /** True if the word offered the resolve menu, false if it opened the editor. */
 async function clickLowConfidenceWord(page: Page): Promise<boolean> {
-  const lowConfidenceWord = page.locator("p span.bg-orange-100").first();
+  const lowConfidenceWord = page.locator("p [data-low-confidence]").first();
   await expect(lowConfidenceWord).toBeVisible();
   await lowConfidenceWord.click();
   const menu = page.getByRole("menu", { name: /resolve/i });

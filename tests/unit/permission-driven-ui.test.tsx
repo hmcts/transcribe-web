@@ -125,8 +125,8 @@ describe("the help page", () => {
   it("guides a judge through dictation", () => {
     render(<HelpPage />);
 
-    expect(screen.getByText("Quick Start Guide")).toBeTruthy();
     expect(screen.getByText("Features overview")).toBeTruthy();
+    expect(screen.getByText("Live Transcription")).toBeTruthy();
     expect(screen.getByText("Troubleshooting")).toBeTruthy();
     expect(screen.getByText("Microphone not working")).toBeTruthy();
   });

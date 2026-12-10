@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import {
   type ComponentPropsWithRef,
+  Fragment,
   type MouseEvent,
+  type ReactNode,
   useEffect,
   useId,
   useMemo,
@@ -23,6 +25,7 @@ import {
 } from "react";
 import { LowConfidencePopup } from "@/components/recording/transcript/low-confidence-popup";
 import { LowConfidenceResolveMenu } from "@/components/recording/transcript/low-confidence-resolve-menu";
+import { MarkedText } from "@/components/recording/transcript/search-marks";
 import { Button } from "@/components/recording/ui/button";
 import {
   Tooltip,
@@ -32,8 +35,15 @@ import {
 } from "@/components/ui/tooltip";
 import { useFocusBackAfterFailure } from "@/hooks/use-focus-back-after-failure";
 import { diagnoseLowConfidenceWord } from "@/lib/recording/alternatives";
+import {
+  buildRuns,
+  drawsWords,
+  type Run,
+  shownOffsets,
+} from "@/lib/recording/display-runs";
 import { confidencePercent, formatTime } from "@/lib/recording/mock-data";
 import { historyKindLabel } from "@/lib/recording/modification-history";
+import type { SectionMarks } from "@/lib/recording/transcript-search";
 import type {
   NBestCandidate,
   TranscriptSegment as TranscriptSegmentType,
@@ -41,7 +51,6 @@ import type {
 import { cn } from "@/lib/recording/utils";
 import {
   alignWordsToDisplayTokens,
-  type DisplayToken,
   displayRangeForWordRange,
 } from "@/lib/recording/word-alignment";
 
@@ -56,165 +65,12 @@ const LOW_CONFIDENCE_THRESHOLD = 0.65;
 type WordList = NonNullable<TranscriptSegmentType["words"]>;
 type WordCorrectionList = NonNullable<TranscriptSegmentType["wordCorrections"]>;
 
-// Runs are expressed in DISPLAY TOKEN indices (positions in the
-// alignWordsToDisplayTokens() output) — never in the underlying lexical
-// `words` array indices, since what's rendered is the properly-formatted
-// phrase text, not the raw per-word recognition tokens. Corrections are
-// still submitted to the backend in lexical indices (wordStart/wordEnd),
-// since that's what the original words array — and any existing
-// WordCorrection this run came from — are keyed on.
-interface OriginalRun {
-  kind: "original";
-  start: number; // inclusive, display token index
-  end: number; // inclusive, display token index
-  lowConfidence: boolean;
-}
-
-interface CorrectedRun {
-  kind: "corrected";
-  start: number; // inclusive, display token index
-  end: number; // inclusive, display token index
-  text: string;
-  wordStart: number; // the underlying WordCorrection's own lexical range —
-  wordEnd: number; // used to re-edit the exact same correction.
-}
-
-type Run = OriginalRun | CorrectedRun;
-
-// Groups tokens[from..to] (inclusive) into runs of consecutive
-// below/above-threshold confidence. When `suppressHighlighting` is set
-// (the segment has been accepted via the "accept all" action), every run
-// renders as if above-threshold — clearing the low-confidence highlighting
-// without touching the underlying text or per-word confidence data.
-function groupByConfidence(
-  tokens: DisplayToken[],
-  from: number,
-  to: number,
-  threshold: number,
-  suppressHighlighting = false
-): OriginalRun[] {
-  const runs: OriginalRun[] = [];
-  for (let i = from; i <= to; i++) {
-    const lowConfidence =
-      !suppressHighlighting && tokens[i].confidence < threshold;
-    const last = runs[runs.length - 1];
-    if (last && last.lowConfidence === lowConfidence) {
-      last.end = i;
-    } else {
-      runs.push({ kind: "original", start: i, end: i, lowConfidence });
-    }
-  }
-  return runs;
-}
-
-// Splices active word_corrections (given in lexical word indices) into the
-// display-token stream, so untouched tokens keep rendering with their own
-// confidence/timing while corrected ranges render as a single replacement.
-interface CorrectionRange {
-  start: number; // display token index
-  end: number; // display token index
-  text: string;
-  wordStart: number;
-  wordEnd: number;
-}
-
-// Corrections are non-overlapping in *lexical* word indices (enforced by
-// the backend), but a single display token can span many lexical words —
-// so two otherwise-disjoint corrections can still map onto the same
-// display-token range. Merge those into one, rather than rendering
-// duplicate/overlapping corrected spans for the same tokens. Merely
-// touching (adjacent, non-overlapping) ranges are left as separate runs —
-// two adjacent corrected spans render fine and aren't a correctness issue.
-function mergeOverlappingCorrectionRanges(
-  ranges: CorrectionRange[]
-): CorrectionRange[] {
-  // Secondary sort on wordStart: when multiple corrections map onto the
-  // same display-token start (coarse tokenisation), the backend's
-  // word_corrections array isn't guaranteed to already be in lexical
-  // order, so relying on array order alone could merge "Y X" instead of
-  // "X Y".
-  const sorted = [...ranges].sort(
-    (a, b) => a.start - b.start || a.wordStart - b.wordStart
-  );
-  const merged: CorrectionRange[] = [];
-  for (const r of sorted) {
-    const last = merged[merged.length - 1];
-    if (last && r.start <= last.end) {
-      last.end = Math.max(last.end, r.end);
-      last.wordStart = Math.min(last.wordStart, r.wordStart);
-      last.wordEnd = Math.max(last.wordEnd, r.wordEnd);
-      last.text = `${last.text} ${r.text}`;
-    } else {
-      merged.push({ ...r });
-    }
-  }
-  return merged;
-}
-
-function buildRuns(
-  tokens: DisplayToken[],
-  corrections: WordCorrectionList | undefined,
-  threshold: number,
-  suppressHighlighting = false
-): Run[] {
-  const correctionRanges = mergeOverlappingCorrectionRanges(
-    (corrections ?? [])
-      .map((c) => {
-        const range = displayRangeForWordRange(
-          tokens,
-          c.startWordIndex,
-          c.endWordIndex
-        );
-        return range
-          ? {
-              start: range.start,
-              end: range.end,
-              text: c.text,
-              wordStart: c.startWordIndex,
-              wordEnd: c.endWordIndex,
-            }
-          : null;
-      })
-      .filter((r): r is NonNullable<typeof r> => r !== null)
-  );
-
-  const runs: Run[] = [];
-  let cursor = 0;
-  for (const c of correctionRanges) {
-    if (c.start > cursor) {
-      runs.push(
-        ...groupByConfidence(
-          tokens,
-          cursor,
-          c.start - 1,
-          threshold,
-          suppressHighlighting
-        )
-      );
-    }
-    runs.push({
-      kind: "corrected",
-      start: c.start,
-      end: c.end,
-      text: c.text,
-      wordStart: c.wordStart,
-      wordEnd: c.wordEnd,
-    });
-    cursor = c.end + 1;
-  }
-  if (cursor < tokens.length) {
-    runs.push(
-      ...groupByConfidence(
-        tokens,
-        cursor,
-        tokens.length - 1,
-        threshold,
-        suppressHighlighting
-      )
-    );
-  }
-  return runs;
-}
+// Unsure and corrected words are underlined, so only search matches are
+// filled. The lines are backgrounds: a dotted underline would start its dots
+// again at each word of a run.
+const UNDERLINED = "rounded pb-1 box-decoration-clone bg-left-bottom";
+const UNSURE = `${UNDERLINED} bg-repeat-x bg-[length:4px_2px] bg-[radial-gradient(circle,var(--color-orange-600)_0.85px,transparent_1.15px)] dark:bg-[radial-gradient(circle,var(--color-orange-400)_0.85px,transparent_1.15px)]`;
+const CORRECTED = `${UNDERLINED} bg-no-repeat bg-[length:100%_2px] bg-[linear-gradient(var(--color-emerald-600),var(--color-emerald-600))] dark:bg-[linear-gradient(var(--color-emerald-400),var(--color-emerald-400))]`;
 
 interface EditPopoverProps {
   value: string;
@@ -326,6 +182,7 @@ interface WordsProps {
   paused?: boolean;
   // An open word editor holds a draft, which a mark would lose (DIAAT-458).
   onEditingChange?: (editing: boolean) => void;
+  searchMarks?: SectionMarks;
 }
 
 function Words({
@@ -343,6 +200,7 @@ function Words({
   accepted,
   paused = false,
   onEditingChange,
+  searchMarks,
 }: WordsProps) {
   // The <audio> element's timeupdate event only fires a few times a
   // second — too coarse to track individual words, some of which are
@@ -441,13 +299,39 @@ function Words({
     lowConfidenceThreshold,
     accepted
   );
+  const offsets = searchMarks ? shownOffsets(tokens, runs) : undefined;
+  // Unmarked, a piece is its text and a space as two children: a fragment for
+  // every word would cost 4 MB more for a 5-hour day. An underlined run ends
+  // at its last word, with the space after it outside, so the line stops there.
+  const shown = (
+    text: string,
+    at: number | undefined,
+    spaced = true
+  ): ReactNode => {
+    if (searchMarks && at !== undefined) {
+      return (
+        <MarkedText
+          text={spaced ? `${text} ` : text}
+          at={at}
+          marks={searchMarks}
+        />
+      );
+    }
+    return spaced ? [text, " "] : text;
+  };
+  const spaceAfter = (at: number | undefined): ReactNode =>
+    searchMarks && at !== undefined ? (
+      <MarkedText text=" " at={at} marks={searchMarks} />
+    ) : (
+      " "
+    );
   const highlightDisplayRange = highlightRange
     ? displayRangeForWordRange(tokens, highlightRange.start, highlightRange.end)
     : null;
 
   return (
     <p className="text-sm leading-relaxed">
-      {runs.map((run) => {
+      {runs.map((run, runIndex) => {
         const overlapsHighlight =
           !!highlightDisplayRange &&
           run.start <= highlightDisplayRange.end &&
@@ -497,15 +381,23 @@ function Words({
               title={
                 onCorrectRange ? "Click to edit this correction" : undefined
               }
+              data-corrected=""
               className={cn(
-                "rounded bg-emerald-100 text-emerald-900",
-                isSpoken && "bg-primary/30",
-                onCorrectRange && "cursor-pointer hover:bg-emerald-200",
+                CORRECTED,
+                onCorrectRange &&
+                  "cursor-pointer hover:bg-emerald-100 focus-visible:bg-emerald-100 dark:hover:bg-emerald-400/15 dark:focus-visible:bg-emerald-400/15",
                 overlapsHighlight && "ring-2 ring-amber-500"
               )}
             >
-              {run.text}{" "}
+              {/* Filled inside, so the underline keeps its contrast while the
+                  words are spoken. */}
+              <span className={isSpoken ? "rounded bg-primary/30" : undefined}>
+                {shown(run.text, offsets?.runAt[runIndex], false)}
+              </span>
             </span>
+          );
+          const space = spaceAfter(
+            offsets && offsets.runAt[runIndex] + run.text.length
           );
 
           // When this correction is being re-edited, anchor the edit popover to
@@ -519,6 +411,7 @@ function Words({
                 className="relative"
               >
                 {triggerSpan}
+                {space}
                 <EditPopover
                   value={rangeDraft}
                   onChange={setRangeDraft}
@@ -530,7 +423,12 @@ function Words({
               </span>
             );
           }
-          return triggerSpan;
+          return (
+            <Fragment key={`corrected-${run.wordStart}-${run.wordEnd}`}>
+              {triggerSpan}
+              {space}
+            </Fragment>
+          );
         }
 
         const runTokens = tokens
@@ -546,6 +444,7 @@ function Words({
               !!highlightDisplayRange &&
               i >= highlightDisplayRange.start &&
               i <= highlightDisplayRange.end;
+            const endsUnderline = run.lowConfidence && i === run.end;
             return (
               <span
                 key={i}
@@ -555,7 +454,7 @@ function Words({
                   isHighlighted && "ring-2 ring-amber-500"
                 )}
               >
-                {token.text}{" "}
+                {shown(token.text, offsets?.tokenAt[i], !endsUnderline)}
               </span>
             );
           });
@@ -697,13 +596,18 @@ function Words({
                   : undefined
               }
               aria-describedby={isPopupOpen ? popupId : undefined}
+              data-low-confidence=""
               className={cn(
-                "rounded bg-orange-100 text-orange-900",
-                onCorrectRange && "cursor-pointer hover:bg-orange-200"
+                UNSURE,
+                onCorrectRange &&
+                  "cursor-pointer hover:bg-orange-100 focus-visible:bg-orange-100 dark:hover:bg-orange-400/15 dark:focus-visible:bg-orange-400/15"
               )}
             >
               {runTokens}
             </span>
+            {spaceAfter(
+              offsets && offsets.tokenAt[run.end] + tokens[run.end].text.length
+            )}
             {isPopupOpen && (
               <LowConfidencePopup
                 id={popupId}
@@ -970,6 +874,7 @@ interface TranscriptSegmentProps {
   // Defaults to LOW_CONFIDENCE_THRESHOLD; callers should pass the
   // backend-derived value so highlights match the "needs review" list.
   lowConfidenceThreshold?: number;
+  searchMarks?: SectionMarks;
 }
 
 type IconButtonProps = Omit<ComponentPropsWithRef<"button">, "type"> & {
@@ -1009,6 +914,7 @@ export function TranscriptSegment({
   getCurrentTime,
   syncHighlight = true,
   lowConfidenceThreshold = LOW_CONFIDENCE_THRESHOLD,
+  searchMarks,
 }: TranscriptSegmentProps) {
   const [editing, setEditing] = useState(false);
   const [editingWords, setEditingWords] = useState(false);
@@ -1271,7 +1177,7 @@ export function TranscriptSegment({
                 className={cn(
                   "text-xs font-semibold px-1.5 py-0.5 rounded",
                   isLowConf
-                    ? "bg-orange-100 text-orange-800"
+                    ? "bg-orange-100 text-orange-800 dark:bg-orange-400/15 dark:text-orange-300"
                     : "bg-muted text-muted-foreground"
                 )}
               >
@@ -1417,7 +1323,7 @@ export function TranscriptSegment({
               </Button>
             </div>
           </div>
-        ) : segment.correctedText === undefined && segment.words ? (
+        ) : drawsWords(segment) ? (
           <Words
             text={segment.text}
             words={segment.words}
@@ -1433,9 +1339,16 @@ export function TranscriptSegment({
             accepted={accepted}
             paused={editsPaused}
             onEditingChange={setEditingWords}
+            searchMarks={searchMarks}
           />
         ) : (
-          <p className="text-sm leading-relaxed">{displayText}</p>
+          <p className="text-sm leading-relaxed">
+            {searchMarks ? (
+              <MarkedText text={displayText} at={0} marks={searchMarks} />
+            ) : (
+              displayText
+            )}
+          </p>
         )}
 
         {showHistory && segment.correctionHistory && (

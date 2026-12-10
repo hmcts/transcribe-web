@@ -130,7 +130,7 @@ afterEach(() => {
 
 describe("Live dictation with a failing speech WebSocket path", () => {
   it("shows a persistent, non-dismissible error banner", async () => {
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     const banner = await waitFor(
       () => screen.getByTestId("record-alert-banner"),
@@ -155,7 +155,7 @@ describe("Live dictation with a failing speech WebSocket path", () => {
   });
 
   it("does not present as recording", async () => {
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     await waitFor(() => screen.getByTestId("record-alert-banner"), {
       timeout: 8000,
@@ -173,7 +173,7 @@ describe("Live dictation with a failing speech WebSocket path", () => {
   });
 
   it("still lets the user pause the broken session", async () => {
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     await waitFor(() => screen.getByTestId("record-alert-banner"), {
       timeout: 8000,
@@ -186,7 +186,7 @@ describe("Live dictation with a failing speech WebSocket path", () => {
   });
 
   it("never falls back to a transient toast for the session error", async () => {
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     await waitFor(() => screen.getByTestId("record-alert-banner"), {
       timeout: 8000,
@@ -196,7 +196,7 @@ describe("Live dictation with a failing speech WebSocket path", () => {
   });
 
   it("reports the cancellation reason and error code to telemetry", async () => {
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     await waitFor(() => expect(telemetry.sessionCanceled).toHaveBeenCalled(), {
       timeout: 8000,
@@ -214,7 +214,7 @@ describe("Live dictation with a failing speech WebSocket path", () => {
   });
 
   it("escalates the reconnect loop once, rather than per collapse", async () => {
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     await waitFor(
       () => expect(telemetry.sessionUnhealthy).toHaveBeenCalledTimes(1),
@@ -225,7 +225,7 @@ describe("Live dictation with a failing speech WebSocket path", () => {
   it("backs off instead of restarting the session without limit", async () => {
     // The pre-fix restart loop was driven by a render effect with no delay,
     // which is what produced 37 token fetches in 44 minutes.
-    render(<LiveDictation recordingActive hideForm />);
+    render(<LiveDictation recordingActive />);
 
     await waitFor(() => screen.getByTestId("record-alert-banner"), {
       timeout: 8000,

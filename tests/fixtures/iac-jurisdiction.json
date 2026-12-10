@@ -2,7 +2,7 @@
   "code": "IAC",
   "name": "Immigration and Asylum Chamber",
   "role": "judge",
-  "template": "iac_decision",
+  "template": null,
   "features": {
     "hearing_recordings": true
   },

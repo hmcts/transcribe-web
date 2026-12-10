@@ -21,12 +21,12 @@ import { waitForToastsToGo } from "../toast-helpers";
 const mockSetIsRecording = vi.hoisted(() => vi.fn());
 const lastSpeechDemoProps = vi.hoisted(() => ({ current: null as any }));
 const lastEditorProps = vi.hoisted(() => ({ current: null as any }));
-const lastFormProps = vi.hoisted(() => ({ current: null as any }));
 const mockGetLiveDraft = vi.hoisted(() => vi.fn());
 const mockPutLiveDraft = vi.hoisted(() => vi.fn());
 const mockDeleteLiveDraft = vi.hoisted(() => vi.fn());
 
 // DIAAT-322: the record page as the IAC sees it, unless a test says otherwise.
+// Its hearing form is retired: it dictates as any jurisdiction without templates.
 let mockJurisdiction: "IAC" | "ET" = "IAC";
 
 waitForToastsToGo();
@@ -67,15 +67,11 @@ vi.mock("@/components/audio/dictation", () => ({
   },
 }));
 
-vi.mock("@/components/audio/dictation/dictation-form", () => ({
-  default: (props: any) => {
-    lastFormProps.current = props;
-    return <div>Dictation form</div>;
-  },
-}));
-
-vi.mock("@/lib/document-content-api", () => ({
-  fetchUserDocumentContent: vi.fn().mockResolvedValue(undefined),
+// No uploaded templates (record-page-templates.test.tsx has them): the general
+// section, copied out.
+vi.mock("@/lib/templates-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/templates-api")>()),
+  fetchAvailableTemplates: vi.fn().mockResolvedValue([]),
 }));
 
 
@@ -119,7 +115,7 @@ const TEST_TRANSCRIPT = {
 const SAVED_AT_RECENT = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
 describe("Record page accessibility", () => {
-  it("keeps the recording control in the footer and removes empty workspace tabs from the initial tab order", () => {
+  it("keeps the recording control in the footer, and the workspace tabs in the tab order", () => {
     mockGetLiveDraft.mockResolvedValue(null);
     render(<RecordPage />);
 
@@ -132,13 +128,9 @@ describe("Record page accessibility", () => {
 
     expect(startRecordingButton.closest("footer")).toBeTruthy();
     expect(transcriptPanel?.getAttribute("tabindex")).toBe("-1");
-    expect(
-      transcriptTab.getAttribute("tabindex") ??
-        transcriptTab.tabIndex.toString()
-    ).toBe("-1");
-    expect(
-      notesTab.getAttribute("tabindex") ?? notesTab.tabIndex.toString()
-    ).toBe("-1");
+    // Without a hearing form the workspace is all there is: notes can come first.
+    expect(transcriptTab.tabIndex).toBe(0);
+    expect(notesTab.tabIndex).toBe(0);
   });
 });
 
@@ -218,9 +210,10 @@ describe("Live draft restore", () => {
       fireEvent.click(screen.getByRole("button", { name: /restore/i }));
     });
 
-    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual(
-      TEST_TRANSCRIPT
-    );
+    // Without a template: its one section (the empty others dropped).
+    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual({
+      background: TEST_TRANSCRIPT.background,
+    });
   });
 
   it("reports a restore only when the user restores the draft (OBS-4)", async () => {
@@ -278,10 +271,14 @@ describe("Live draft restore", () => {
     expect(mockDeleteLiveDraft).not.toHaveBeenCalled();
   });
 
-  it("restores hearing details and notes saved without a transcript (DIAAT-414)", async () => {
+  it("restores notes saved without a transcript, past the retired hearing form's details (DIAAT-414)", async () => {
     mockGetLiveDraft.mockResolvedValue({
       transcript: { background: [], evidence: [], facts: [] },
-      form_data: { appellantName: "A Person", notes: "<p>Kept</p>" },
+      form_data: {
+        appellantName: "A Person",
+        legalIssues: ["credibility"],
+        notes: "<p>Kept</p>",
+      },
       saved_at: SAVED_AT_RECENT,
     });
     render(
@@ -298,9 +295,80 @@ describe("Live draft restore", () => {
       fireEvent.click(screen.getByRole("button", { name: /restore/i }));
     });
 
-    expect(lastFormProps.current.initialValues.appellantName).toBe("A Person");
-    expect(lastFormProps.current.initialValues).not.toHaveProperty("notes");
     expect(lastEditorProps.current.initialContent).toBe("<p>Kept</p>");
+    expect(document.querySelector("aside")).toBeNull(); // no hearing form
+  });
+
+  it("restores the dictation of a draft from the retired IAC hearing form, in the page's one section", async () => {
+    const dictated = {
+      background: [{ speaker: "Judge", text: "Background", timestamp: "00:00" }],
+      evidence: [{ speaker: "Judge", text: "Evidence", timestamp: "00:01" }],
+      facts: [{ speaker: "Judge", text: "Facts", timestamp: "00:02" }],
+    };
+    mockGetLiveDraft.mockResolvedValue({
+      transcript: dictated,
+      form_data: { appellantName: "A Person", hearingType: "cvp" },
+      saved_at: SAVED_AT_RECENT,
+    });
+    render(
+      <>
+        <Toaster />
+        <RecordPage />
+      </>
+    );
+
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: /restore/i }));
+    });
+
+    // Joined in the order dictated: Background, then Evidence, then Facts.
+    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual({
+      background: [...dictated.background, ...dictated.evidence, ...dictated.facts],
+    });
+    expect(lastSpeechDemoProps.current.sections).toHaveLength(1);
+
+    // And copied in that order.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /copy text/i }));
+      });
+      await waitFor(() => expect(writeText).toHaveBeenCalled());
+      const copied = String(writeText.mock.calls[0][0]);
+      expect(copied.indexOf("Background")).toBeGreaterThanOrEqual(0);
+      expect(copied.indexOf("Background")).toBeLessThan(copied.indexOf("Evidence"));
+      expect(copied.indexOf("Evidence")).toBeLessThan(copied.indexOf("Facts"));
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("does not offer a draft holding only the retired hearing form's details", async () => {
+    mockGetLiveDraft.mockResolvedValue({
+      transcript: { background: [], evidence: [], facts: [] },
+      form_data: { appellantName: "A Person", legalIssues: ["credibility"] },
+      saved_at: SAVED_AT_RECENT,
+    });
+    render(
+      <>
+        <Toaster />
+        <RecordPage />
+      </>
+    );
+
+    await waitFor(() => expect(mockGetLiveDraft).toHaveBeenCalled());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(/found from/i)).toBeNull();
+    // Nothing held back: the page's own work is saved, over it.
+    await act(async () => {
+      lastEditorProps.current.onContentChange("<p>A note</p>");
+    });
+    await waitFor(() => expect(mockPutLiveDraft).toHaveBeenCalledTimes(1), {
+      timeout: 3_000,
+    });
   });
 
   it("saves nothing over a draft offered for restore until it is answered (DIAAT-414)", async () => {
@@ -319,10 +387,7 @@ describe("Live draft restore", () => {
       expect(screen.getByRole("button", { name: /discard/i })).toBeTruthy();
     });
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "A Person",
-      });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
 
     await act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
@@ -358,7 +423,7 @@ describe("Live draft restore", () => {
       timeout: 3_000,
     });
     expect(mockPutLiveDraft.mock.calls[0][1]).toEqual(
-      expect.objectContaining({ appellantName: "A Person" })
+      expect.objectContaining({ notes: "<p>A note</p>" })
     );
     // The earlier draft is deleted first, so the save is not deleted with it.
     expect(mockDeleteLiveDraft.mock.invocationCallOrder[0]).toBeLessThan(
@@ -367,10 +432,7 @@ describe("Live draft restore", () => {
 
     // That save is this page's draft now: reset to blank, it is deleted too.
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "",
-      });
+      lastEditorProps.current.onContentChange("<p></p>");
     });
     expect(mockDeleteLiveDraft).toHaveBeenCalledTimes(2);
   });
@@ -939,13 +1001,10 @@ describe("Autosave failure states", () => {
     );
   });
 
-  it("saves hearing details entered before any dictation, and switches (DIAAT-414)", async () => {
+  it("saves notes entered before any dictation, and switches (DIAAT-414)", async () => {
     render(<RecordPage />);
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "A Person",
-      });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
 
     await act(async () => {
@@ -954,75 +1013,64 @@ describe("Autosave failure states", () => {
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(1);
     const [transcript, formData] = mockPutLiveDraft.mock.calls[0];
     expect(transcript).toEqual({ background: [], evidence: [], facts: [] });
-    expect(formData).toEqual(expect.objectContaining({ appellantName: "A Person" }));
-    expect(formData).not.toHaveProperty("notes"); // untouched: not saved
+    expect(formData).toEqual({ notes: "<p>A note</p>" });
   });
 
-  it("saves hearing details a moment after they are typed (DIAAT-414)", async () => {
+  it("saves notes a moment after they are typed (DIAAT-414)", async () => {
     render(<RecordPage />);
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "A Person",
-      });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
     expect(mockPutLiveDraft).not.toHaveBeenCalled();
 
     await tickRetry(1_000);
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(1);
     expect(mockPutLiveDraft.mock.calls[0][1]).toEqual(
-      expect.objectContaining({ appellantName: "A Person" })
+      expect.objectContaining({ notes: "<p>A note</p>" })
     );
     await tickRetry(5_000);
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(1); // nothing new to save
   });
 
-  it("saves hearing details typed just before the page is left (DIAAT-414)", async () => {
+  it("saves notes typed just before the page is left (DIAAT-414)", async () => {
     const { unmount } = render(<RecordPage />);
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "A Person",
-      });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
     expect(mockPutLiveDraft).not.toHaveBeenCalled();
 
     unmount();
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(1);
     expect(mockPutLiveDraft.mock.calls[0][1]).toEqual(
-      expect.objectContaining({ appellantName: "A Person" })
+      expect.objectContaining({ notes: "<p>A note</p>" })
     );
   });
 
-  it("deletes the draft once the hearing details are reset to blank (DIAAT-414)", async () => {
+  it("deletes the draft once the notes are cleared (DIAAT-414)", async () => {
     render(<RecordPage />);
-    const blank = lastFormProps.current.initialValues;
     await act(async () => {
-      lastFormProps.current.onFormStateChange({ ...blank, appellantName: "A Person" });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
     await tickRetry(1_000);
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      lastFormProps.current.onFormStateChange(blank);
+      lastEditorProps.current.onContentChange("<p></p>");
     });
     expect(mockDeleteLiveDraft).toHaveBeenCalledTimes(1);
 
-    // The same details entered again are saved again: the draft was deleted.
+    // The same notes typed again are saved again: the draft was deleted.
     await act(async () => {
-      lastFormProps.current.onFormStateChange({ ...blank, appellantName: "A Person" });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
     await tickRetry(1_000);
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(2);
   });
 
-  it("saves a transcript edited while paused, with the hearing details kept (DIAAT-414)", async () => {
+  it("saves a transcript edited while paused, with the notes kept (DIAAT-414)", async () => {
     render(<RecordPage />);
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "A Person",
-      });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
     await act(async () => {
       lastSpeechDemoProps.current.onTranscriptChange(TEST_TRANSCRIPT);
@@ -1048,10 +1096,7 @@ describe("Autosave failure states", () => {
     );
     render(<RecordPage />);
     await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        appellantName: "A Person",
-      });
+      lastEditorProps.current.onContentChange("<p>A note</p>");
     });
     await tickRetry(1_000);
     expect(mockPutLiveDraft).not.toHaveBeenCalled();
@@ -1062,20 +1107,6 @@ describe("Autosave failure states", () => {
     });
     await tickRetry(1_000);
     expect(mockPutLiveDraft).toHaveBeenCalledTimes(1);
-  });
-
-  it("switches when the form holds only the judge's name it filled in itself", async () => {
-    render(<RecordPage />);
-    await act(async () => {
-      lastFormProps.current.onFormStateChange({
-        ...lastFormProps.current.initialValues,
-        judgeName: "Judge Smith",
-      });
-    });
-
-    await act(async () => {
-      await expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined();
-    });
   });
 
   it("switches with nothing to lose on an untouched page", async () => {
@@ -1425,24 +1456,26 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
     render(<RecordPage />);
 
     expect(screen.getByText("Transcript area")).toBeTruthy();
-    expect(screen.queryByText("Dictation form")).toBeNull();
+    expect(document.querySelector("aside")).toBeNull(); // no hearing form
     expect(screen.queryByRole("group", { name: "Transcript section" })).toBeNull();
     expect(screen.queryByRole("button", { name: /submit hearing/i })).toBeNull();
     expect(screen.getByRole("button", { name: /copy text/i })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Form" })).toBeNull(); // the mobile layout
     expect(lastSpeechDemoProps.current.activeSection).toBe("background");
     expect(lastSpeechDemoProps.current.showSectionNames).toBe(false);
-    const { fetchUserDocumentContent } = await import("@/lib/document-content-api");
-    expect(fetchUserDocumentContent).not.toHaveBeenCalled();
+    expect(lastEditorProps.current.initialContent).toBe("<p></p>");
   });
 
-  it("the IAC keeps its hearing form, sections and submission (DIAAT-331)", () => {
+  it("the IAC, whose hearing form is retired, dictates the same way until it has templates", async () => {
     mockJurisdiction = "IAC";
     render(<RecordPage />);
 
-    expect(screen.getAllByText("Dictation form").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: /submit hearing/i })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /copy text/i })).toBeNull();
+    expect(document.querySelector("aside")).toBeNull(); // no hearing form
+    expect(screen.queryByRole("group", { name: "Transcript section" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /submit hearing/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /copy text/i })).toBeTruthy();
+    // Blank notes, not the retired decision's Background, Evidence and Facts.
+    expect(lastEditorProps.current.initialContent).toBe("<p></p>");
   });
 
   function stubClipboard(writeText: ReturnType<typeof vi.fn>) {
@@ -1614,7 +1647,7 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
     restoreClipboard();
   });
 
-  it("brings back what was dictated after leaving part-way, as for the IAC", async () => {
+  it("brings back what was dictated after leaving part-way", async () => {
     mockGetLiveDraft.mockResolvedValue({
       transcript: TEST_TRANSCRIPT,
       form_data: {},
@@ -1631,6 +1664,8 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
       fireEvent.click(await screen.findByRole("button", { name: /restore/i }));
     });
 
-    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual(TEST_TRANSCRIPT);
+    expect(lastSpeechDemoProps.current.initialSectionedTranscript).toEqual({
+      background: TEST_TRANSCRIPT.background,
+    });
   });
 });

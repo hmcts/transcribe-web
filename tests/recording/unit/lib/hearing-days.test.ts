@@ -11,6 +11,7 @@ import {
   withLoadedTranscripts,
   withNewDay,
   withoutDay,
+  withoutTranscript,
   withSummaryDates,
 } from "@/lib/recording/hearing-days";
 import type {
@@ -169,6 +170,37 @@ describe("withNewDay", () => {
 describe("withoutDay", () => {
   it("numbers the days left again", () => {
     expect(order(withoutDay(HEARING, "a"))).toEqual([["b", 1, "2026-11-12"]]);
+  });
+});
+
+describe("withoutTranscript", () => {
+  it("lets one day's transcript go, as if it had not been loaded", () => {
+    const loaded: Hearing = {
+      ...HEARING,
+      days: HEARING.days.map((d) => ({
+        ...d,
+        accuracy: {
+          confidenceScore: 90,
+          wordsTranscribed: 0,
+          lowConfidenceCount: 0,
+          confidenceThreshold: 85,
+          hasCorrections: false,
+          hasBaseline: false,
+        },
+        lowConfidenceSegments: [],
+      })),
+    };
+
+    const next = withoutTranscript(loaded, "a");
+
+    expect(next.days[0]).toEqual({
+      ...loaded.days[0],
+      segments: undefined,
+      accuracy: undefined,
+      lowConfidenceSegments: undefined,
+    });
+    expect(hasTranscript(next.days[0])).toBe(false);
+    expect(next.days[1]).toBe(loaded.days[1]);
   });
 });
 

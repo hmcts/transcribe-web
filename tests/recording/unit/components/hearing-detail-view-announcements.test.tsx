@@ -16,6 +16,16 @@ import type {
 import { announcements, speech, WORDING } from "../announcement-fixtures";
 import { oneDayHearing } from "../hearing-fixtures";
 
+// The page's status region: the search strip has one of its own.
+const pageStatus = () => {
+  const strip = screen.getByRole("search", {
+    name: "Transcript",
+  }).parentElement;
+  return screen
+    .getAllByRole("status")
+    .find((region) => !strip?.contains(region)) as HTMLElement;
+};
+
 // DIAAT-458: a hearing's page shows automated announcements as one row where
 // they happened, and lets a section be marked either way while the flag
 // transcript_announcements is on.
@@ -199,7 +209,7 @@ describe("with transcript_announcements on", () => {
     });
     expect(speechSection.textContent).toContain("Marked as speech");
     expect(speechSection.contains(document.activeElement)).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe(
+    expect(pageStatus().textContent).toBe(
       "Marked as speech: the announcement at 0:20."
     );
     expect(
@@ -244,7 +254,7 @@ describe("with transcript_announcements on", () => {
     expect(section("part-1").textContent).toContain("Marked as speech");
     expect(section("part-2").textContent).toContain("Marked as speech");
     expect(section("part-1").contains(document.activeElement)).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe(
+    expect(pageStatus().textContent).toBe(
       "Marked as speech: the announcements from 0:05."
     );
     expect(screen.getByText("4 segments")).toBeDefined();
@@ -288,7 +298,7 @@ describe("with transcript_announcements on", () => {
     await waitFor(() => expect(row().textContent).toContain("6 times"));
     expect(row().textContent).toContain("1 marked by hand");
     expect(document.activeElement).toBe(row());
-    expect(screen.getByRole("status").textContent).toBe(
+    expect(pageStatus().textContent).toBe(
       "Marked as an announcement: the section at 1:30."
     );
     expect(screen.getByText("1 segments")).toBeDefined();
@@ -379,7 +389,7 @@ describe("with transcript_announcements on", () => {
       "That change could not be saved. Try again."
     );
     expect(list.getAllByRole("listitem")).toHaveLength(5);
-    expect(screen.getByRole("status").textContent).toBe("");
+    expect(pageStatus().textContent).toBe("");
   });
 
   it("says that part was saved when marking a whole run fails part-way, and moves to what is left", async () => {
@@ -408,7 +418,7 @@ describe("with transcript_announcements on", () => {
     expect(section("part-1").textContent).toContain("Marked as speech");
     expect(row().textContent).toContain("2 times");
     await waitFor(() => expect(document.activeElement).toBe(row()));
-    expect(screen.getByRole("status").textContent).toBe("");
+    expect(pageStatus().textContent).toBe("");
   });
 
   it("says both that part was saved and that the section has gone, when that is why it stopped", async () => {
@@ -492,7 +502,7 @@ describe("with transcript_announcements on", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toBe(
+      expect(pageStatus().textContent).toBe(
         "Marked as speech: the announcement at 0:20."
       )
     );
@@ -594,7 +604,7 @@ describe("with transcript_announcements on", () => {
         })
       );
     show(folded());
-    const status = () => screen.getByRole("status").textContent;
+    const status = () => pageStatus().textContent;
 
     const list = await openRow();
     await userEvent.click(
@@ -892,7 +902,7 @@ describe("with transcript_announcements on", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toBe(
+      expect(pageStatus().textContent).toBe(
         "Marked as speech: the announcements from 0:20."
       )
     );

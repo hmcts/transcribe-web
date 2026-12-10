@@ -19,64 +19,75 @@ import { DATE_FORMAT_HINT, isIsoDate } from "@/lib/typed-date";
 
 export type TemplateFieldType =
   | "text"
+  | "long_text"
   | "date"
+  | "number"
+  | "yes_no"
   | "dropdown"
   | "multi_select"
-  | "yes_no"
-  | "number"
+  | "written"
+  | "from_list"
+  | "dictated"
+  // Saved before content lists: the API reads them as the types above.
   | "legal_issues"
-  | "benchnotes"
-  | "dictated";
-
-export type BenchNotesSource =
-  | "jurisdiction"
-  | "year"
-  | "legal_framework"
-  | "answer_text";
+  | "benchnotes";
 
 /** What a text field's answer starts as on the judge's form (DIAAT-340). */
 export type TemplatePrefill = "judge_name";
 
-/** The admin's field types, in the order the field list offers them. */
-/** A choice of the field list's Type: a field type, or "judge_name" (DIAAT-438), a
- * text field the judge's form starts with their name in (DIAAT-340). */
-export type FieldTypeChoice = TemplateFieldType | "judge_name";
+/** How several things print in one box: on one line, comma-separated; one per line;
+ * or as a list, (a), (b), (c). */
+export type PrintAs = "comma" | "lines" | "letters";
 
-export const FIELD_TYPES: { value: FieldTypeChoice; label: string }[] = [
-  { value: "text", label: "Text" },
-  { value: "judge_name", label: "Signed-in judge's name (they can change it)" },
-  { value: "date", label: "Date" },
-  { value: "dropdown", label: "Dropdown" },
-  { value: "multi_select", label: "Select / list (several)" },
-  { value: "yes_no", label: "Yes / No" },
-  { value: "number", label: "Number" },
-  { value: "legal_issues", label: "Existing capability" },
-  { value: "benchnotes", label: "Filled by BenchNotes" },
-  { value: "dictated", label: "Dictated text (a section the judge dictates)" },
+/** The admin's field types, grouped: those the judge answers, then those BenchNotes
+ * fills in. A short text can start with the signed-in judge's name (DIAAT-340). */
+export const FIELD_TYPE_GROUPS: {
+  label: string;
+  types: { value: TemplateFieldType; label: string }[];
+}[] = [
+  {
+    label: "Questions the judge answers",
+    types: [
+      { value: "text", label: "Short text" },
+      { value: "long_text", label: "Long text" },
+      { value: "date", label: "Date" },
+      { value: "number", label: "Number" },
+      { value: "yes_no", label: "Yes / No" },
+      { value: "dropdown", label: "Choose one" },
+      { value: "multi_select", label: "Choose several" },
+    ],
+  },
+  {
+    label: "Filled in by BenchNotes",
+    types: [
+      { value: "written", label: "Text written here" },
+      { value: "from_list", label: "From a list" },
+      { value: "dictated", label: "Dictated section" },
+    ],
+  },
 ];
 
-export const BENCHNOTES_SOURCES: { value: BenchNotesSource; label: string }[] =
-  [
-    { value: "jurisdiction", label: "The jurisdiction's name" },
-    { value: "year", label: "The year" },
-    // DIAAT-415: the Legal Text Manager's text of the frameworks the judge chooses.
-    {
-      value: "legal_framework",
-      label: "Legal framework text (of the legal issues chosen)",
-    },
-    // DIAAT-411: as the IAC's decision adds its rule 28 paragraphs.
-    { value: "answer_text", label: "Text depending on an answer" },
-  ];
+export const FIELD_TYPES = FIELD_TYPE_GROUPS.flatMap((group) => group.types);
 
-/** The questions text can depend on (DIAAT-411): those with set answers. */
+export const PRINT_AS: { value: PrintAs; label: string }[] = [
+  { value: "comma", label: "On one line, with commas" },
+  { value: "lines", label: "One per line" },
+  { value: "letters", label: "As a list: (a), (b), (c)" },
+];
+
+/** What a box prints of a list's items when it prints their titles. */
+export const TITLE_PART = "title";
+
+/** The questions written text can depend on (DIAAT-411): those with set answers. */
 export const ANSWER_TYPES: TemplateFieldType[] = [
   "dropdown",
   "multi_select",
   "yes_no",
 ];
 
-/** DIAAT-411: print ``text`` (Markdown) when the question ``field`` has ``answer``:
- * one of its options, or "yes" or "no". */
+/** DIAAT-411: a paragraph of written text (Markdown), printed always (no ``field``) or
+ * only when the question ``field`` has ``answer``: one of its options (an item's id
+ * for a list), or "yes" or "no". */
 export interface AnswerRule {
   field: string;
   answer: string;
@@ -85,26 +96,16 @@ export interface AnswerRule {
 
 export const LIST_TYPES: TemplateFieldType[] = ["dropdown", "multi_select"];
 
+const NOT_ASKED: TemplateFieldType[] = [
+  "written",
+  "from_list",
+  "dictated",
+  "benchnotes",
+];
+
 /** Whether the judge is asked for a field: not those BenchNotes fills. */
 export const isAsked = (type: TemplateFieldType): boolean =>
-  type !== "benchnotes" && type !== "dictated";
-
-/** The Type a field shows as: "judge_name" for a text field starting with the judge's
- * name, as it is stored (DIAAT-438). */
-export function typeChoice(field: TemplateField): FieldTypeChoice {
-  return field.type === "text" && field.prefill === "judge_name"
-    ? "judge_name"
-    : field.type;
-}
-
-/** The field settings a Type sets: "judge_name" is stored as text with that prefill. */
-export function typeChange(
-  choice: FieldTypeChoice
-): Pick<TemplateField, "type" | "prefill"> {
-  return choice === "judge_name"
-    ? { type: "text", prefill: "judge_name" }
-    : { type: choice, prefill: undefined };
-}
+  !NOT_ASKED.includes(type);
 
 /** A box in the uploaded file: every content control with this key. */
 export interface TemplateBox {
@@ -122,13 +123,29 @@ export interface TemplateField {
   type: TemplateFieldType;
   required: boolean;
   options: string[];
-  source: BenchNotesSource | null;
-  /** A legal framework box's text when no framework is chosen (DIAAT-415). */
+  /** Saved before content lists; the API no longer sets it. */
+  source?: string | null;
+  /** Printed when a box printing a list's items has nothing to print (DIAAT-415). */
   empty_text?: string | null;
   /** Sent only when set, so a field without one is saved as before. */
-  prefill?: TemplatePrefill;
-  /** A "text depending on an answer" box's rules, in the order printed (DIAAT-411). */
+  prefill?: TemplatePrefill | null;
+  /** Text written here: its paragraphs, in the order printed (DIAAT-411). */
   rules?: AnswerRule[] | null;
+  /** Choose one or several: the content list whose items are its options. */
+  content_list?: string | null;
+  /** From a list: the question whose chosen items it prints. */
+  question?: string | null;
+  /** The part of the items printed (their title when absent). */
+  part?: string | null;
+  print_as?: PrintAs | null;
+  /** A long text part's heading: the title or a short text part, in bold. */
+  heading?: string | null;
+  /** Printed before the items. */
+  text_before?: string | null;
+  /** From a list: the items chosen in every question on its question's list, not its
+   * own question's only (what a legal framework box from before content lists
+   * printed). Sent only when set. */
+  every_question?: boolean;
   /** DIAAT-438: the judge's form shows the question without its title. Sent only
    * when set, so a field without it is saved as before. */
   hide_label?: boolean;
@@ -163,6 +180,49 @@ export interface StartedFrom {
   jurisdiction: string;
   jurisdiction_name: string;
   copied_at: string;
+}
+
+/** A part of a content list's items, as a template prints it. */
+export interface TemplateListPart {
+  id: string;
+  name: string;
+  tag: string;
+  kind: "short_text" | "long_text" | "lines";
+}
+
+/** A content list of the jurisdiction, as a template chooses from it: its parts and
+ * its items' titles. Its Legal Text Manager keeps it in Document Content. */
+export interface TemplateContentList {
+  id: string;
+  name: string;
+  parts: TemplateListPart[];
+  items: { id: string; title: string; retired: boolean }[];
+}
+
+/** The jurisdiction's content lists; none from an API from before them. */
+export async function fetchContentLists(
+  code: string
+): Promise<TemplateContentList[]> {
+  const response = await apiClient.request<TemplateContentList[]>(
+    `/admin/jurisdictions/${encodeURIComponent(code)}/content-lists`
+  );
+  if (response.status === 404) return [];
+  if (response.error)
+    throw new TemplateRefusedError(
+      response.error,
+      response.problems,
+      response.status
+    );
+  return response.data ?? [];
+}
+
+/** What a part of a list holds: an item's title is a short text. */
+export function partKind(
+  list: TemplateContentList | undefined,
+  part: string | null | undefined
+): TemplateListPart["kind"] | undefined {
+  if (!part || part === TITLE_PART) return "short_text";
+  return list?.parts.find((p) => p.id === part)?.kind;
 }
 
 /** A template a jurisdiction shares as a base (DIAAT-336). */
@@ -302,7 +362,10 @@ export interface TemplateOption {
 export interface TemplateFormField {
   tag: string;
   label: string;
-  type: Exclude<TemplateFieldType, "benchnotes" | "dictated">;
+  type: Exclude<
+    TemplateFieldType,
+    "written" | "from_list" | "dictated" | "benchnotes"
+  >;
   required: boolean;
   options: TemplateOption[];
   /** DIAAT-340: the form starts with the signed-in judge's name; they can change it. */
@@ -470,6 +533,8 @@ export function sampleValues(
         case "multi_select":
         case "legal_issues":
           return [field.tag, first === undefined ? [] : [first]];
+        case "long_text":
+          return [field.tag, `Sample ${field.label}\nA second paragraph.`];
         default:
           return [field.tag, `Sample ${field.label}`];
       }

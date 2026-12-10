@@ -47,7 +47,9 @@ describe("LowConfidencePopup", () => {
       />
     );
     expect(
-      screen.getByText(/suggested no alternative readings/i)
+      screen.getByText(
+        /suggested no alternative readings\. check the underlined text/i
+      )
     ).toBeDefined();
     expect(screen.queryByText(/azure also heard/i)).toBeNull();
   });

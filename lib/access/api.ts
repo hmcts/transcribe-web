@@ -131,15 +131,16 @@ export function withdrawAccessRequest(id: string): Promise<AccessRequest> {
 }
 
 /**
- * The material of the jurisdiction the user is working in: its template,
- * features and wording. The authz contract removed `GET /jurisdictions/me`
+ * The material of the jurisdiction the user is working in: its features and
+ * wording. The authz contract removed `GET /jurisdictions/me`
  * without a replacement for these, so this is the endpoint the web asks the API
  * for (contract amendment, 2026-11-09).
  */
 export interface CurrentJurisdictionResponse {
   code: string;
   name: string;
-  template: "iac_decision" | null;
+  /** Retired with the IAC decision template: always null, or absent. */
+  template?: null;
   features: { hearing_recordings: boolean };
   wording: Wording;
 }

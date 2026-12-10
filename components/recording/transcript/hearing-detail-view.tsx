@@ -22,8 +22,14 @@ import { ModificationHistoryTable } from "@/components/recording/transcript/modi
 import { NeedsReviewPanel } from "@/components/recording/transcript/needs-review-panel";
 import { RecordingHistory } from "@/components/recording/transcript/recording-history";
 import { TranscriptAccuracy } from "@/components/recording/transcript/transcript-accuracy";
+import {
+  QUERY_TOO_SHORT,
+  type SearchProblem,
+  TranscriptSearch,
+} from "@/components/recording/transcript/transcript-search";
 import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
+import { useTranscriptSearch } from "@/hooks/use-transcript-search";
 import { probeForRefusal } from "@/lib/access/refusals";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
@@ -50,6 +56,7 @@ import {
   withLoadedTranscripts,
   withNewDay,
   withoutDay,
+  withoutTranscript,
   withSummaryDates,
 } from "@/lib/recording/hearing-days";
 import { formatTime } from "@/lib/recording/mock-data";
@@ -60,6 +67,10 @@ import {
   startTime,
 } from "@/lib/recording/recording-label";
 import { RECORDING_HOME } from "@/lib/recording/routes";
+import {
+  type SearchHit,
+  searchPattern,
+} from "@/lib/recording/transcript-search";
 import type {
   Hearing,
   HearingDay,
@@ -90,6 +101,17 @@ const SYNC_HIGHLIGHT_STORAGE_KEY = "batch:syncHighlight";
 
 interface HearingDetailViewProps {
   initialHearing: Hearing;
+}
+
+// play() returns a promise that can reject (e.g. a pause() interrupts it, or
+// the browser blocks autoplay, as it may when playing on from a result once
+// its audio loads: the player then shows paused) — the "error" listener
+// already handles genuine load failures, so this just avoids an unhandled
+// rejection showing up in the console.
+function startPlaying(audio: HTMLAudioElement) {
+  audio.play().catch((err) => {
+    console.warn("Audio playback failed to start", err);
+  });
 }
 
 /**
@@ -141,6 +163,51 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const hearingId = hearing.id;
   const days = hearing.days;
   const severalDays = days.length > 1;
+  // The sidebar clears the sticky player and search strip by a CSS variable
+  // set on the sidebar alone: as state, each change would draw every section
+  // again, and set on the page it would restyle every section. A result or a
+  // row scrolled to clears them by the page's scroll padding. Taller than half
+  // the window (a short one, or zoomed in), they would hide the transcript, so
+  // they scroll with the page instead. An open list of results is left out, or
+  // opening it would send the strip away.
+  const stickyHeight = useRef<string | null>(null);
+  const sidebar = useRef<HTMLElement | null>(null);
+  const stopFittingSticky = useRef<(() => void) | null>(null);
+  const stickyRef = useCallback((element: HTMLDivElement | null) => {
+    stopFittingSticky.current?.();
+    stopFittingSticky.current = null;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const page = document.documentElement;
+    const fit = () => {
+      const results = element.querySelector<HTMLElement>(
+        "[data-search-results]"
+      );
+      const sticks =
+        element.offsetHeight - (results?.offsetHeight ?? 0) <=
+        window.innerHeight / 2;
+      element.style.position = sticks ? "" : "static";
+      stickyHeight.current = `${sticks ? element.offsetHeight : 0}px`;
+      page.style.scrollPaddingTop = stickyHeight.current;
+      sidebar.current?.style.setProperty(
+        "--sticky-height",
+        stickyHeight.current
+      );
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    window.addEventListener("resize", fit);
+    stopFittingSticky.current = () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      page.style.scrollPaddingTop = "";
+    };
+  }, []);
+  const sidebarRef = useCallback((element: HTMLElement | null) => {
+    sidebar.current = element;
+    if (element && stickyHeight.current) {
+      element.style.setProperty("--sticky-height", stickyHeight.current);
+    }
+  }, []);
 
   const [activeDayId, setActiveDayId] = useState(
     () =>
@@ -174,9 +241,21 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const [loadingShown, setLoadingShown] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  const search = useTranscriptSearch(
+    days,
+    loadingShown,
+    loadedDayIds,
+    activeDay.id
+  );
+  const takeSearchedJob = search.takeJob;
   const loadTranscript = useCallback(
     async (dayId: string) => {
       if (loadingDayIds.current.has(dayId)) return;
+      const searched = takeSearchedJob(dayId);
+      if (searched) {
+        applyJob(searched);
+        return;
+      }
       loadingDayIds.current.add(dayId);
       setLoadingShown(new Set(loadingDayIds.current));
       try {
@@ -197,10 +276,15 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         setLoadingShown(new Set(loadingDayIds.current));
       }
     },
-    [applyJob]
+    [applyJob, takeSearchedJob]
   );
+  // A day the search is downloading is taken from it once it lands: downloaded
+  // by both, it would be audited as viewed twice.
+  const searchLoadsActiveDay = search.searchingDayId === activeDay.id;
   const dayToLoad =
-    awaitingTranscript(activeDay) && !failedDayIds.has(activeDay.id)
+    awaitingTranscript(activeDay) &&
+    !failedDayIds.has(activeDay.id) &&
+    !searchLoadsActiveDay
       ? activeDay.id
       : null;
   useEffect(() => {
@@ -217,6 +301,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const audioCleanupRef = useRef<(() => void) | null>(null);
   // Where to go once another day's audio has loaded (a seek before then is lost).
   const pendingSeekRef = useRef<number | null>(null);
+  // And whether to play from there, as the player was playing when the judge
+  // went to a result on that day.
+  const playOnLoadRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
@@ -273,11 +360,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         el.currentTime = pending;
         setPosition(pending);
       }
+      if (playOnLoadRef.current) {
+        playOnLoadRef.current = false;
+        startPlaying(el);
+      }
     };
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     const onError = () => {
       pendingSeekRef.current = null;
+      playOnLoadRef.current = false;
       setAudioFailedDayId(activeDayRef.current);
       // The element only says it failed: if the API refused because the tab's context is stale or
       // the account was deactivated, ask again with fetch so the stale-tab or account notice shows.
@@ -302,14 +394,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const togglePlay = () => {
     const audio = audioElRef.current;
     if (!audio) return;
+    // The judge's own play or pause wins over playing on from a result.
+    playOnLoadRef.current = false;
     if (audio.paused) {
-      // play() returns a promise that can reject (e.g. a pause() interrupts
-      // it, or the browser blocks autoplay) — the "error" listener already
-      // handles genuine load failures, so this just avoids an unhandled
-      // rejection showing up in the console.
-      audio.play().catch((err) => {
-        console.warn("Audio playback failed to start", err);
-      });
+      startPlaying(audio);
     } else {
       audio.pause();
     }
@@ -328,14 +416,20 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   // Puts the player (and the sidebar) on another day, at `time` once its
-  // audio has loaded.
-  const selectDay = (dayId: string, time = 0) => {
+  // audio has loaded. It plays on from there only where the judge can pause
+  // it: not on a day whose audio has failed, as that day shows no player.
+  const selectDay = (dayId: string, time = 0, play = false) => {
+    const playOn = play && dayId !== audioFailedDayId;
     if (dayId === activeDay.id) {
       seekTo(time);
+      if (playOn && pendingSeekRef.current !== null) {
+        playOnLoadRef.current = true;
+      }
       return;
     }
     audioElRef.current?.pause();
     pendingSeekRef.current = time;
+    playOnLoadRef.current = playOn;
     activeDayRef.current = dayId;
     setActiveDayId(dayId);
     setPlaying(false);
@@ -368,10 +462,26 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       return next;
     });
 
+  const searchDayIds = useRef(new Set<string>());
+  const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
+  const jumpToFirstResult = useRef(false);
+  // A day the judge picks, or a place they seek to, takes over from a result
+  // the search was still to go to.
+  const dropSearchJumps = () => {
+    pendingHitRef.current = null;
+    jumpToFirstResult.current = false;
+  };
+  const seekDay = (dayId: string, time: number) => {
+    dropSearchJumps();
+    selectDay(dayId, time);
+  };
+
   const chooseDays = (selection: DaySelection) => {
     setDaySelection(selection);
     const day = days.find((d) => d.id === selection);
+    if (day) dropSearchJumps();
     if (day && mayHaveTranscript(day)) {
+      searchDayIds.current.delete(day.id);
       retryTranscript(day.id);
       selectDay(day.id);
     }
@@ -385,6 +495,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   const openDay = (dayId: string) => {
+    dropSearchJumps();
+    searchDayIds.current.delete(dayId);
     retryTranscript(dayId);
     showDay(dayId);
     selectDay(dayId);
@@ -395,7 +507,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   // move the audio position.
   const seekAndScrollToSegment = (day: HearingDay, time: number) => {
     showDay(day.id);
-    selectDay(day.id, time);
+    seekDay(day.id, time);
     const segment = day.segments?.find(
       (s) => time >= s.startTime && time < s.startTime + s.duration
     );
@@ -410,6 +522,204 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       element?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   };
+
+  const [searchAnnouncement, setSearchAnnouncement] = useState({
+    text: "",
+    again: false,
+  });
+  // Words read out last time are read out again: a space no one hears is added
+  // or taken away, so that the region changes.
+  const announceSearch = (text: string) =>
+    setSearchAnnouncement((last) => ({ text, again: !last.again }));
+  const [searchRuns, setSearchRuns] = useState(0);
+  const [markToShow, setMarkToShow] = useState(0);
+
+  const describeHit = (hit: SearchHit) => {
+    const day = days.find((d) => d.id === hit.dayId);
+    return [
+      severalDays && day ? dayName(day) : undefined,
+      formatTime(hit.time),
+      hit.speaker,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
+  // A day the judge is in stays drawn: an editor open there holds a draft, and
+  // focus there would drop to the start of the page.
+  const judgeIsIn = (dayId: string) => {
+    const list = document.querySelector(`[data-day-id="${dayId}"]`);
+    return Boolean(
+      list?.querySelector("input, textarea") ||
+        list?.contains(document.activeElement)
+    );
+  };
+
+  // Each day drawn costs about 200 MB, so the search keeps only its latest
+  // result's day drawn. One still loading, or any while a change is saved,
+  // waits for the next result: the answer would draw it again.
+  const letSearchDaysGo = (dayId: string) => {
+    if (saving) return;
+    for (const searchDayId of [...searchDayIds.current]) {
+      if (searchDayId === dayId || judgeIsIn(searchDayId)) continue;
+      if (loadingDayIds.current.has(searchDayId)) continue;
+      const day = hearingRef.current.days.find((d) => d.id === searchDayId);
+      if (day && hasTranscript(day)) {
+        search.keepJob(day);
+        applyHearing(withoutTranscript(hearingRef.current, day.id));
+        setLoadedDayIds((ids) => {
+          const next = new Set(ids);
+          next.delete(day.id);
+          return next;
+        });
+      }
+      searchDayIds.current.delete(searchDayId);
+    }
+  };
+
+  const goToResult = (place: number, alsoSay: readonly string[] = []) => {
+    // Plays on from this result if the player was playing, or was to play
+    // from the result gone to before it.
+    const play =
+      audioElRef.current?.paused === false ||
+      playOnLoadRef.current ||
+      pendingHitRef.current?.play === true;
+    dropSearchJumps();
+    const hit = search.choose(place);
+    const result = `Result ${place + 1} of ${search.total}${search.complete ? "" : " so far"}, ${describeHit(hit).replaceAll(" · ", ", ")}`;
+    announceSearch(
+      alsoSay.length > 0 ? `${result}. ${alsoSay.join(" ")}` : result
+    );
+    const day = hearingRef.current.days.find((d) => d.id === hit.dayId);
+    if (!day) return;
+    if (!hasTranscript(day)) {
+      // A day without its transcript yet, in the player or still loading, is
+      // one the judge chose: it stays theirs.
+      if (day.id !== activeDay.id && !loadingDayIds.current.has(day.id)) {
+        searchDayIds.current.add(day.id);
+      }
+      const searched = search.takeJob(day.id);
+      if (!searched) {
+        pendingHitRef.current = { hit, play };
+        retryTranscript(day.id);
+        selectDay(day.id);
+        letSearchDaysGo(day.id);
+        showDay(day.id);
+        return;
+      }
+      applyJob(searched);
+    }
+    // In the player before the others go, or one let go could be loaded again
+    // as the day played; drawn together, so none is drawn again on its way out.
+    selectDay(day.id, hit.seekTime, play);
+    letSearchDaysGo(day.id);
+    showDay(day.id);
+    setMarkToShow((count) => count + 1);
+  };
+
+  const stepResult = (by: 1 | -1) => {
+    if (search.total === 0) return;
+    goToResult(search.stepTo(by));
+  };
+
+  const searchProblems: SearchProblem[] = [
+    ...search.failedDayIds.map((dayId) => {
+      const day = days.find((d) => d.id === dayId);
+      return {
+        key: `failed-${dayId}`,
+        text: `${severalDays && day ? dayName(day) : "The transcript"} could not be searched.`,
+        onRetry: () => {
+          if (search.total === 0) jumpToFirstResult.current = true;
+          search.retry(dayId);
+        },
+      };
+    }),
+    ...search.inFlightDayIds.map((dayId) => {
+      const day = days.find((d) => d.id === dayId);
+      return {
+        key: `in-flight-${dayId}`,
+        text: `${day ? dayName(day) : "A day"} is still being transcribed and was not searched.`,
+      };
+    }),
+  ];
+
+  const startSearch = (query: string) => {
+    pendingHitRef.current = null;
+    jumpToFirstResult.current = true;
+    setSearchRuns((runs) => runs + 1);
+    announceSearch(searchPattern(query) ? "" : QUERY_TOO_SHORT);
+    search.search(query);
+  };
+
+  const clearSearch = () => {
+    dropSearchJumps();
+    announceSearch("");
+    search.clear();
+  };
+
+  useEffect(() => {
+    if (markToShow === 0) return;
+    document
+      .querySelector("mark[data-search-current]")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [markToShow]);
+
+  // A jump can show another day, which is not done while rendering. More
+  // results arriving first only put the jump off. Each search starts a jump of
+  // its own, even one finding as many results as the last. Once a search is
+  // over with none found, a result a day or a correction brings later is not
+  // jumped to: the judge did not ask for it then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: goes to the first result once per search
+  useEffect(() => {
+    if (!jumpToFirstResult.current) return;
+    if (search.total === 0) {
+      if (search.complete || !search.valid) jumpToFirstResult.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!jumpToFirstResult.current) return;
+      goToResult(
+        0,
+        search.complete ? searchProblems.map((problem) => problem.text) : []
+      );
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [search.total, search.complete, searchRuns]);
+
+  useEffect(() => {
+    const pending = pendingHitRef.current;
+    if (!pending) return;
+    const { hit, play } = pending;
+    const day = days.find((d) => d.id === hit.dayId);
+    if (!day || failedDayIds.has(hit.dayId)) {
+      pendingHitRef.current = null;
+    } else if (hasTranscript(day)) {
+      pendingHitRef.current = null;
+      selectDay(day.id, hit.seekTime, play);
+      setMarkToShow((count) => count + 1);
+    }
+  });
+
+  // When a search is over, the count is final: it is read out then, with what
+  // could not be searched, for each search and each Try again. A search that
+  // ends as it goes to its first result says what could not be searched with
+  // that result instead, as the result would be read out over it.
+  const searchDone = search.complete;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: announces the count only when the search finishes
+  useEffect(() => {
+    const query = search.query;
+    if (query === null || !searchDone) return;
+    const total = search.total;
+    if (total > 0 && jumpToFirstResult.current) return;
+    announceSearch(
+      [
+        total === 0
+          ? `No results found for “${query}”.`
+          : `${total} result${total === 1 ? "" : "s"} for “${query}”.`,
+        ...searchProblems.map((problem) => problem.text),
+      ].join(" ")
+    );
+  }, [searchRuns, searchDone]);
 
   const [combining, setCombining] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -935,6 +1245,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     day: HearingDay & { segments: NonNullable<HearingDay["segments"]> }
   ) => {
     const canSeek = audioAvailable || day.id !== activeDay.id;
+    const dayMarks = search.marksFor(day.id);
     const playingAt = (start: number, end: number) =>
       playing && day.id === activeDay.id && position >= start && position < end;
     return transcriptRows(day.segments).map((row) => {
@@ -944,7 +1255,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           <AnnouncementRow
             key={run[0].id}
             segments={run}
-            onSeek={canSeek ? (time) => selectDay(day.id, time) : undefined}
+            onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
             onMarkSpeech={
               transcriptAnnouncements
                 ? (line) => markSpeech(day.id, line)
@@ -971,7 +1282,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         <TranscriptSegment
           key={segment.id}
           segment={segment}
-          onSeek={canSeek ? (time) => selectDay(day.id, time) : undefined}
+          onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
           onCorrect={(text) =>
             segmentAction(
               day.id,
@@ -1039,6 +1350,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           getCurrentTime={getCurrentTime}
           syncHighlight={syncHighlight}
           lowConfidenceThreshold={highlightThresholdOf(day)}
+          searchMarks={dayMarks?.get(segment.id)}
         />
       );
     });
@@ -1047,6 +1359,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const dayLabels = severalDays
     ? Object.fromEntries(days.map((day) => [day.id, dayName(day)]))
     : undefined;
+
+  const searchingPlace = days.findIndex(
+    (day) => day.id === search.searchingDayId
+  );
 
   return (
     <main className="min-h-screen bg-background">
@@ -1061,27 +1377,69 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         </audio>
       )}
 
-      {activeDayPlayable &&
-        (audioAvailable ? (
-          <AudioPlayerBar
-            duration={audioDuration || totalDuration}
-            position={position}
-            playing={playing}
-            onTogglePlay={togglePlay}
-            onSeek={seekTo}
-            onSpeedChange={(speed) => {
-              if (audioElRef.current) audioElRef.current.playbackRate = speed;
-            }}
-            syncHighlight={syncHighlight}
-            onToggleSyncHighlight={toggleSyncHighlight}
-          />
-        ) : (
-          <div className="bg-white border-b border-border px-4 py-3 text-sm text-muted-foreground">
-            {severalDays
-              ? `Audio playback is unavailable for ${dayReference(activeDay)}.`
-              : "Audio playback is unavailable for this recording."}
-          </div>
-        ))}
+      <div ref={stickyRef} className="sticky top-0 z-10">
+        {activeDayPlayable &&
+          (audioAvailable ? (
+            <AudioPlayerBar
+              duration={audioDuration || totalDuration}
+              position={position}
+              playing={playing}
+              onTogglePlay={togglePlay}
+              onSeek={(time) => {
+                dropSearchJumps();
+                seekTo(time);
+              }}
+              onSpeedChange={(speed) => {
+                if (audioElRef.current) audioElRef.current.playbackRate = speed;
+              }}
+              syncHighlight={syncHighlight}
+              onToggleSyncHighlight={toggleSyncHighlight}
+            />
+          ) : (
+            <div className="bg-white border-b border-border px-4 py-3 text-sm text-muted-foreground">
+              {severalDays
+                ? `Audio playback is unavailable for ${dayReference(activeDay)}.`
+                : "Audio playback is unavailable for this recording."}
+            </div>
+          ))}
+        <TranscriptSearch
+          query={search.query}
+          valid={search.valid}
+          total={search.total}
+          current={search.current}
+          complete={search.complete}
+          progress={
+            searchingPlace >= 0
+              ? `Searching ${countUnit(days)} ${searchingPlace + 1} of ${days.length}…`
+              : undefined
+          }
+          problems={searchProblems}
+          announcement={
+            searchAnnouncement.again
+              ? `${searchAnnouncement.text}\u00a0`
+              : searchAnnouncement.text
+          }
+          lines={(from, count) =>
+            Array.from({ length: count }, (_, line) => {
+              const place = from + line;
+              const hit = search.hit(place);
+              return {
+                key: search.keyOf(place),
+                place,
+                label: describeHit(hit),
+                before: hit.before,
+                match: hit.match,
+                after: hit.after,
+              };
+            })
+          }
+          placeOf={search.placeOf}
+          onSearch={startSearch}
+          onStep={stepResult}
+          onChoose={goToResult}
+          onClear={clearSearch}
+        />
+      </div>
 
       <div key="hearing" className="max-w-5xl mx-auto px-4 py-6">
         {backLink}
@@ -1110,16 +1468,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                 onChange={chooseDays}
               />
             )}
-            {/* Reframe the highlighting as "review", not "error" (DIAAT-249):
-                a highlighted word had lower recognition confidence, not a
+            {/* Reframe the marking as "review", not "error" (DIAAT-249): an
+                underlined word had lower recognition confidence, not a
                 confirmed mistake. Only shown when the transcript actually
-                renders at least one low-confidence highlight, so clean/older
-                transcripts (or ones where every highlight was cleared) don't
-                show a caption referring to highlights that aren't there. */}
+                renders at least one low-confidence word, so clean/older
+                transcripts (or ones where every one was cleared) don't
+                show a caption referring to words that aren't there. */}
             {hasLowConfidenceHighlights && (
               <p className="text-sm text-muted-foreground mb-3">
-                Highlighted words had lower recognition confidence — review and
-                confirm or edit.
+                Words with a dotted underline had lower recognition confidence —
+                review and confirm or edit.
               </p>
             )}
             {actionError && (
@@ -1178,7 +1536,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
                       <DayTranscriptNotLoaded
                         day={day}
                         loading={
-                          day.id === dayToLoad || loadingShown.has(day.id)
+                          day.id === dayToLoad ||
+                          loadingShown.has(day.id) ||
+                          (searchLoadsActiveDay && day.id === activeDay.id)
                         }
                         failed={failedDayIds.has(day.id)}
                         onLoad={() => openDay(day.id)}
@@ -1196,7 +1556,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               hasn't returned any confidence-scored segments for it (e.g. an
               older job predating this feature). Sticky so it stays in view
               while scrolling a long transcript (potentially ~15,000 words):
-              the `top` offset clears the sticky audio player bar above it,
+              the `top` offset clears the sticky player and search strip above it,
               and `max-h`/`overflow-y-auto` keep the panel itself from
               spilling past the bottom of the viewport if it ever has more
               content than fits (e.g. many low-confidence segments). It
@@ -1204,7 +1564,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
               transcript column) runs out, so it doesn't float past the end
               of the transcript. */}
           {activeDay.accuracy && (
-            <aside className="w-72 shrink-0 space-y-4 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <aside
+              ref={sidebarRef}
+              className="w-72 shrink-0 space-y-4 sticky top-[calc(var(--sticky-height,4.5rem)_+_0.5rem)] max-h-[calc(100vh_-_var(--sticky-height,4.5rem)_-_1.5rem)] overflow-y-auto"
+            >
               {severalDays && (
                 <p className="text-sm font-semibold">{dayName(activeDay)}</p>
               )}
