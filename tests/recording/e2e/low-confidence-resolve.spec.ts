@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../../e2e/support/preview-user";
-import { openRecording } from "../../e2e/support/recordings";
+import { openRecording, transcriptTextbox } from "../../e2e/support/recordings";
 
 // Exercises the DIAAT-234 click-to-resolve menu, on a recording the setup uploaded.
 // Each test needs one kind of low-confidence word, with Azure alternatives or
@@ -14,7 +14,7 @@ async function clickLowConfidenceWord(page: Page): Promise<boolean> {
   await expect(lowConfidenceWord).toBeVisible();
   await lowConfidenceWord.click();
   const menu = page.getByRole("menu", { name: /resolve/i });
-  await expect(menu.or(page.getByRole("textbox"))).toBeVisible();
+  await expect(menu.or(transcriptTextbox(page))).toBeVisible();
   return menu.isVisible();
 }
 
@@ -45,10 +45,10 @@ test.describe("Low-confidence click-to-resolve menu", () => {
 
     // Edit preserves today's inline text box.
     await page.getByRole("menuitem", { name: /edit/i }).click();
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect(transcriptTextbox(page)).toBeVisible();
     // Cancel out without changing anything.
     await page.getByRole("button", { name: /cancel/i }).click();
-    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(transcriptTextbox(page)).toHaveCount(0);
   });
 
   test("picking a suggested alternative applies it as a correction that persists in history", async ({
@@ -104,6 +104,6 @@ test.describe("Low-confidence click-to-resolve menu", () => {
     // behaviour. Scoped by name so unrelated menus elsewhere on the page
     // (e.g. header dropdowns) can't make this flaky.
     await expect(page.getByRole("menu", { name: /resolve/i })).toHaveCount(0);
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect(transcriptTextbox(page)).toBeVisible();
   });
 });

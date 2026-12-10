@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   type APIRequestContext,
   expect,
+  type Locator,
   type Page,
   test,
 } from "@playwright/test";
@@ -131,6 +132,14 @@ export async function openRecording(
   await expect(
     page.getByRole("heading", { name: "Transcript", exact: true })
   ).toBeVisible();
+}
+
+/**
+ * A text box the transcript's editors open, not one elsewhere on the page: with
+ * multi_day_hearings on, the form to add a day has a date field.
+ */
+export function transcriptTextbox(page: Page): Locator {
+  return page.locator("[data-day-id]").getByRole("textbox");
 }
 
 // The setup uploads each spec's recording once, and a failed attempt may have saved
