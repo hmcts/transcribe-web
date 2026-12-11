@@ -63,6 +63,7 @@ export function TemplateForm({
   onClear,
   headingLevel = 2,
   judgeName = "",
+  yourDetailsHref,
 }: {
   templates: AvailableTemplate[];
   templateId: string;
@@ -76,6 +77,8 @@ export function TemplateForm({
   headingLevel?: 2 | 5;
   /** The signed-in judge's name, for the fields that start with it (DIAAT-340). */
   judgeName?: string;
+  /** Where the judge changes the name those fields start with (not in the admin's preview). */
+  yourDetailsHref?: string;
 }) {
   const template = templates.find((t) => t.id === templateId) ?? templates[0];
   const Heading = headingLevel === 5 ? "h5" : "h2";
@@ -125,6 +128,9 @@ export function TemplateForm({
           value={ownValue(shownValues, field.tag)}
           error={ownValue(errors, field.tag)}
           onChange={(value) => set(field.tag, value)}
+          nameHref={
+            field.prefill === "judge_name" ? yourDetailsHref : undefined
+          }
         />
       ))}
     </form>
@@ -136,11 +142,14 @@ function TemplateFieldInput({
   value,
   error: givenError,
   onChange,
+  nameHref,
 }: {
   field: TemplateFormField;
   value: TemplateValue | undefined;
   error?: string;
   onChange: (value: TemplateValue | undefined) => void;
+  /** A field that starts with the judge's name: where they change that name. */
+  nameHref?: string;
 }) {
   // Not from the tag, which can hold spaces (an ID reference list would split it).
   const id = useId();
@@ -302,7 +311,25 @@ function TemplateFieldInput({
           value={typeof value === "string" ? value : ""}
           onChange={(e) => onChange(e.target.value)}
           {...a11y}
+          aria-describedby={
+            [nameHref ? `${id}-name-hint` : "", a11y["aria-describedby"] ?? ""]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
         />
+      )}
+      {nameHref && (
+        <p id={`${id}-name-hint`} className="text-xs text-muted-foreground">
+          Filled in with your name.{" "}
+          <a
+            href={nameHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            Change how your name appears (opens in a new tab)
+          </a>
+        </p>
       )}
       {message}
     </div>

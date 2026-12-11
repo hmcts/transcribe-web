@@ -72,4 +72,21 @@ describe("UserSettingsProvider", () => {
     });
     expect(result.current.user).toEqual(updated);
   });
+
+  it("keeps the user, and says so, when a change is not saved", async () => {
+    const initial = { id: "u1", email: "judge@example.com" } as any;
+    vi.mocked(getCurrentUser).mockResolvedValue(initial);
+    vi.mocked(updateCurrentUser).mockResolvedValue(null);
+
+    const { result } = renderHook(() => useUserSettings(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await expect(
+        result.current.updateUserSettings({ preferred_name: "HHJ Smith" })
+      ).rejects.toThrow("Your details could not be saved. Try again.");
+    });
+    expect(result.current.user).toEqual(initial);
+    expect(result.current.loading).toBe(false);
+  });
 });

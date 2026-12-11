@@ -23,7 +23,9 @@ const mockFetchTemplates = vi.hoisted(() => vi.fn());
 const mockFetchRevision = vi.hoisted(() => vi.fn());
 const lastSpeechDemoProps = vi.hoisted(() => ({ current: null as any }));
 const mockRouterPush = vi.hoisted(() => vi.fn());
-const signedIn = vi.hoisted(() => ({ user: null as { email: string } | null }));
+const signedIn = vi.hoisted(() => ({
+  user: null as { email: string; preferred_name?: string | null } | null,
+}));
 
 let mockJurisdiction: "IAC" | "ET" = "ET";
 
@@ -1250,6 +1252,36 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     await user.clear(judge);
     // Emptied, it stays empty: the judge's own answer, and required.
     expect(judge.value).toBe("");
+  });
+
+  it("asks a judge who has not saved a name how it should appear, the first time they record", async () => {
+    signedIn.user = { email: "DDJ.Gareth.McMahon@ejudiciary.net", preferred_name: null };
+    await renderPage([CASE_DETAILS]);
+
+    expect(
+      await screen.findByRole("dialog", { name: "How should your name appear?" })
+    ).toBeTruthy();
+  });
+
+  it("fills in the name the judge saved, and links to where they change it", async () => {
+    signedIn.user = {
+      email: "DDJ.Gareth.McMahon@ejudiciary.net",
+      preferred_name: "District Judge Gareth McMahon",
+    };
+    await renderPage([CASE_DETAILS]);
+    const judge = (await screen.findByLabelText(/First judge/)) as HTMLInputElement;
+
+    expect(judge.value).toBe("District Judge Gareth McMahon");
+    const change = screen.getByRole("link", {
+      name: "Change how your name appears (opens in a new tab)",
+    });
+    expect(change.getAttribute("href")).toBe("/your-details");
+    expect(change.getAttribute("target")).toBe("_blank");
+    expect(judge.getAttribute("aria-describedby")).toContain(
+      change.parentElement?.id ?? "missing"
+    );
+    // Only on the field that starts with the judge's name.
+    expect(screen.getAllByRole("link", { name: /Change how your name appears/ })).toHaveLength(1);
   });
 
   it("tells the judge the date format when a typed date is not one (DIAAT-340)", async () => {

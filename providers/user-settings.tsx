@@ -74,6 +74,9 @@ export function UserSettingsProvider({
     setLoading(true);
     try {
       const updated = await updateCurrentUser(updates);
+      // Not saved: keep the user as they were (null would sign them out of every
+      // setting), and say so to the caller.
+      if (!updated) throw new Error("Your details could not be saved. Try again.");
       setUser(updated);
       return updated;
     } finally {
