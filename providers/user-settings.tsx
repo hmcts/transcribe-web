@@ -129,7 +129,7 @@ export function UserSettingsProvider({
       generation.current += 1;
       // Unless someone else was signed in meanwhile: their details stay.
       setUser((current) =>
-        current && current.id && updated.id && current.id !== updated.id
+        current?.id && updated.id && current.id !== updated.id
           ? current
           : updated
       );
