@@ -25,6 +25,10 @@ vi.mock("sonner", () => ({
   Toaster: () => null,
 }));
 
+// DIAAT-460: the page's reference for an upload (crypto.randomUUID()).
+const UPLOAD_REFERENCE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const { mockReadAudioDurationSeconds } = vi.hoisted(() => ({
   mockReadAudioDurationSeconds: vi.fn(),
 }));
@@ -466,6 +470,7 @@ describe("DashboardPage", () => {
         "X-Audio-Duration-Seconds": "9360.5",
         // DIAAT-459: the case reference field, filled in from the name.
         "X-Case-Reference": encodeURIComponent("PA/05217/2025 R v O'Brien"),
+        "X-Upload-Reference": expect.stringMatching(UPLOAD_REFERENCE),
       });
     });
 
@@ -481,6 +486,7 @@ describe("DashboardPage", () => {
         "X-Upload-Filename": "hearing.mp3",
         "X-Upload-Size": String(file.size),
         "X-Case-Reference": "hearing",
+        "X-Upload-Reference": expect.stringMatching(UPLOAD_REFERENCE),
       });
     });
 
@@ -491,7 +497,32 @@ describe("DashboardPage", () => {
         vi.mocked(toast.error).mockClear();
       });
 
-      it("shows the route's error message", async () => {
+      // DIAAT-460: said in the form, where it stays, not in a toast.
+      it("shows the API's refusal of the file in the form", async () => {
+        mockReadAudioDurationSeconds.mockResolvedValue(undefined);
+
+        await uploadThroughPage(file, {
+          ok: false,
+          status: 422,
+          json: () =>
+            Promise.resolve({
+              error:
+                "The audio file could not be decoded. It may be corrupt or in an unsupported format.",
+              request_id: "req-1",
+            }),
+        });
+
+        const alert = await screen.findByRole("alert");
+        expect(within(alert).getByRole("heading").textContent).toBe(
+          "The recording has not been added"
+        );
+        expect(alert.textContent).toContain(
+          "The audio file could not be decoded."
+        );
+        expect(toast.error).not.toHaveBeenCalled();
+      });
+
+      it("says to try again later, with a reference to quote, when the route could not add it", async () => {
         mockReadAudioDurationSeconds.mockResolvedValue(undefined);
 
         await uploadThroughPage(file, {
@@ -499,35 +530,24 @@ describe("DashboardPage", () => {
           status: 503,
           json: () =>
             Promise.resolve({
-              error: "The route's own message.",
-              request_id: "req-1",
+              error:
+                "The transcription service is temporarily unavailable. Please try again.",
             }),
         });
 
-        await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith("The route's own message.")
+        const alert = await screen.findByRole("alert");
+        expect(alert.textContent).toContain(
+          "BenchNotes couldn't add this recording just now."
         );
+        expect(alert.textContent).toContain("quote reference");
+        expect(
+          within(alert).getByRole("button", { name: "Try again" })
+        ).toBeDefined();
       });
 
-      // A 503 that never reached the route (Front Door's own error page, say)
-      // has no JSON message.
-      it("says the service is unavailable for a 503 without a message", async () => {
-        mockReadAudioDurationSeconds.mockResolvedValue(undefined);
-
-        await uploadThroughPage(file, {
-          ok: false,
-          status: 503,
-          json: () => Promise.reject(new SyntaxError("not JSON")),
-        });
-
-        await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith(
-            "The transcription service is temporarily unavailable. Please try again."
-          )
-        );
-      });
-
-      it("gives the status for any other failure without a message", async () => {
+      // An error page from on the way (Front Door's or the gateway's, with no
+      // JSON message) says nothing of whether the recording arrived.
+      it("asks whether the recording arrived after an answer that is not the route's", async () => {
         mockReadAudioDurationSeconds.mockResolvedValue(undefined);
 
         await uploadThroughPage(file, {
@@ -536,9 +556,10 @@ describe("DashboardPage", () => {
           json: () => Promise.reject(new SyntaxError("not JSON")),
         });
 
-        await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith("Upload failed: 502")
-        );
+        expect(
+          await screen.findByText(/Checking whether your recording arrived/)
+        ).toBeDefined();
+        expect(toast.error).not.toHaveBeenCalled();
       });
     });
 
@@ -557,6 +578,7 @@ describe("DashboardPage", () => {
         "X-Upload-Filename": "hearing.flac",
         "X-Upload-Size": String(file.size),
         "X-Case-Reference": "hearing",
+        "X-Upload-Reference": expect.stringMatching(UPLOAD_REFERENCE),
       });
     });
   });

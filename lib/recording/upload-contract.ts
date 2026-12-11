@@ -36,6 +36,18 @@ export const UPLOAD_BODY_CONTENT_TYPE = "application/octet-stream";
 export const SERVICE_UNAVAILABLE_ERROR =
   "The transcription service is temporarily unavailable. Please try again.";
 
+// What /api/upload answers when the API failed for a reason not about the
+// file, and when a body did not match its declared size (cut off on the way,
+// usually): the recording page shows its own words for both (upload-failure.ts).
+export const UPLOAD_FAILED_ERROR = "Failed to submit audio for transcription";
+export const TOO_LARGE_ERROR =
+  "Uploaded file is too large or the request body was malformed.";
+// DIAAT-460: the recording was stored, but POST /api/v1/jobs gave no answer or
+// failed on the API's side, so its job may have been made all the same. The
+// recording page then looks for it by the upload's reference.
+export const SUBMIT_UNCONFIRMED_ERROR =
+  "The recording was sent, but whether it was added is not known";
+
 export const UPLOAD_HEADERS = {
   filename: "X-Upload-Filename",
   size: "X-Upload-Size",
@@ -44,7 +56,21 @@ export const UPLOAD_HEADERS = {
   hearingId: "X-Hearing-Id",
   hearingDate: "X-Hearing-Date",
   caseReference: "X-Case-Reference",
+  reference: "X-Upload-Reference",
 } as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * DIAAT-460: the reference the recording page makes for each choice of file,
+ * date and case reference (a random UUID), sent in X-Upload-Reference. The
+ * upload route passes it to the API as the request id of both its calls and
+ * as the job's idempotency key, so a retry never makes a second job and
+ * /api/jobs?upload_reference= finds the job an upload made.
+ */
+export function isUploadReference(value: string | null): value is string {
+  return value !== null && UUID.test(value);
+}
 
 /**
  * Accepted file types by extension (lower-case, with the dot): the type the
@@ -99,8 +125,22 @@ export function rawUploadHeaders(
   };
 }
 
+const MAX_FILENAME_LENGTH = 255;
+// Control characters and path separators have no place in a file's name.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the point
+const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f/\\]/;
+
+/** Whether /api/upload takes this as a file's name: not blank, at most 255 characters, no control characters or slashes. */
+export function isUploadFilename(name: string): boolean {
+  return (
+    name.trim() !== "" &&
+    name.length <= MAX_FILENAME_LENGTH &&
+    !UNSAFE_FILENAME_CHARS.test(name)
+  );
+}
+
 /** Lower-case, with the dot; "" for none (or a name like ".wav"). */
-function extensionOf(filename: string): string {
+export function extensionOf(filename: string): string {
   const dot = filename.lastIndexOf(".");
   return dot > 0 ? filename.slice(dot).toLowerCase() : "";
 }

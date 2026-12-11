@@ -1,14 +1,37 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
 
 // A file over the size limit is refused when it is chosen, before any of it is
 // sent: the browser keeps sending a body after the server has answered 413, so
 // a file over the limit used to be refused only once all of it was uploaded
-// (about 15 minutes for 1.1 GB). The limit is GET /api/upload's.
+// (about 15 minutes for 1.1 GB). The limit is GET /api/upload's. The refusal
+// stays in the form (DIAAT-460).
 
-const toastError = vi.hoisted(() => vi.fn());
-vi.mock("sonner", () => ({ toast: { error: toastError } }));
+vi.mock("@/lib/recording/audio-duration", () => ({
+  readAudioDurationSeconds: async () => undefined,
+}));
+
+async function refusal(): Promise<string> {
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByRole("heading").textContent).toBe(
+    "This file can't be uploaded"
+  );
+  return alert.textContent ?? "";
+}
+
+// Whether the page sent anything to /api/upload but its GET of the limit.
+function posted(fetchMock: ReturnType<typeof vi.fn>): boolean {
+  return fetchMock.mock.calls.some(
+    ([, init]) => (init as RequestInit | undefined)?.method === "POST"
+  );
+}
 
 const GIB = 1024 ** 3;
 
@@ -33,10 +56,6 @@ function choose(file: File) {
   fireEvent.change(input, { target: { files: [file] } });
 }
 
-beforeEach(() => {
-  toastError.mockReset();
-});
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -44,7 +63,7 @@ afterEach(() => {
 describe("the dropzone's size check", () => {
   it("asks the web server for the limit once", async () => {
     const fetchMock = limitIs({ ok: true, body: { max_upload_bytes: GIB } });
-    render(<AudioUpload onUpload={vi.fn()} uploading={false} />);
+    render(<AudioUpload onUploaded={vi.fn()} />);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/upload");
@@ -52,8 +71,7 @@ describe("the dropzone's size check", () => {
 
   it("refuses a file over the limit when it is chosen, naming the limit, and never offers it for upload", async () => {
     const fetchMock = limitIs({ ok: true, body: { max_upload_bytes: GIB } });
-    const onUpload = vi.fn();
-    render(<AudioUpload onUpload={onUpload} uploading={false} />);
+    render(<AudioUpload onUploaded={vi.fn()} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await screen.findByText(/recordings up to/i);
     // Let the limit land in the component.
@@ -62,23 +80,22 @@ describe("the dropzone's size check", () => {
 
     choose(fileOfSize(GIB + 1));
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(toastError.mock.calls[0]?.[0]).toMatch(/limit is 1 GB/);
+    expect(await refusal()).toMatch(/limit is 1 GB/);
     expect(screen.queryByText(/Selected:/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /transcribe/i }));
-    expect(onUpload).not.toHaveBeenCalled();
+    expect(posted(fetchMock)).toBe(false);
   });
 
   it("takes a file at exactly the limit", async () => {
     const fetchMock = limitIs({ ok: true, body: { max_upload_bytes: GIB } });
-    render(<AudioUpload onUpload={vi.fn()} uploading={false} />);
+    render(<AudioUpload onUploaded={vi.fn()} />);
     await waitFor(() => expect(fetchMock).toHaveReturned());
     await new Promise((resolve) => setTimeout(resolve));
 
     choose(fileOfSize(GIB));
 
     expect(await screen.findByText(/Selected: hearing\.mp3/)).toBeTruthy();
-    expect(toastError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("follows a limit other than 1 GiB (a web pod with MAX_UPLOAD_BYTES set)", async () => {
@@ -86,14 +103,13 @@ describe("the dropzone's size check", () => {
       ok: true,
       body: { max_upload_bytes: 512 * 1024 * 1024 },
     });
-    render(<AudioUpload onUpload={vi.fn()} uploading={false} />);
+    render(<AudioUpload onUploaded={vi.fn()} />);
     await waitFor(() => expect(fetchMock).toHaveReturned());
     await new Promise((resolve) => setTimeout(resolve));
 
     choose(fileOfSize(600 * 1024 * 1024));
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(toastError.mock.calls[0]?.[0]).toMatch(/limit is 512 MB/);
+    expect(await refusal()).toMatch(/limit is 512 MB/);
   });
 
   it("does not check a file when the limit could not be read (the server still refuses it)", async () => {
@@ -104,35 +120,29 @@ describe("the dropzone's size check", () => {
       { ok: true, body: { max_upload_bytes: 0 } },
       { ok: true, body: {} },
     ]) {
-      toastError.mockReset();
       const fetchMock = limitIs(response);
-      const { unmount } = render(
-        <AudioUpload onUpload={vi.fn()} uploading={false} />
-      );
+      const { unmount } = render(<AudioUpload onUploaded={vi.fn()} />);
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       await new Promise((resolve) => setTimeout(resolve));
 
       choose(fileOfSize(5 * GIB, "huge.mp3"));
 
       expect(await screen.findByText(/Selected: huge\.mp3/)).toBeTruthy();
-      expect(toastError).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
       unmount();
     }
   });
 
   it("refuses at submit a file chosen before the limit was known", async () => {
     let answer: (value: unknown) => void = () => undefined;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        () =>
-          new Promise((resolve) => {
-            answer = resolve;
-          })
-      )
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        })
     );
-    const onUpload = vi.fn();
-    render(<AudioUpload onUpload={onUpload} uploading={false} />);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AudioUpload onUploaded={vi.fn()} />);
 
     choose(fileOfSize(2 * GIB, "late.mp3"));
     expect(await screen.findByText(/Selected: late\.mp3/)).toBeTruthy();
@@ -141,8 +151,8 @@ describe("the dropzone's size check", () => {
     await new Promise((resolve) => setTimeout(resolve));
     fireEvent.click(screen.getByRole("button", { name: /transcribe/i }));
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(onUpload).not.toHaveBeenCalled();
+    expect(await refusal()).toMatch(/limit is 1 GB/);
+    expect(posted(fetchMock)).toBe(false);
     expect(screen.queryByText(/Selected:/)).toBeNull();
   });
 });
@@ -151,7 +161,7 @@ describe("the dropzone's size check", () => {
 describe("the date of a refused file", () => {
   it("goes back to the date typed when a file over the limit follows a named one", async () => {
     const fetchMock = limitIs({ ok: true, body: { max_upload_bytes: GIB } });
-    render(<AudioUpload onUpload={vi.fn()} askHearingDate />);
+    render(<AudioUpload onUploaded={vi.fn()} askHearingDate />);
     await waitFor(() => expect(fetchMock).toHaveReturned());
     await new Promise((resolve) => setTimeout(resolve));
     const date = screen.getByLabelText(
@@ -165,7 +175,7 @@ describe("the date of a refused file", () => {
     await waitFor(() => expect(date.value).toBe("2026-12-01"));
     choose(fileOfSize(GIB + 1));
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    await refusal();
     expect(date.value).toBe("2026-11-30");
     expect(screen.getByRole("status").textContent).toBe("");
     expect(screen.queryByText(/Selected:/)).toBeNull();

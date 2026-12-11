@@ -12,8 +12,7 @@ import {
   isInFlight,
   transcriptRow,
 } from "@/lib/recording/hearing-rows";
-import type { HearingSummary } from "@/lib/recording/types";
-import { uploadRecording } from "@/lib/recording/upload-recording";
+import type { HearingSummary, TranscriptionJob } from "@/lib/recording/types";
 import { recordingFetch } from "@/lib/recording/browser-fetch";
 import {
   JurisdictionSwitchError,
@@ -84,21 +83,10 @@ export default function DashboardPage() {
     []
   );
 
-  const handleUpload = useCallback(
-    async (file: File, hearingDate?: string, caseReference?: string) => {
-      setUploading(true);
-      try {
-        await uploadRecording(file, { hearingDate, caseReference });
-        toast.success(`"${file.name}" submitted for transcription`);
-        await refresh();
-      } catch (err) {
-        console.error(err);
-        toast.error(
-          err instanceof Error ? err.message : "Failed to submit audio file"
-        );
-      } finally {
-        setUploading(false);
-      }
+  const handleUploaded = useCallback(
+    async (_job: TranscriptionJob, file: File) => {
+      toast.success(`"${file.name}" submitted for transcription`);
+      await refresh();
     },
     [refresh]
   );
@@ -129,8 +117,8 @@ export default function DashboardPage() {
           <h2 className="text-lg font-semibold mb-4">Upload audio file</h2>
           <div className="max-w-xl">
             <AudioUpload
-              onUpload={handleUpload}
-              uploading={uploading}
+              onUploaded={handleUploaded}
+              onBusyChange={setUploading}
               askHearingDate={multiDayHearings}
               askCaseReference
             />

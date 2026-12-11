@@ -3,6 +3,7 @@ import {
   AUDIO_UPLOAD_TYPES,
   BASELINE_UPLOAD_TYPES,
   checkUploadType,
+  isUploadReference,
   rawUploadHeaders,
 } from "@/lib/recording/upload-contract";
 
@@ -59,5 +60,27 @@ describe("checkUploadType", () => {
     expect(
       checkUploadType("a.txt", "text/html", BASELINE_UPLOAD_TYPES)
     ).toEqual({ ok: false, error: expect.any(String) });
+  });
+});
+
+// DIAAT-460: a reference is a UUID, as crypto.randomUUID() makes, so that the
+// API takes it as its request id (hmcts-otel accepts nothing else).
+describe("isUploadReference", () => {
+  it("takes a UUID", () => {
+    expect(isUploadReference("3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d")).toBe(
+      true
+    );
+  });
+
+  it.each([
+    null,
+    "",
+    "3f2a9c1b7d4e4b8a9c2d1e5f6a7b8c9d",
+    "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9",
+    " 3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+    "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d\n",
+    "zf2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+  ])("refuses %j", (value) => {
+    expect(isUploadReference(value)).toBe(false);
   });
 });

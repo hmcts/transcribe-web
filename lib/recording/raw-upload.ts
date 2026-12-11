@@ -6,7 +6,9 @@ import type { BackendAuthContext } from "./auth-utils";
 import type { UploadFile } from "./multipart";
 import {
   checkUploadType,
+  isUploadFilename,
   SERVICE_UNAVAILABLE_ERROR,
+  TOO_LARGE_ERROR,
   UPLOAD_BODY_CONTENT_TYPE,
   UPLOAD_HEADERS,
   type UploadTypeAllowlist,
@@ -25,11 +27,6 @@ import { identityRefusalResponse } from "@/lib/recording/identity-refusal";
 // The route handler then builds the multipart request to the API inside the
 // cluster, where no WAF applies (lib/recording/multipart.ts).
 
-const MAX_FILENAME_LENGTH = 255;
-// Control characters and path separators have no place in a file's name.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the point
-const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f/\\]/;
-
 export function badRequest(error: string) {
   return NextResponse.json({ error }, { status: 400 });
 }
@@ -42,9 +39,6 @@ export function unsupportedMediaType() {
     { status: 415 }
   );
 }
-
-const TOO_LARGE_ERROR =
-  "Uploaded file is too large or the request body was malformed.";
 
 /**
  * The 413 for an upload over the size limit, or whose body did not match its
@@ -115,14 +109,7 @@ function parseFilename(raw: string | null): string | null {
   } catch {
     return null;
   }
-  if (
-    name.trim() === "" ||
-    name.length > MAX_FILENAME_LENGTH ||
-    UNSAFE_FILENAME_CHARS.test(name)
-  ) {
-    return null;
-  }
-  return name;
+  return isUploadFilename(name) ? name : null;
 }
 
 function parseSize(raw: string | null): number | null {

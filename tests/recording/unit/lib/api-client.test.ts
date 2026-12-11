@@ -12,6 +12,8 @@ import {
   renameSpeaker,
   rollbackSegment,
   rollbackToHistoryEntry,
+  BackendApiError,
+  SubmitUnconfirmedError,
   submitJob,
   uploadAndSubmit,
   uploadAudio,
@@ -264,7 +266,82 @@ describe("getJob", () => {
   });
 });
 
+describe("listJobs with an idempotency key (DIAAT-460)", () => {
+  it("asks for the job submitted with it", async () => {
+    const fetchMock = mockFetchOnce({
+      jobs: [],
+      total: 0,
+      limit: 1,
+      offset: 0,
+    });
+
+    await listJobs(
+      { idempotencyKey: "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d", limit: 1 },
+      null
+    );
+
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe("/api/v1/jobs");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      limit: "1",
+      idempotency_key: "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+    });
+  });
+
+  it("carries the key each job was submitted with, and none from an older API", async () => {
+    mockFetchOnce({
+      jobs: [
+        {
+          ...BACKEND_JOB,
+          idempotency_key: "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+        },
+        BACKEND_JOB,
+      ],
+      total: 2,
+      limit: 20,
+      offset: 0,
+    });
+
+    const { jobs } = await listJobs(undefined, null);
+
+    expect(jobs.map((job) => job.idempotencyKey)).toEqual([
+      "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d",
+      undefined,
+    ]);
+  });
+});
+
 describe("submitJob", () => {
+  it("sends an upload's reference as the idempotency key and the request id (DIAAT-460)", async () => {
+    const fetchMock = mockFetchOnce({
+      ...BACKEND_JOB,
+      status: "pending",
+      dialogue_entries: null,
+    });
+    const reference = "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d";
+
+    await submitJob(
+      "https://storage.example.com/audio.wav?sig=abc",
+      {
+        caseReference: "PA/00002/2026",
+        tribunal: "Tribunal",
+        audioFileName: "hearing2.wav",
+      },
+      undefined,
+      undefined,
+      null,
+      {},
+      reference
+    );
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(init.body).idempotency_key).toBe(reference);
+    expect(init.headers).toMatchObject({
+      "X-Request-Id": reference,
+      "Content-Type": "application/json",
+    });
+  });
+
   it("posts audio_url and metadata to the backend", async () => {
     const fetchMock = mockFetchOnce({
       ...BACKEND_JOB,
@@ -370,6 +447,27 @@ describe("submitJob", () => {
 });
 
 describe("uploadAudio", () => {
+  it("sends an upload's reference as the request id (DIAAT-460)", async () => {
+    const fetchMock = mockFetchOnce({ audio_url: "u", blob_name: "b" });
+
+    await uploadAudio(
+      {
+        content: streamOf(new TextEncoder().encode("x")),
+        size: 1,
+        filename: "hearing.wav",
+        contentType: "audio/wav",
+      },
+      null,
+      "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d"
+    );
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers["X-Request-Id"]).toBe(
+      "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d"
+    );
+    expect(init.headers["Content-Type"]).toMatch(/^multipart\/form-data/);
+  });
+
   it("streams the file's bytes to the API as the multipart `file` part", async () => {
     const fetchMock = mockFetchOnce({
       audio_url: "https://storage.example.com/audio.wav?sig=xyz",
@@ -463,6 +561,83 @@ describe("uploadAndSubmit", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(job.caseReference).toBe("PA/00003/2026");
+  });
+
+  // DIAAT-460: when POST /api/v1/jobs gave no answer, or failed on the API's
+  // side, the job may have been made all the same, under the reference.
+  const stored = {
+    ok: true,
+    status: 201,
+    json: () =>
+      Promise.resolve({
+        audio_url: "https://storage.example.com/audio.wav?sig=xyz",
+        blob_name: "uploads/x/PA_00003_2026.wav",
+      }),
+  };
+  const failedWith = (status: number, body = "") => ({
+    ok: false,
+    status,
+    text: () => Promise.resolve(body),
+  });
+  const send = (reference?: string) =>
+    uploadAndSubmit(
+      {
+        content: streamOf(new TextEncoder().encode("fake-bytes")),
+        size: 10,
+        filename: "PA_00003_2026.wav",
+        contentType: "audio/wav",
+      },
+      undefined,
+      null,
+      {},
+      undefined,
+      reference
+    );
+  const REFERENCE = "3f2a9c1b-7d4e-4b8a-9c2d-1e5f6a7b8c9d";
+
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("fetch failed"))],
+    ["a 500", () => Promise.resolve(failedWith(500))],
+    ["a 503", () => Promise.resolve(failedWith(503))],
+  ])("cannot tell whether the job was made after %s to its submit", async (_label, submitted) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(stored).mockImplementationOnce(submitted)
+    );
+
+    await expect(send(REFERENCE)).rejects.toBeInstanceOf(
+      SubmitUnconfirmedError
+    );
+  });
+
+  it("passes on the API's refusal of the job as it is", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(stored)
+        .mockResolvedValueOnce(failedWith(422, '{"detail":"too big"}'))
+    );
+
+    const error = await send(REFERENCE).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(BackendApiError);
+    expect(error).toMatchObject({ status: 422 });
+  });
+
+  it("passes on a failed submit as it is without a reference to find the job by", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(stored)
+        .mockResolvedValueOnce(failedWith(500))
+    );
+
+    const error = await send().catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(BackendApiError);
+    expect(error).not.toBeInstanceOf(SubmitUnconfirmedError);
   });
 });
 

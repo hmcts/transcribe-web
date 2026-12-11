@@ -27,6 +27,7 @@
  */
 
 import { installClientErrorHandlers } from "@/lib/browser-failures";
+import { randomUuid } from "@/lib/random-uuid";
 import {
   installRelayLifecycle,
   type RelayEvent,
@@ -50,17 +51,6 @@ export type SpeechStopReason =
 /** Speech SDK session IDs are 32 hex characters; anything else is left out. */
 function speechSessionId(value: string | undefined): string | undefined {
   return value && /^[0-9a-fA-F]{32}$/.test(value) ? value : undefined;
-}
-
-function randomId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  // Fallback for very old browsers: RFC 4122 v4 layout from Math.random.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
-    const random = (Math.random() * 16) | 0;
-    return (char === "x" ? random : (random & 0x3) | 0x8).toString(16);
-  });
 }
 
 /** Identifies one Speech session of one hook instance (made by the hook). */
@@ -280,7 +270,7 @@ function endEvent(
 export function createDictationSessionTelemetry(
   relay: TelemetryRelay,
   now: () => number = Date.now,
-  newId: () => string = randomId
+  newId: () => string = randomUuid
 ): DictationSessionTelemetry {
   let session: SessionState | null = null;
   /** A draft was restored on this page (it applies to the sessions that follow). */
@@ -798,7 +788,7 @@ export function trackDictationPage(
   if (typeof window === "undefined") return () => undefined;
   installRelayLifecycle(relay);
 
-  const pageId = randomId();
+  const pageId = randomUuid();
   const endKey = `${PENDING_END_STORAGE_KEY}:${pageId}`;
   const aliveKey = `${PAGE_ALIVE_STORAGE_KEY}:${pageId}`;
   let storedPending = false;
