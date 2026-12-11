@@ -22,6 +22,16 @@ interface UserSettingsContextType {
   updateUserSettings: (updates: Partial<User>) => Promise<User | null>;
 }
 
+/** Where a tab says it saved the settings, so the user's other tabs use them. */
+const SETTINGS_CHANNEL = "benchnotes.user-settings";
+
+function tellOtherTabs(user: User): void {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(SETTINGS_CHANNEL);
+  channel.postMessage({ user });
+  channel.close();
+}
+
 const UserSettingsContext = createContext<UserSettingsContextType | undefined>(
   undefined
 );
@@ -89,6 +99,23 @@ export function UserSettingsProvider({
     };
   }, [mayLoad]);
 
+  // A save in another tab of this browser (Your details opens in one, possibly in
+  // a window beside this one): use what was saved, for the same user only.
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(SETTINGS_CHANNEL);
+    channel.onmessage = (event: MessageEvent<{ user?: User }>) => {
+      const saved = event.data?.user;
+      if (!saved?.id) return;
+      setUser((current) => {
+        if (!current || current.id !== saved.id) return current;
+        generation.current += 1;
+        return saved;
+      });
+    };
+    return () => channel.close();
+  }, []);
+
   const updateUserSettings = useCallback(async (updates: Partial<User>) => {
     setLoading(true);
     // A read already under way has what was there before this save: not to be used.
@@ -101,6 +128,7 @@ export function UserSettingsProvider({
       // Saved: what the API now holds. A read started meanwhile may predate it.
       generation.current += 1;
       setUser(updated);
+      tellOtherTabs(updated);
       return updated;
     } finally {
       setLoading(false);

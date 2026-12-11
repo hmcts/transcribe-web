@@ -150,4 +150,29 @@ describe("UserSettingsProvider", () => {
     await act(async () => endRead({ ...loaded, preferred_name: "Newer" }));
     expect(result.current.user?.preferred_name).toBe("Saved");
   });
+
+  it("uses a save made in another tab of the same user at once, and ignores another user's", async () => {
+    const judge = { id: "u1", email: "judge@example.com", preferred_name: null } as any;
+    vi.mocked(getCurrentUser).mockReset();
+    vi.mocked(getCurrentUser).mockResolvedValue(judge);
+    // This tab, and the tab Your details opened in.
+    const here = renderHook(() => useUserSettings(), { wrapper });
+    const there = renderHook(() => useUserSettings(), { wrapper });
+    await waitFor(() => expect(here.result.current.user).toEqual(judge));
+    await waitFor(() => expect(there.result.current.user).toEqual(judge));
+
+    vi.mocked(updateCurrentUser).mockResolvedValueOnce({ ...judge, preferred_name: "HHJ Smith" });
+    await act(async () => {
+      await there.result.current.updateUserSettings({ preferred_name: "HHJ Smith" });
+    });
+    await waitFor(() => expect(here.result.current.user?.preferred_name).toBe("HHJ Smith"));
+
+    const other = new BroadcastChannel("benchnotes.user-settings");
+    other.postMessage({ user: { id: "u2", email: "other@example.com", preferred_name: "X" } });
+    other.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(here.result.current.user?.id).toBe("u1");
+    here.unmount();
+    there.unmount();
+  });
 });

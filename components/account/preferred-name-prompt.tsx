@@ -13,12 +13,15 @@ import {
 import { judgeNameFromEmail } from "@/lib/judge-name";
 import { useUserSettings } from "@/providers/user-settings";
 
-/** Asked once per browser session until they answer: "Not now" asks again next time. */
-const NOT_NOW_KEY = "benchnotes.preferred-name.not-now";
+/** "Not now" holds for this browser session, for that user only (someone else
+ * signing in on it is still asked). */
+function notNowKey(userId: string): string {
+  return `benchnotes.preferred-name.not-now.${userId}`;
+}
 
-function saidNotNow(): boolean {
+function saidNotNow(userId: string): boolean {
   try {
-    return window.sessionStorage.getItem(NOT_NOW_KEY) === "1";
+    return window.sessionStorage.getItem(notNowKey(userId)) === "1";
   } catch {
     return false;
   }
@@ -31,16 +34,21 @@ function saidNotNow(): boolean {
  */
 export function PreferredNamePrompt() {
   const { user } = useUserSettings();
-  const [closed, setClosed] = useState(saidNotNow);
-  const open = !closed && user?.preferred_name === null;
+  const userId = user?.id ? String(user.id) : user?.email ?? "";
+  // Closed for this user (answered or put off); another user is asked afresh.
+  const [closedFor, setClosedFor] = useState<string | null>(null);
+  const open =
+    user?.preferred_name === null &&
+    closedFor !== userId &&
+    !saidNotNow(userId);
 
   function notNow() {
     try {
-      window.sessionStorage.setItem(NOT_NOW_KEY, "1");
+      window.sessionStorage.setItem(notNowKey(userId), "1");
     } catch {
       // Without storage it is asked again on the next page: still not in the way now.
     }
-    setClosed(true);
+    setClosedFor(userId);
   }
 
   return (
@@ -56,7 +64,7 @@ export function PreferredNamePrompt() {
         <PreferredNameForm
           initial={judgeNameFromEmail(user)}
           submitLabel="Save my name"
-          onSaved={() => setClosed(true)}
+          onSaved={() => setClosedFor(userId)}
           secondary={
             <Button type="button" variant="ghost" onClick={notNow}>
               Not now

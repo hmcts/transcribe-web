@@ -142,4 +142,15 @@ describe("the question the first time they record", () => {
     render(<PreferredNamePrompt />);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("puts it off for that user only: someone else signing in on the browser is asked", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<PreferredNamePrompt />);
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
+    unmount();
+
+    settings.user = { id: "u2", email: "Tribunal.Judge.Jones@ejudiciary.net", preferred_name: null };
+    render(<PreferredNamePrompt />);
+    expect(await screen.findByRole("dialog", { name: "How should your name appear?" })).toBeTruthy();
+  });
 });
