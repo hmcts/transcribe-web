@@ -39,6 +39,8 @@
  * - Never throws and never blocks the UI.
  */
 
+import { pageRouteOf } from "@/lib/page-routes";
+
 export type RelayAttributeValue = string | number | boolean;
 
 export interface RelayEvent {
@@ -106,6 +108,16 @@ function isWireEvent(value: unknown): value is WireEvent {
     value !== null &&
     typeof (value as WireEvent).name === "string"
   );
+}
+
+/** Events kept by an earlier version may hold text typed into an address in page.route. */
+function withPageRoute(event: WireEvent): WireEvent {
+  const route = event.attributes?.["page.route"];
+  if (typeof route !== "string") return event;
+  return {
+    ...event,
+    attributes: { ...event.attributes, "page.route": pageRouteOf(route) },
+  };
 }
 
 function body(events: WireEvent[]): string {
@@ -464,7 +476,9 @@ export class TelemetryRelay {
   private readStored(storage: Storage, key: string): WireEvent[] {
     try {
       const parsed: unknown = JSON.parse(storage.getItem(key) ?? "[]");
-      return Array.isArray(parsed) ? parsed.filter(isWireEvent) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter(isWireEvent).map(withPageRoute)
+        : [];
     } catch {
       return [];
     }

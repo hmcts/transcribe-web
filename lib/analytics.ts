@@ -15,6 +15,7 @@
  */
 
 import { hasAnalyticsConsent } from "@/lib/analytics-consent";
+import { pageRouteOf } from "@/lib/page-routes";
 import {
   type RelayAttributeValue,
   type RelayEvent,
@@ -85,9 +86,7 @@ interface MappedEvent {
   operational?: boolean;
 }
 
-const UUID_OR_ID = /^([0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{16,}|\d+)$/i;
-
-/** A path with its IDs replaced, e.g. `/transcriptions/:id`; no query or fragment. */
+/** The route of the app's page at a path or an address (`/recording/jobs/:id`, or `/:not-found`), keeping nothing typed into it. */
 export function normaliseRoute(url: string): string {
   let path: string;
   try {
@@ -95,15 +94,7 @@ export function normaliseRoute(url: string): string {
   } catch {
     path = url.split(/[?#]/)[0];
   }
-  const route = path
-    .split("/")
-    .map((segment) =>
-      UUID_OR_ID.test(segment) ? ":id" : segment.toLowerCase()
-    )
-    .join("/")
-    .replace(/[^a-z0-9/_:.-]/g, "")
-    .slice(0, 100);
-  return route.startsWith("/") ? route : `/${route}`;
+  return pageRouteOf(path);
 }
 
 /** The MIME type without parameters (`video/webm;codecs=vp9` -> `video/webm`). */
