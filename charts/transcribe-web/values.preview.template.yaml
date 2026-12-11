@@ -49,6 +49,9 @@ transcribe-api:
       # One pod, so one key; its tokens end with the pod and the web signs the preview user in again.
       # Dictation on (the api's default), so a reviewer can try it; prod switches it off.
       DICTATION_ENABLED: 'true'
+      # Days of a hearing on (the api's default is off), so a reviewer can try them, and the
+      # journeys can search a hearing of two days (HEARING_DAYS in tests/e2e/support/recordings.ts).
+      MULTI_DAY_HEARINGS: 'true'
       APP_URL: https://transcribe-web-pr-${CHANGE_ID}.preview.platform.hmcts.net
       AZURE_AD_CLIENT_ID: 18996d70-494e-4ddb-9ebd-17b4a1077314
       DATABASE_CONNECTION_STRING: postgresql://transcribe:transcribe@{{ .Release.Name }}-postgresql:5432/transcribe

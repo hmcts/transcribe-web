@@ -1,5 +1,5 @@
 import { expect, test } from "../../e2e/support/preview-user";
-import { openRecording } from "../../e2e/support/recordings";
+import { openRecording, transcriptTextbox } from "../../e2e/support/recordings";
 
 // Exercises the DIAAT-233 hover popup that explains why a word was flagged
 // low-confidence, on a recording the setup uploaded: a preview's transcript has
@@ -34,7 +34,7 @@ test.describe("Low-confidence hover popup", () => {
     await expect(popup).toContainText(/%/);
 
     // Purely informational: hovering must not open the inline editor.
-    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(transcriptTextbox(page)).toHaveCount(0);
 
     // Dismisses cleanly on mouse-out.
     await page
@@ -50,10 +50,10 @@ test.describe("Low-confidence hover popup", () => {
     const resolveMenu = page.getByRole("menu", { name: /resolve/i });
     // Wait for the click to settle into either outcome before branching, so
     // the isVisible() check isn't racing React's render.
-    await expect(resolveMenu.or(page.getByRole("textbox"))).toBeVisible();
+    await expect(resolveMenu.or(transcriptTextbox(page))).toBeVisible();
     if (await resolveMenu.isVisible()) {
       await page.getByRole("menuitem", { name: /edit/i }).click();
     }
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect(transcriptTextbox(page)).toBeVisible();
   });
 });
