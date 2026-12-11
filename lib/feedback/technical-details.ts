@@ -1,4 +1,3 @@
-import { normaliseRoute } from "@/lib/analytics";
 import {
   type FailedCall,
   recentFailedCalls,
@@ -7,7 +6,7 @@ import {
 /**
  * The technical details a report carries (DIAAT-461), each taken from a short
  * list of allowed values, a number in a range, or cleaned to a pattern the API
- * checks again: the page with its ids replaced, when the form was opened, the
+ * checks again: the page as its route, never its address, when the form was opened, the
  * web app's version, the browser's and system's names (not the user-agent
  * string), the window's size, light or dark appearance, whether the browser was
  * online, and the last failed calls. Never the page's query, file names, typed
@@ -41,7 +40,30 @@ export interface TechnicalDetails {
 const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
 const LARGEST_WINDOW = 20_000;
 
-// What the header and the pages call each page, by its route with ids replaced.
+// Every page in app/, a part of its address that takes an id written ":id".
+// tests/unit/feedback-technical-details.test.ts holds this to app/.
+const PAGE_ROUTES = [
+  "/",
+  "/admin",
+  "/coming-soon",
+  "/cookies",
+  "/decisions",
+  "/help",
+  "/privacy",
+  "/record",
+  "/recording",
+  "/recording/jobs/:id",
+  "/request-access",
+  "/speech-demo",
+  "/support",
+  "/unauthorised",
+  "/upload",
+  "/your-details",
+];
+// The not-found page: an address that is no page's is not kept at all.
+export const PAGE_NOT_FOUND = "/:not-found";
+
+// What the header and the pages call each page, by its route.
 const PAGE_NAMES: Record<string, string> = {
   "/": "Home",
   "/admin": "Admin",
@@ -55,7 +77,25 @@ const PAGE_NAMES: Record<string, string> = {
   "/request-access": "Request access",
   "/cookies": "Cookies",
   "/privacy": "Privacy",
+  [PAGE_NOT_FOUND]: "Page not found",
 };
+
+/**
+ * The page's route, matched part by part to the app's pages: whatever an
+ * address holds where an id goes is never kept, whether it looks like an id or
+ * like a case reference typed there.
+ */
+export function pageRouteOf(pathname: string): string {
+  const parts = pathname.split(/[?#]/)[0].split("/").filter(Boolean);
+  const route = PAGE_ROUTES.find((each) => {
+    const wanted = each.split("/").filter(Boolean);
+    return (
+      wanted.length === parts.length &&
+      wanted.every((part, at) => part === ":id" || part === parts[at])
+    );
+  });
+  return route ?? PAGE_NOT_FOUND;
+}
 
 /** The page's name, from its route as a report carries it; the route itself for a page without one. */
 export function pageNameOf(route: string): string {
@@ -119,7 +159,7 @@ export function buildTechnicalDetails(input: {
   failedCalls?: FailedCall[];
 }): TechnicalDetails {
   return {
-    page: normaliseRoute(input.pathname),
+    page: pageRouteOf(input.pathname),
     opened_at: input.openedAt.toISOString(),
     web_version:
       input.webVersion && VERSION.test(input.webVersion)

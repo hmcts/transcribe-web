@@ -181,6 +181,7 @@ function beginRecording(
     stopped = true;
     stoppedAt = performance.now();
     clearInterval(ticker);
+    clearTimeout(deadline);
     stopVoiceMeter();
     if (recorder.state !== "inactive") recorder.stop();
     stopTracks([screen, microphone]);
@@ -211,7 +212,11 @@ function beginRecording(
     callbacks.onEnd({
       blob,
       mimeType,
-      durationSeconds: Math.round((stoppedAt - startedAt) / 100) / 10,
+      // A stop the browser made late (a background tab's timers) still counts as five minutes.
+      durationSeconds: Math.min(
+        MAX_RECORDING_SECONDS,
+        Math.round((stoppedAt - startedAt) / 100) / 10
+      ),
       withVoice,
       voiceRefused,
     });
@@ -228,8 +233,10 @@ function beginRecording(
       warned = true;
       callbacks.onWarning?.();
     }
-    if (seconds >= MAX_RECORDING_SECONDS) stop();
   }, TICK_EVERY_MS);
+  // One timer, not the ticker's 300th tick: a hidden tab holds back a repeating
+  // timer far longer than a single one.
+  const deadline = setTimeout(stop, MAX_RECORDING_SECONDS * 1000);
   const stopVoiceMeter =
     microphone && callbacks.onLevel
       ? startVoiceMeter(microphone, callbacks.onLevel)

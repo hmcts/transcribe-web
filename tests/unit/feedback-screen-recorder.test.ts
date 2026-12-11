@@ -588,6 +588,36 @@ describe("startScreenRecording", () => {
       expect(callbacks.onTick).toHaveBeenCalledTimes(MAX_RECORDING_SECONDS);
     });
 
+    it(`stops at ${MAX_RECORDING_SECONDS} seconds by a timer of its own, when no tick comes`, async () => {
+      // A hidden tab can hold a repeating timer back for a minute at a time.
+      vi.spyOn(globalThis, "setInterval").mockImplementation(
+        () => 0 as unknown as ReturnType<typeof setInterval>
+      );
+      const callbacks = listeners();
+      await startScreenRecording(false, callbacks);
+
+      vi.advanceTimersByTime(MAX_RECORDING_SECONDS * 1000 - 1);
+      expect(recorder().stop).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(recorder().stop).toHaveBeenCalledOnce();
+      expect(callbacks.onTick).not.toHaveBeenCalled();
+    });
+
+    it(`never says a recording lasted more than ${MAX_RECORDING_SECONDS} seconds, when its stop came late`, async () => {
+      const callbacks = listeners();
+      const recording = await startScreenRecording(true, callbacks);
+      vi.advanceTimersByTime(MAX_RECORDING_SECONDS * 1000 - 1000);
+      const now = performance.now.bind(performance);
+      vi.spyOn(performance, "now").mockImplementationOnce(() => now() + 1200);
+
+      recording.stop();
+      recorder().finish(new Blob(["five minutes and a moment"]));
+
+      expect(callbacks.onEnd.mock.calls[0][0].durationSeconds).toBe(
+        MAX_RECORDING_SECONDS
+      );
+    });
+
     it("ends when the browser's own Stop sharing is used", async () => {
       const callbacks = listeners();
       await startScreenRecording(true, callbacks);

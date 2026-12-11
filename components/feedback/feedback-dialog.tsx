@@ -94,8 +94,6 @@ export const SWITCHED_OFF_WHILE_CLOSED = `Your feedback was not sent: feedback c
 export const LAST_30_SECONDS = "30 seconds of recording left";
 export const RECORDING_STARTED =
   "Recording your screen. Select Stop when you have finished.";
-export const TEAM_ALERTED =
-  "Because you're stuck, the team has been alerted now.";
 const ERROR_TEXT = "text-destructive dark:text-red-400";
 // The count shows from three quarters of the limit, as GOV.UK's character count does.
 const COUNT_SHOWN_FROM = DESCRIPTION_MAX_CHARACTERS * 0.75;
@@ -157,12 +155,6 @@ const IMPACTS: { value: Impact; label: string }[] = [
   { value: "slowed_down", label: "Yes, but it's slowing me down" },
   { value: "minor", label: "Yes, it's minor" },
 ];
-
-const TYPE_TONES: Record<Accepted["issueType"], string> = {
-  Bug: "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300",
-  Story: "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
-  Task: "bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300",
-};
 
 type Step = "choose" | "form" | "sent";
 type Failure = Extract<SendResult, { sent: false }>["reason"];
@@ -284,24 +276,13 @@ function Thanks({ sent }: { sent: SentReport }) {
   const reference = sent.ticket ?? `Reference ${sent.id.slice(0, 8)}`;
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/40 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2">
-          <MessageSquareWarning
-            className="size-4 text-blue-700 dark:text-blue-400"
-            aria-hidden="true"
-          />
-          <span className="font-mono font-semibold">{reference}</span>
-        </p>
-        <p
-          className={cn(
-            "rounded-full px-2 py-0.5 text-sm font-semibold",
-            TYPE_TONES[sent.issueType]
-          )}
-        >
-          {sent.issueType}
-          {sent.priority && ` · ${sent.priority} priority`}
-        </p>
-      </div>
+      <p className="flex items-center gap-2">
+        <MessageSquareWarning
+          className="size-4 text-blue-700 dark:text-blue-400"
+          aria-hidden="true"
+        />
+        <span className="font-mono font-semibold">{reference}</span>
+      </p>
       {sent.description && (
         <p className="font-semibold">{startOf(sent.description)}</p>
       )}
@@ -452,7 +433,9 @@ export function FeedbackDialog({
       setProblems([]);
       return;
     }
-    // Opened from the header while recording: that ends the recording.
+    // Opened from the header while recording: that ends the recording. The
+    // form stays closed until the recording is in (finishRecording opens it):
+    // open before, it could be sent without it.
     activeRecording.current?.stop();
     if (step === "sent") startAfresh();
     else if (!holding || technical === null) takePageDetails();
@@ -745,7 +728,7 @@ export function FeedbackDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleOpenChange}>
+      <Dialog open={open && !recordingLive} onOpenChange={handleOpenChange}>
         <DialogContent
           {...(step === "choose" ? {} : { "aria-describedby": undefined })}
           onOpenAutoFocus={openAutoFocus}
@@ -1044,7 +1027,6 @@ export function FeedbackDialog({
                 </DialogTitle>
               </DialogHeader>
               <Thanks sent={sent} />
-              {sent.teamAlerted && <p>{TEAM_ALERTED}</p>}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button type="button" variant="outline" onClick={startAfresh}>
                   Send more feedback

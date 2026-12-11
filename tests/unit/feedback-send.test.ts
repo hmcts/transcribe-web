@@ -54,10 +54,7 @@ describe("sendFeedback", () => {
     expect(await sendFeedback(sent)).toEqual({
       sent: true,
       id: "a-report",
-      issueType: "Bug",
-      priority: "Highest",
       ticket: null,
-      teamAlerted: false,
     });
     expect(request).toHaveBeenCalledTimes(1);
     const [endpoint, init] = request.mock.calls[0];
@@ -91,15 +88,37 @@ describe("sendFeedback", () => {
     expect(Array.from(bytes.slice(end + 1))).toEqual(Array.from(video));
   });
 
-  it("keeps a ticket and an alert when the API gives them", async () => {
+  it("keeps the ticket when the API gives one", async () => {
     request.mockResolvedValue({
       data: { ...ACCEPTED, ticket: "DIAAT-512", team_alerted: true },
       status: 201,
     });
 
-    expect(await sendFeedback(report())).toMatchObject({
+    expect(await sendFeedback(report())).toEqual({
+      sent: true,
+      id: "a-report",
       ticket: "DIAAT-512",
-      teamAlerted: true,
+    });
+  });
+
+  it.each([
+    ["with none of them", { id: "a-report" }],
+    [
+      "with ones it does not know",
+      {
+        ...ACCEPTED,
+        issue_type: "Epic",
+        priority: "Medium",
+        team_alerted: "yes",
+      },
+    ],
+  ])("reads nothing of the type, priority or alert, and counts an answer %s as sent", async (_label, data) => {
+    request.mockResolvedValue({ data, status: 201 });
+
+    expect(await sendFeedback(report())).toEqual({
+      sent: true,
+      id: "a-report",
+      ticket: null,
     });
   });
 
@@ -143,20 +162,8 @@ describe("sendFeedback", () => {
     ["no answer at all", { error: "Failed to fetch" }, report(), "failed"],
     ["an answer with no id", { data: {}, status: 201 }, report(), "failed"],
     [
-      "an answer with an unknown type",
-      { data: { ...ACCEPTED, issue_type: "Epic" }, status: 201 },
-      report(),
-      "failed",
-    ],
-    [
-      "an answer with an unknown priority",
-      { data: { ...ACCEPTED, priority: "Medium" }, status: 201 },
-      report(),
-      "failed",
-    ],
-    [
-      "an answer whose alert is not a yes or no",
-      { data: { ...ACCEPTED, team_alerted: "yes" }, status: 201 },
+      "an answer whose ticket is not text",
+      { data: { ...ACCEPTED, ticket: 512 }, status: 201 },
       report(),
       "failed",
     ],
@@ -192,5 +199,20 @@ describe("storableText and characterCount", () => {
     expect(hasReadableText(" \u0085\u0007 ")).toBe(false);
     expect(hasReadableText("\u200Bx")).toBe(true);
     expect(hasReadableText("👩\u200D⚖️")).toBe(true);
+  });
+
+  it.each([
+    ["a variation selector", "\uFE0F"],
+    ["the grapheme joiner and spaces", " \u034F\u200B "],
+    ["marks with nothing to mark", "\u0301\u20DD"],
+    ["Hangul fillers", "\u3164\u115F\uFFA0"],
+    ["blank braille cells", "\u2800 \u2800"],
+    ["unassigned invisible code points", "\u2065\uFFF0\u{E0002}"],
+  ])("finds nothing to read in %s, as the API does", (_label, text) => {
+    expect(hasReadableText(text)).toBe(false);
+  });
+
+  it("finds something to read in letters with combining accents", () => {
+    expect(hasReadableText("Re\u0301sume\u0301 page froze")).toBe(true);
   });
 });

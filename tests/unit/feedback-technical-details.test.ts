@@ -9,7 +9,9 @@ import {
 import {
   browserOf,
   buildTechnicalDetails,
+  PAGE_NOT_FOUND,
   pageNameOf,
+  pageRouteOf,
   systemOf,
 } from "@/lib/feedback/technical-details";
 
@@ -62,24 +64,54 @@ describe("browserOf and systemOf", () => {
   });
 });
 
-// The API cannot check a page as it checks a failed call's route: only the
-// pages' own addresses keep typed text out of the page it is sent.
-describe("the pages a report can name", () => {
-  function dynamicSegments(directory: string): string[] {
-    return readdirSync(directory, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name !== "api")
-      .flatMap((entry) => [
-        ...(entry.name.startsWith("[") ? [entry.name] : []),
-        ...dynamicSegments(join(directory, entry.name)),
-      ]);
+// The API cannot check a page as it checks a failed call's route: the page is
+// sent as its route, so nothing typed into an address goes with it.
+describe("pageRouteOf", () => {
+  const TYPED = "PA-05217-2025";
+
+  // As Next.js routes app/: a page.js, .jsx, .ts or .tsx file; a (group),
+  // @slot or _private folder adds nothing to the address.
+  function pages(directory: string, route = ""): string[] {
+    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      if (entry.isFile()) {
+        return /^page\.[jt]sx?$/.test(entry.name) ? [route || "/"] : [];
+      }
+      if (!entry.isDirectory() || entry.name === "api") return [];
+      if (/^[_@(]/.test(entry.name)) {
+        return entry.name.startsWith("_")
+          ? []
+          : pages(join(directory, entry.name), route);
+      }
+      const part = entry.name.startsWith("[") ? ":id" : entry.name;
+      return pages(join(directory, entry.name), `${route}/${part}`);
+    });
   }
 
-  it("take only ids and a jurisdiction code in their addresses", () => {
-    // A new one that can hold what a judge typed must be written as ":id" in technical-details.ts first.
-    expect(dynamicSegments(join(process.cwd(), "app")).sort()).toEqual([
-      "[code]",
-      "[jobId]",
-    ]);
+  it("knows every page in the app, whatever is in a part of its address that takes an id", () => {
+    const routes = pages(join(process.cwd(), "app"));
+    expect(routes).toContain("/recording/jobs/:id");
+    for (const route of routes) {
+      expect(pageRouteOf(route.replaceAll(":id", TYPED))).toBe(route);
+    }
+  });
+
+  it.each([
+    [`/recording/jobs/${TYPED}`, "/recording/jobs/:id"],
+    [`/recording/jobs/${ID}`, "/recording/jobs/:id"],
+    ["/recording/jobs/42/", "/recording/jobs/:id"],
+    [`/record?case=${TYPED}#day-2`, "/record"],
+    ["/", "/"],
+  ])("gives %s as %s", (pathname, route) => {
+    expect(pageRouteOf(pathname)).toBe(route);
+  });
+
+  it.each([
+    `/${TYPED}`,
+    `/hearings/${TYPED}`,
+    `/recording/jobs/${TYPED}/day-2`,
+    "/Record",
+  ])("gives an address that is no page's, %s, as not found, keeping none of it", (pathname) => {
+    expect(pageRouteOf(pathname)).toBe(PAGE_NOT_FOUND);
   });
 });
 
@@ -89,6 +121,7 @@ describe("pageNameOf", () => {
     ["/recording/jobs/:id", "Hearing"],
     ["/record", "Dictation"],
     ["/recording", "Recordings"],
+    [PAGE_NOT_FOUND, "Page not found"],
   ])("calls %s %s", (route, name) => {
     expect(pageNameOf(route)).toBe(name);
   });
@@ -100,7 +133,7 @@ describe("pageNameOf", () => {
 
 describe("buildTechnicalDetails", () => {
   const base = {
-    pathname: `/hearings/${ID}`,
+    pathname: `/recording/jobs/${ID}`,
     openedAt: new Date("2026-12-10T10:00:00Z"),
     webVersion: "a4002ba",
     userAgent: AGENTS.edgeWindows,
@@ -126,7 +159,7 @@ describe("buildTechnicalDetails", () => {
     });
 
     expect(buildTechnicalDetails(base)).toEqual({
-      page: "/hearings/:id",
+      page: "/recording/jobs/:id",
       opened_at: "2026-12-10T10:00:00.000Z",
       web_version: "a4002ba",
       browser: { name: "Edge", major: 131 },
@@ -150,7 +183,7 @@ describe("buildTechnicalDetails", () => {
   it("never carries the page's query, the user-agent string or a version that is not one", () => {
     const details = buildTechnicalDetails({
       ...base,
-      pathname: `/hearings/${ID}?case=PA/05217/2025#day-2`,
+      pathname: `/recording/jobs/${ID}?case=PA/05217/2025#day-2`,
       webVersion: "a4002ba; the appellant said",
       online: false,
       width: 399.6,
@@ -160,7 +193,7 @@ describe("buildTechnicalDetails", () => {
     });
 
     expect(details).toMatchObject({
-      page: "/hearings/:id",
+      page: "/recording/jobs/:id",
       web_version: null,
       online: false,
       window_width: 400,

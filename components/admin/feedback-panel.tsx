@@ -18,13 +18,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { AdminApiError } from "@/lib/admin-api";
 import {
   feedbackRecordingUrl,
   fetchFeedback,
   type KeptFeedback,
   type KeptFeedbackPage,
 } from "@/lib/admin-feedback-api";
-import { AdminApiError } from "@/lib/admin-api";
 import { errorMessage } from "@/lib/admin-request";
 import type { FeedbackKind, Impact } from "@/lib/feedback/send-feedback";
 import { pageNameOf } from "@/lib/feedback/technical-details";
@@ -237,8 +237,10 @@ export function FeedbackPanel() {
   const total = shown ? shown.counts[shown.filter] : 0;
   const first = shown ? (shown.page - 1) * shown.page_size + 1 : 0;
   const last = shown ? first + shown.reports.length - 1 : 0;
-  const atFirst = !shown || shown.page <= 1;
-  const atLast = last >= total;
+  // Paged from what is shown: while another kind loads, that is the kind before.
+  const sameKind = shown?.filter === filter;
+  const atFirst = !sameKind || !shown || shown.page <= 1;
+  const atLast = !sameKind || last >= total;
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">

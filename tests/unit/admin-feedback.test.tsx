@@ -19,8 +19,8 @@ import type { MeResponse } from "@/lib/access/types";
 import type { KeptFeedback, KeptFeedbackPage } from "@/lib/admin-feedback-api";
 import { type ApiResponse, apiClient } from "@/lib/api-client";
 import { jurisdictionContextValue } from "@/lib/jurisdiction-context";
-import { DT } from "../jurisdiction-helpers";
 import { ME } from "../access-helpers";
+import { DT } from "../jurisdiction-helpers";
 
 // DIAAT-461: Admin > Feedback, for feedback.read.
 
@@ -261,6 +261,51 @@ describe("Feedback", () => {
         "/admin/feedback?kind=praise&page=1&page_size=50"
       )
     );
+  });
+
+  it("holds paging while another kind loads, so it never pages from the kind before", async () => {
+    const counts = { all: 60, problem: 0, idea: 60, praise: 0 };
+    serve((endpoint) =>
+      endpoint.includes("page=2")
+        ? keptPage(many(10, 50), { page: 2, counts })
+        : keptPage(many(50), { counts })
+    );
+    const user = userEvent.setup();
+    render(<FeedbackPanel />);
+    await screen.findByText("1 to 50 of 60");
+    await user.click(screen.getByRole("button", { name: "Older" }));
+    await screen.findByText("51 to 60 of 60");
+
+    let answerIdeas: (value: ApiResponse<unknown>) => void = () => undefined;
+    request.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answerIdeas = resolve;
+        })
+    );
+    await user.click(screen.getByRole("button", { name: "Ideas 60" }));
+
+    const newer = screen.getByRole("button", { name: "Newer" });
+    expect(newer.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: "Older" })
+        .getAttribute("aria-disabled")
+    ).toBe("true");
+    await user.click(newer);
+    expect(
+      feedbackCalls().filter((call) => call.includes("kind=idea"))
+    ).toEqual(["/admin/feedback?kind=idea&page=1&page_size=50"]);
+
+    await act(async () => {
+      answerIdeas({ data: keptPage(many(50), { counts }) });
+    });
+    expect(await screen.findByText("1 to 50 of 60")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Older" })
+        .getAttribute("aria-disabled")
+    ).toBeNull();
   });
 
   it("keeps showing the page it has, marked busy, until the next one comes", async () => {

@@ -39,13 +39,15 @@ export interface FeedbackReport {
   recording?: RecordingDescription;
 }
 
-/** What the API says of a report it accepted: the ticket it is to be, and the ticket and alert once there are any. */
+/**
+ * What the web reads of a report the API accepted: its id, and its ticket once
+ * there is one. Never its type, priority or alert: the sender is told nothing
+ * of how a report is prioritised, and the web needs none of them to say it was
+ * sent.
+ */
 export interface Accepted {
   id: string;
-  issueType: "Bug" | "Story" | "Task";
-  priority: "Highest" | "High" | "Low" | null;
   ticket: string | null;
-  teamAlerted: boolean;
 }
 
 export type SendResult =
@@ -61,25 +63,22 @@ export type SendResult =
         | "failed";
     };
 
-const ISSUE_TYPES = ["Bug", "Story", "Task"] as const;
-const PRIORITIES = ["Highest", "High", "Low"] as const;
+// What shows nothing on its own, as the API counts it (domain/feedback.py):
+// spaces, format characters, marks with nothing to mark, the Hangul fillers,
+// the blank braille cell, and the code points kept unassigned as invisible.
+const SHOWS_NOTHING =
+  /^[\s\p{Cf}\p{Mn}\p{Me}\u115F\u1160\u2065\u2800\u3164\uFFA0\uFFF0-\uFFF8\u{E0000}-\u{E0FFF}]*$/u;
 
 function acceptedFrom(data: unknown): Accepted | null {
   if (typeof data !== "object" || data === null) return null;
-  const answer = data as Record<string, unknown>;
-  const { id, issue_type, priority, ticket, team_alerted } = answer;
-  const issueType = ISSUE_TYPES.find((each) => each === issue_type);
-  const known = PRIORITIES.find((each) => each === priority) ?? null;
+  const { id, ticket = null } = data as Record<string, unknown>;
   if (
     typeof id !== "string" ||
-    !issueType ||
-    (priority !== null && known === null) ||
-    (ticket !== null && typeof ticket !== "string") ||
-    typeof team_alerted !== "boolean"
+    (ticket !== null && typeof ticket !== "string")
   ) {
     return null;
   }
-  return { id, issueType, priority: known, ticket, teamAlerted: team_alerted };
+  return { id, ticket };
 }
 
 /**
@@ -106,9 +105,9 @@ export function characterCount(text: string): number {
   return Array.from(storableText(text).trim()).length;
 }
 
-/** Whether there is something to read: the API refuses only spaces and invisible characters. */
+/** Whether there is something to read: the API refuses text that shows nothing. */
 export function hasReadableText(text: string): boolean {
-  return /[^\s\p{Cf}]/u.test(storableText(text));
+  return !SHOWS_NOTHING.test(storableText(text));
 }
 
 export async function sendFeedback(

@@ -16,7 +16,6 @@ import {
   RECORDING_STARTED,
   SENT_WHILE_CLOSED,
   SWITCHED_OFF_WHILE_CLOSED,
-  TEAM_ALERTED,
   THANKS_TITLE,
   TITLE,
 } from "@/components/feedback/feedback-dialog";
@@ -569,7 +568,6 @@ describe("Give feedback (DIAAT-461)", () => {
 
     const thanks = within(screen.getByRole("dialog", { name: THANKS_TITLE }));
     expect(thanks.getByText("Reference 0f9e8d7c")).toBeTruthy();
-    expect(thanks.getByText("Bug · Highest priority")).toBeTruthy();
     expect(thanks.getByText(TEXT)).toBeTruthy();
     expect(
       thanks.getAllByRole("listitem").map((item) => item.textContent)
@@ -578,10 +576,9 @@ describe("Give feedback (DIAAT-461)", () => {
       "Page details: Home",
       "You're happy for us to contact you",
     ]);
-    expect(thanks.queryByText(TEAM_ALERTED)).toBeNull();
   });
 
-  it("shows the ticket, and says the team was alerted, only when the API says so", async () => {
+  it("shows the ticket when there is one, and never the type, the priority or an alert the report was given", async () => {
     request.mockResolvedValue({
       data: { ...ACCEPTED, ticket: "DIAAT-512", team_alerted: true },
       status: 201,
@@ -593,9 +590,9 @@ describe("Give feedback (DIAAT-461)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "No, I'm stuck" }));
     await send();
 
-    const thanks = within(screen.getByRole("dialog", { name: THANKS_TITLE }));
-    expect(thanks.getByText("DIAAT-512")).toBeTruthy();
-    expect(thanks.getByText(TEAM_ALERTED)).toBeTruthy();
+    const thanks = screen.getByRole("dialog", { name: THANKS_TITLE });
+    expect(within(thanks).getByText("DIAAT-512")).toBeTruthy();
+    expect(thanks.textContent).not.toMatch(/\bBug\b|priority|Highest|alerted/i);
   });
 
   it("sends an idea with no answer to whether the sender can carry on, and shows the start of a long one", async () => {
@@ -617,7 +614,6 @@ describe("Give feedback (DIAAT-461)", () => {
     expect(report.kind).toBe("idea");
     expect(report.impact).toBeUndefined();
     const thanks = within(screen.getByRole("dialog", { name: THANKS_TITLE }));
-    expect(thanks.getByText("Story")).toBeTruthy();
     expect(thanks.getByText(`${"word ".repeat(18).trimEnd()}...`)).toBeTruthy();
   });
 
@@ -1313,15 +1309,28 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
     expect(bar()).toBeTruthy();
   });
 
-  it("stops the recording when Feedback is opened while recording", async () => {
+  it("stops the recording when Feedback is opened while recording, and opens the form only once the recording is in", async () => {
     const recording = recordingWillStart();
     renderForm();
     open();
     choose(PROBLEM);
+    write(TEXT);
     await startRecording();
-    open();
+    fireEvent.click(screen.getByRole("button", { name: "Open the form" }));
 
     expect(recording.active.stop).toHaveBeenCalled();
+    // Open before the recording is in, the form could be sent without it.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bar()).toBeTruthy();
+
+    act(() => recording.callbacks().onEnd(made()));
+    expect(screen.getByRole("dialog", { name: PROBLEM })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Remove the recording" })
+    ).toBeTruthy();
+    await send();
+    const { report } = await sent();
+    expect(report.recording).toMatchObject({ duration_seconds: 48.2 });
   });
 
   it.each([
