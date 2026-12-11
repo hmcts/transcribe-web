@@ -345,6 +345,8 @@ export function FeedbackDialog({
   const inFlight = useRef(false);
   const isOpen = useRef(open);
   const mounted = useRef(true);
+  // A start still waiting on the browser's prompts, called off if the form closes or goes.
+  const pendingStart = useRef<AbortController | null>(null);
   const shownStep = useRef<Step | null>(null);
   const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
@@ -427,6 +429,7 @@ export function FeedbackDialog({
   useEffect(() => {
     isOpen.current = open;
     if (!open) {
+      pendingStart.current?.abort();
       // Cleared as it closes, so that the form never opens showing them. It
       // opens again only while feedback is switched on.
       setFailure((shown) => (shown === "switched_off" ? null : shown));
@@ -446,6 +449,7 @@ export function FeedbackDialog({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      pendingStart.current?.abort();
       clearTimeout(announceTimer.current);
       activeRecording.current?.discard();
       if (recordingUrl.current) URL.revokeObjectURL(recordingUrl.current);
@@ -588,15 +592,21 @@ export function FeedbackDialog({
       return;
     }
     setStartingRecording(true);
+    const callOff = new AbortController();
+    pendingStart.current = callOff;
     // Nothing may be awaited before this call: the browser's prompt opens only straight after a click.
     try {
-      const started = await startScreenRecording(withVoice, {
-        onTick: (seconds) => setLive((now) => now && { ...now, seconds }),
-        onLevel: (level) => setLive((now) => now && { ...now, level }),
-        onWarning: () => setRecordingNews(LAST_30_SECONDS),
-        onEnd: finishRecording,
-        onFailure: failRecording,
-      });
+      const started = await startScreenRecording(
+        withVoice,
+        {
+          onTick: (seconds) => setLive((now) => now && { ...now, seconds }),
+          onLevel: (level) => setLive((now) => now && { ...now, level }),
+          onWarning: () => setRecordingNews(LAST_30_SECONDS),
+          onEnd: finishRecording,
+          onFailure: failRecording,
+        },
+        callOff.signal
+      );
       // The microphone's prompt does not stop the page: the form may have been closed, or switched off, meanwhile.
       if (!isOpen.current || !mounted.current) {
         started.discard();
@@ -611,10 +621,13 @@ export function FeedbackDialog({
         : RECORDING_STARTED;
       onOpenChange(false);
     } catch (error) {
+      // Called off by the form closing: nothing went wrong.
+      if (callOff.signal.aborted) return;
       setRecordingProblem(
         error instanceof RecordingProblemError ? error.problem : "failed"
       );
     } finally {
+      if (pendingStart.current === callOff) pendingStart.current = null;
       setStartingRecording(false);
     }
   }

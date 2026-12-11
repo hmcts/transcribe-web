@@ -356,6 +356,64 @@ describe("startScreenRecording", () => {
       expect(FakeRecorder.made).toEqual([]);
     });
 
+    it("lets the screen go at once when called off while the microphone is asked for, and the microphone when it comes", async () => {
+      let giveMicrophone: (stream: FakeStream) => void = () => undefined;
+      devices.getUserMedia.mockReturnValue(
+        new Promise<FakeStream>((resolve) => {
+          giveMicrophone = resolve;
+        })
+      );
+      const callOff = new AbortController();
+
+      const start = startScreenRecording(true, listeners(), callOff.signal);
+      await vi.waitFor(() => expect(devices.getUserMedia).toHaveBeenCalled());
+      expect(screenVideo.stop).not.toHaveBeenCalled();
+      callOff.abort();
+
+      await expect(start).rejects.toBe(callOff.signal.reason);
+      expect(screenVideo.stop).toHaveBeenCalled();
+      expect(microphoneAudio.stop).not.toHaveBeenCalled();
+      giveMicrophone(new FakeStream([microphoneAudio]));
+      await vi.waitFor(() => expect(microphoneAudio.stop).toHaveBeenCalled());
+      expect(FakeRecorder.made).toHaveLength(0);
+    });
+
+    it("lets the screen go, and asks for no microphone, when called off while the screen is asked for", async () => {
+      let share: (stream: FakeStream) => void = () => undefined;
+      devices.getDisplayMedia.mockReturnValue(
+        new Promise<FakeStream>((resolve) => {
+          share = resolve;
+        })
+      );
+      const callOff = new AbortController();
+
+      const start = startScreenRecording(true, listeners(), callOff.signal);
+      callOff.abort();
+      share(new FakeStream([screenVideo]));
+
+      await expect(start).rejects.toBe(callOff.signal.reason);
+      expect(screenVideo.stop).toHaveBeenCalled();
+      expect(devices.getUserMedia).not.toHaveBeenCalled();
+      expect(FakeRecorder.made).toHaveLength(0);
+    });
+
+    it("records as before when it is not called off, and calling it off once started changes nothing", async () => {
+      const callOff = new AbortController();
+
+      const recording = await startScreenRecording(
+        true,
+        listeners(),
+        callOff.signal
+      );
+      callOff.abort();
+      await Promise.resolve();
+
+      expect(recording).toMatchObject({ withVoice: true, voiceRefused: false });
+      expect(labels(recorder().stream)).toEqual(["screen", "microphone"]);
+      expect(screenVideo.stop).not.toHaveBeenCalled();
+      expect(microphoneAudio.stop).not.toHaveBeenCalled();
+    });
+
     it("says failed, and lets the screen and the microphone go, when the recorder cannot start", async () => {
       vi.stubGlobal(
         "MediaRecorder",

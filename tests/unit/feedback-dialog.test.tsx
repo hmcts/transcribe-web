@@ -1124,7 +1124,8 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
 
     expect(recorder.startScreenRecording).toHaveBeenCalledWith(
       true,
-      expect.anything()
+      expect.anything(),
+      expect.any(AbortSignal)
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     const shown = within(bar());
@@ -1151,7 +1152,8 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
 
     expect(recorder.startScreenRecording).toHaveBeenCalledWith(
       false,
-      expect.anything()
+      expect.anything(),
+      expect.any(AbortSignal)
     );
     expect(within(bar()).getByText("No voice")).toBeTruthy();
   });
@@ -1432,6 +1434,60 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
     expect(
       screen.queryByRole("region", { name: "Recording your screen" })
     ).toBeNull();
+  });
+
+  it("calls off a start still waiting on the browser when the form is closed, and says nothing went wrong", async () => {
+    let given: AbortSignal | undefined;
+    recorder.startScreenRecording.mockImplementation(
+      (
+        _withVoice: boolean,
+        _callbacks: RecordingCallbacks,
+        signal: AbortSignal
+      ) =>
+        new Promise<ActiveRecording>((_resolve, reject) => {
+          given = signal;
+          signal.addEventListener("abort", () => reject(signal.reason));
+        })
+    );
+    renderForm();
+    open();
+    choose(PROBLEM);
+    write(TEXT);
+    await startRecording();
+    expect(given?.aborted).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    expect(given?.aborted).toBe(true);
+    open();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Record my screen" })
+        .getAttribute("aria-disabled")
+    ).toBeNull();
+  });
+
+  it("calls off a start still waiting on the browser when the form goes", async () => {
+    let given: AbortSignal | undefined;
+    recorder.startScreenRecording.mockImplementation(
+      (
+        _withVoice: boolean,
+        _callbacks: RecordingCallbacks,
+        signal: AbortSignal
+      ) => {
+        given = signal;
+        return new Promise<ActiveRecording>(() => undefined);
+      }
+    );
+    const { unmount } = renderForm();
+    open();
+    choose(PROBLEM);
+    await startRecording();
+
+    unmount();
+    expect(given?.aborted).toBe(true);
   });
 
   it("holds Back and Send while the browser is still asking to record", async () => {

@@ -79,6 +79,48 @@ describe("recordFailedCall", () => {
     ]);
   });
 
+  it.each([
+    [
+      "a case reference typed into a hearing's address",
+      "/api/hearings/PA-05217-2025",
+      "/api/hearings/:id",
+    ],
+    [
+      "a name with a space",
+      "/api/jobs/Smith%20J/history",
+      "/api/jobs/:id/history",
+    ],
+    ["capitals", "/api/Hearings/abc", "/api/:id/abc"],
+    [
+      "a segment's number",
+      `/api/jobs/${ID}/segments/12/words`,
+      "/api/jobs/:id/segments/:id/words",
+    ],
+    ["a dot", "/api/audio/a.webm", "/api/audio/:id"],
+  ])("keeps only plain words of the route, writing %s as :id", (_label, url, route) => {
+    recordFailedCall({ method: "GET", url, status: 404 });
+
+    expect(recentFailedCalls().map((call) => call.route)).toEqual([route]);
+  });
+
+  it("keeps the API's version and words with hyphens or underscores, and no more of a route than the API takes", () => {
+    recordFailedCall({
+      method: "GET",
+      url: "/api/v1/live-transcription/merge_next",
+      status: 500,
+    });
+    recordFailedCall({
+      method: "GET",
+      url: `/api/${"a/".repeat(80)}b`,
+      status: 500,
+    });
+
+    expect(recentFailedCalls().map((call) => call.route)).toEqual([
+      `/api/${"a/".repeat(80)}b`.slice(0, 100),
+      "/api/v1/live-transcription/merge_next",
+    ]);
+  });
+
   it(`keeps the last ${MAX_FAILED_CALLS}, newest first`, () => {
     for (let status = 500; status < 507; status += 1) {
       recordFailedCall({ method: "GET", url: "/api/flags", status });

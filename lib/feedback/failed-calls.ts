@@ -1,12 +1,12 @@
-import { normaliseRoute } from "@/lib/analytics";
-
 /**
  * The last few calls to BenchNotes' own `/api/` routes that failed in this tab
  * (DIAAT-461), for a report's technical details. Each keeps only the method,
- * the route with its ids replaced, the status (null when no answer came at
- * all), the request id and when: never the query, a body or an error's text.
- * Held in memory only while the flag is on (something watches), and sent only
- * in a report the judge chooses to send.
+ * the route with every part that is not a plain word written as `:id` (an id,
+ * or whatever was typed into the address, such as a case reference), the
+ * status (null when no answer came at all), the request id and when: never the
+ * query, a body or an error's text. Held in memory only while the flag is on
+ * (something watches), and sent only in a report the judge chooses to send.
+ * The API then keeps only the words of its own routes.
  *
  * The request id is the one the API answered with (the `X-Request-Id` header,
  * or `request_id` in its error body). After a failure at the edge (the
@@ -29,6 +29,10 @@ export interface FailedCall {
 }
 
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
+// A plain word as sent (`live-draft`, `v1`): ids and case references have digits or capitals.
+const ROUTE_WORD = /^(?:[a-z]+(?:[-_][a-z]+)*|v[0-9]+)$/;
+// As long a route as the API takes.
+const MAX_ROUTE_LENGTH = 100;
 const SENT_ID_HEADERS = ["x-request-id", "x-upload-reference"];
 // A report's own send, and the telemetry relay, are not what went wrong for the judge.
 const IGNORED_ROUTES = new Set(["/api/feedback", "/api/telemetry"]);
@@ -51,6 +55,14 @@ function apiPath(url: string): string | null {
   }
   if (parsed.origin !== window.location.origin) return null;
   return parsed.pathname.startsWith("/api/") ? parsed.pathname : null;
+}
+
+function routeOf(path: string): string {
+  return path
+    .split("/")
+    .map((part) => (part === "" || ROUTE_WORD.test(part) ? part : ":id"))
+    .join("/")
+    .slice(0, MAX_ROUTE_LENGTH);
 }
 
 function isMethod(method: string): method is FailedCallMethod {
@@ -82,7 +94,7 @@ export function recordFailedCall(call: {
   if (call.status !== null && (status === null || status < 400)) return;
   const path = apiPath(call.url);
   if (path === null) return;
-  const route = normaliseRoute(path);
+  const route = routeOf(path);
   if (IGNORED_ROUTES.has(route)) return;
   if (NORMAL_ANSWERS.has(`${method} ${route} ${status}`)) return;
   const requestId =

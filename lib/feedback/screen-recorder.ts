@@ -105,14 +105,30 @@ function stopTracks(streams: Array<MediaStream | null>): void {
   }
 }
 
-async function askForMicrophone(): Promise<MediaStream | null> {
-  try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
+// Its prompt can stay open for good. Called off meanwhile (the form closed),
+// the start ends at once, and a microphone given after is let go.
+function askForMicrophone(signal?: AbortSignal): Promise<MediaStream | null> {
+  const asking = (async () => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch {
+      return null;
+    }
+  })();
+  if (signal === undefined) return asking;
+  return new Promise((resolve, reject) => {
+    const callOff = () => {
+      void asking.then((microphone) => stopTracks([microphone]));
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", callOff, { once: true });
+    void asking.then((microphone) => {
+      signal.removeEventListener("abort", callOff);
+      resolve(microphone);
     });
-  } catch {
-    return null;
-  }
+  });
 }
 
 function voiceLevel(samples: Uint8Array): number {
@@ -255,9 +271,15 @@ function beginRecording(
   };
 }
 
+/**
+ * Asks for the screen, then the microphone if `withVoice`, and starts
+ * recording. Once `signal` is aborted the start ends with its reason, and
+ * whatever the browser gave or gives is let go.
+ */
 export async function startScreenRecording(
   withVoice: boolean,
-  callbacks: RecordingCallbacks
+  callbacks: RecordingCallbacks,
+  signal?: AbortSignal
 ): Promise<ActiveRecording> {
   const type = supportedType();
   if (type === undefined) throw new RecordingProblemError("unsupported");
@@ -268,7 +290,14 @@ export async function startScreenRecording(
   } catch (error) {
     throw new RecordingProblemError(isRefusal(error) ? "refused" : "failed");
   }
-  const microphone = withVoice ? await askForMicrophone() : null;
+  let microphone: MediaStream | null = null;
+  try {
+    signal?.throwIfAborted();
+    if (withVoice) microphone = await askForMicrophone(signal);
+  } catch (error) {
+    stopTracks([screen]);
+    throw error;
+  }
   try {
     return beginRecording(
       type,
