@@ -53,7 +53,7 @@ export default function Header() {
   // DIAAT-373: every link is shown from the permissions of the active context,
   // never from a role name. DIAAT-330: hearing recordings also only where the
   // jurisdiction uses them, in its words.
-  const { can } = useAccess();
+  const { can, assignments, active } = useAccess();
   // DIAAT-392: the runtime flag, else the deploy-time default.
   const dictationEnabled = useDictationEnabled();
   const { hasHearingRecordings, wording } = useJurisdiction();
@@ -73,6 +73,9 @@ export default function Header() {
   // DIAAT-461: anyone signed in may give feedback while the flag is on, during
   // a live session too: the form is a dialog over the page, not another page.
   const { enabled: showFeedback, openFeedback } = useFeedback();
+  // The icon fits in the row from xl; below that the account menu offers it.
+  // Where there is no account menu, the icon fits from lg.
+  const feedbackFromLg = hideSwitcher || assignments.length === 0 || !active;
   const showRecordings =
     !hideNavLinks && can("recording.own") && hasHearingRecordings;
   const isDecisionsActive =
@@ -233,20 +236,19 @@ export default function Header() {
               <span className="text-base">Help</span>
             </Link>
           )}
-          {/* Its words only from 1,280 px: with every link shown, the row may not fit below that. */}
           {showFeedback && (
             <button
               type="button"
               onClick={(event) => openFeedback(event.currentTarget)}
-              className="flex h-10 items-center justify-center gap-1 rounded-md px-3 text-foreground transition-colors duration-100 hover:bg-foreground/5"
+              className={cn(
+                "h-10 items-center justify-center rounded-md px-3 text-foreground transition-colors duration-100 hover:bg-foreground/5",
+                feedbackFromLg ? "flex" : "hidden xl:flex"
+              )}
               aria-label="Feedback"
               title="Feedback"
+              data-feedback-entry
             >
-              <MessageSquareWarning
-                className="size-5 xl:mr-1"
-                aria-hidden="true"
-              />
-              <span className="hidden text-base xl:inline">Feedback</span>
+              <MessageSquareWarning className="size-5" aria-hidden="true" />
             </button>
           )}
           {!hideSwitcher && <ContextSwitcher className="px-1" />}
@@ -262,6 +264,7 @@ export default function Header() {
               size="icon"
               className="size-10 lg:hidden"
               aria-label="Open navigation menu"
+              data-feedback-entry
             >
               <Menu className="size-5" />
             </Button>

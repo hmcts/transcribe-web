@@ -215,7 +215,8 @@ export function ContextSwitcher({
             variant="ghost"
             className={stacked ? "h-10 justify-start px-0" : "h-10 px-2"}
             disabled={busy}
-            aria-label="Your access: ask for more, leave a jurisdiction or sign out"
+            aria-label={`Your access: ask for more, leave a jurisdiction${feedbackEnabled ? ", give feedback" : ""} or sign out`}
+            data-feedback-entry
           >
             <UserRound className="size-5" aria-hidden="true" />
             {stacked && <span className="ml-2 text-sm">Your access</span>}

@@ -111,7 +111,8 @@ local dev proxy does the same, so the token cannot be fetched by hand either.
   chosen one. Changing the role switches to it; changing the jurisdiction switches to
   the same role there if they hold it, else to their first role there. Beside them,
   an account menu ("Your access") has Request access (with `access.request`), Leave
-  for each jurisdiction, and Sign out. On a narrow screen the same controls are in
+  for each jurisdiction, Give feedback (while the `feedback_reports` flag is on,
+  DIAAT-461), and Sign out. On a narrow screen the same controls are in
   the navigation menu, one under the other, with visible labels.
 * Switching (`providers/access.tsx`, `switchContext`): save the tab's work
   (the `onBeforeJurisdictionSwitch` handlers), `POST /auth/context`, save again,

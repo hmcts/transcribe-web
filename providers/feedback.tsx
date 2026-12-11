@@ -43,6 +43,18 @@ const OFF: FeedbackValue = {
 
 const FeedbackContext = createContext<FeedbackValue>(OFF);
 
+// Shown, and not behind another dialog. Where `checkVisibility` is missing
+// (older browsers, jsdom), taken as shown.
+function isShown(element: HTMLElement | null): element is HTMLElement {
+  return (
+    element !== null &&
+    element !== document.body &&
+    element.isConnected &&
+    !element.closest('[aria-hidden="true"]') &&
+    (element.checkVisibility?.() ?? true)
+  );
+}
+
 export function FeedbackProvider({
   children,
   webVersion,
@@ -65,13 +77,22 @@ export function FeedbackProvider({
     setOpen(true);
   }, []);
 
-  // Radix gives focus back to a dialog's trigger, and this one has none.
+  // Radix gives focus back to a dialog's trigger, and this one has none. If what
+  // opened the form has gone or been hidden since, the first way in that takes it.
   const focusOpener = useCallback((event: Event) => {
-    const target = returnTo.current;
+    const opener = returnTo.current;
     returnTo.current = null;
-    if (!target?.isConnected) return;
-    event.preventDefault();
-    target.focus();
+    const candidates = [
+      opener,
+      ...document.querySelectorAll<HTMLElement>("[data-feedback-entry]"),
+    ].filter(isShown);
+    for (const candidate of candidates) {
+      candidate.focus();
+      if (document.activeElement === candidate) {
+        event.preventDefault();
+        return;
+      }
+    }
   }, []);
   const value = useMemo<FeedbackValue>(
     () => ({ enabled, openFeedback, setAbout }),

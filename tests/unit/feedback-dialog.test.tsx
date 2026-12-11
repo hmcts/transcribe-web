@@ -771,6 +771,82 @@ describe("Give feedback (DIAAT-461)", () => {
     );
   });
 
+  it.each([
+    [
+      "hidden",
+      (opener: HTMLElement) => {
+        opener.checkVisibility = () => false;
+      },
+    ],
+    [
+      "removed",
+      (opener: HTMLElement) => {
+        Object.defineProperty(opener, "isConnected", { value: false });
+      },
+    ],
+    [
+      "disabled",
+      (opener: HTMLElement) => {
+        opener.setAttribute("disabled", "");
+      },
+    ],
+    [
+      "hidden behind another dialog",
+      (opener: HTMLElement) => {
+        opener.setAttribute("aria-hidden", "true");
+      },
+    ],
+  ])("gives focus to the first way in still shown when what opened it has been %s", async (_how, lose) => {
+    render(
+      <FeedbackProvider webVersion="a4002ba">
+        <Opener />
+        <button type="button" data-feedback-entry>
+          The header's icon
+        </button>
+        <button type="button" data-feedback-entry>
+          The account menu
+        </button>
+      </FeedbackProvider>
+    );
+    const icon = screen.getByRole("button", { name: "The header's icon" });
+    const accountMenu = screen.getByRole("button", {
+      name: "The account menu",
+    });
+    const opener = screen.getByRole("button", { name: "Open the form" });
+    icon.checkVisibility = () => false;
+    open();
+    lose(opener);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(accountMenu));
+  });
+
+  it("gives focus to the first way in when nothing had focus as it opened", async () => {
+    function Unfocused() {
+      const { openFeedback } = useFeedback();
+      return (
+        <button type="button" onClick={() => openFeedback()}>
+          Open with nothing in focus
+        </button>
+      );
+    }
+    render(
+      <FeedbackProvider webVersion="a4002ba">
+        <Unfocused />
+        <button type="button" data-feedback-entry>
+          The header's icon
+        </button>
+      </FeedbackProvider>
+    );
+    const icon = screen.getByRole("button", { name: "The header's icon" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open with nothing in focus" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(icon));
+  });
+
   it("keeps what was written when closed unsent, says so, and carries on when opened again", () => {
     renderForm();
     open();
