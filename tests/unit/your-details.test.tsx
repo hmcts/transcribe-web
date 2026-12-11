@@ -153,4 +153,18 @@ describe("the question the first time they record", () => {
     render(<PreferredNamePrompt />);
     expect(await screen.findByRole("dialog", { name: "How should your name appear?" })).toBeTruthy();
   });
+
+  it("starts again for another user signed in while it is open, never with the first one's name", async () => {
+    const { rerender } = render(<PreferredNamePrompt />);
+    expect(
+      ((await screen.findByLabelText("Name on hearing documents")) as HTMLInputElement).value
+    ).toBe("G McMahon");
+
+    settings.user = { id: "u2", email: "Tribunal.Judge.Jones@ejudiciary.net", preferred_name: null };
+    rerender(<PreferredNamePrompt />);
+
+    expect(
+      (screen.getByLabelText("Name on hearing documents") as HTMLInputElement).value
+    ).not.toBe("G McMahon");
+  });
 });

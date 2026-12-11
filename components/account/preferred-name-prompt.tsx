@@ -62,6 +62,8 @@ export function PreferredNamePrompt() {
           </DialogDescription>
         </DialogHeader>
         <PreferredNameForm
+          // Started again for another user signed in meanwhile: never their name.
+          key={userId}
           initial={judgeNameFromEmail(user)}
           submitLabel="Save my name"
           onSaved={() => setClosedFor(userId)}
