@@ -7,7 +7,10 @@ const mockPush = vi.fn();
 let mockPathname = "/";
 let mockSelectedRecordingMode: string | null = null;
 let mockIsRecording = false;
+let mockIsProcessing = false;
 let mockPersona: MeResponse = ME.judge;
+let mockFeedbackOn = false;
+const mockOpenFeedback = vi.fn();
 
 // DIAAT-322: these screens as the IAC sees them.
 vi.mock("@/providers/jurisdiction", async () =>
@@ -52,6 +55,16 @@ vi.mock("@/providers/transcripts", () => ({
   useTranscripts: () => ({
     isRecording: mockIsRecording,
     selectedRecordingMode: mockSelectedRecordingMode,
+    isProcessingTranscription: mockIsProcessing,
+  }),
+}));
+
+// DIAAT-461: the button to give feedback follows the flag.
+vi.mock("@/providers/feedback", () => ({
+  useFeedback: () => ({
+    enabled: mockFeedbackOn,
+    openFeedback: mockOpenFeedback,
+    setAbout: vi.fn(),
   }),
 }));
 
@@ -78,8 +91,111 @@ describe("Header", () => {
     mockPathname = "/";
     mockSelectedRecordingMode = null;
     mockIsRecording = false;
+    mockIsProcessing = false;
     mockPersona = ME.judge;
+    mockFeedbackOn = false;
+    mockOpenFeedback.mockReset();
     vi.unstubAllEnvs();
+  });
+
+  describe("Feedback (DIAAT-461)", () => {
+    // The row's icon shows from xl, or from lg where there is no account menu.
+    const shownFrom = (button: HTMLElement) => {
+      if (!button.classList.contains("hidden")) return "lg";
+      return button.classList.contains("xl:flex") ? "xl" : "never";
+    };
+
+    it("is in the header and the narrow-screen menu while the flag is on, and opens the form", () => {
+      mockFeedbackOn = true;
+      render(<Header />);
+      const nav = within(screen.getByRole("navigation"));
+
+      const inRow = nav.getByRole("button", { name: "Feedback" });
+      // An icon from 1,280 px; below that the account menu offers it.
+      expect(inRow.textContent).toBe("");
+      expect(shownFrom(inRow)).toBe("xl");
+      expect(nav.getByRole("button", { name: /^Your access/ })).toBeTruthy();
+      fireEvent.click(inRow);
+      // Focus goes back to the button when the form closes.
+      expect(mockOpenFeedback).toHaveBeenCalledWith(inRow);
+
+      const menuButton = screen.getByRole("button", {
+        name: "Open navigation menu",
+      });
+      fireEvent.click(menuButton);
+      const menu = within(screen.getByRole("dialog"));
+      fireEvent.click(menu.getByRole("button", { name: "Feedback" }));
+      // The menu has closed: focus goes back to the button that opens it.
+      expect(mockOpenFeedback).toHaveBeenLastCalledWith(menuButton);
+      expect(mockOpenFeedback).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("marks the ways in to the form, for focus to go to if what opened it has gone", () => {
+      mockFeedbackOn = true;
+      render(<Header />);
+      const nav = within(screen.getByRole("navigation"));
+      expect([...document.querySelectorAll("[data-feedback-entry]")]).toEqual([
+        nav.getByRole("button", { name: "Feedback" }),
+        nav.getByRole("button", {
+          name: "Your access: ask for more, leave a jurisdiction, give feedback or sign out",
+        }),
+        screen.getByRole("button", { name: "Open navigation menu" }),
+      ]);
+    });
+
+    it("is not there while the flag is off", () => {
+      render(<Header />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open navigation menu" })
+      );
+      expect(screen.queryAllByRole("button", { name: "Feedback" })).toEqual([]);
+    });
+
+    // The form is a dialog over the page, so opening it leaves the session running.
+    it.each([
+      ["a recording session", () => (mockSelectedRecordingMode = "mic")],
+      ["live dictation", () => (mockIsRecording = true)],
+    ])("stays during %s, when the other links are hidden", (_session, start) => {
+      mockFeedbackOn = true;
+      start();
+      render(<Header />);
+      const nav = within(screen.getByRole("navigation"));
+      expect(nav.queryByRole("link", { name: "Go to help" })).toBeNull();
+      // No account menu now, and room in the row from 1,024 px.
+      const inRow = nav.getByRole("button", { name: "Feedback" });
+      expect(shownFrom(inRow)).toBe("lg");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open navigation menu" })
+      );
+      expect(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Feedback",
+        })
+      ).toBeTruthy();
+    });
+
+    it("is there for a user with no role yet, from 1,024 px as there is no account menu", () => {
+      mockFeedbackOn = true;
+      mockPersona = ME.noAccess;
+      render(<Header />);
+      const nav = within(screen.getByRole("navigation"));
+      expect(nav.queryByRole("button", { name: /^Your access/ })).toBeNull();
+      const inRow = nav.getByRole("button", { name: "Feedback" });
+      expect(shownFrom(inRow)).toBe("lg");
+    });
+
+    it("is in the row from 1,024 px while an upload is processed, as the account menu is hidden", () => {
+      mockFeedbackOn = true;
+      mockIsProcessing = true;
+      render(<Header />);
+      const nav = within(screen.getByRole("navigation"));
+      expect(nav.getByRole("link", { name: "Go to help" })).toBeTruthy();
+      expect(nav.queryByRole("button", { name: /^Your access/ })).toBeNull();
+      const inRow = nav.getByRole("button", { name: "Feedback" });
+      expect(shownFrom(inRow)).toBe("lg");
+    });
   });
 
   describe("with Dictation switched off (DIAAT-366)", () => {

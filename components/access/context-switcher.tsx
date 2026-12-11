@@ -1,8 +1,13 @@
 "use client";
 
-import { LogOut, UserRound, UserRoundPlus } from "lucide-react";
+import {
+  LogOut,
+  MessageSquareWarning,
+  UserRound,
+  UserRoundPlus,
+} from "lucide-react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { describeAssignment } from "@/components/access/choose-context";
 import {
@@ -33,6 +38,7 @@ import { stageNote } from "@/lib/jurisdiction-api";
 import { JurisdictionSwitchError } from "@/lib/jurisdiction-switch";
 import cn from "@/lib/utils";
 import { useAccess } from "@/providers/access";
+import { useFeedback } from "@/providers/feedback";
 
 /** Why a switch stopped, in words, and what to do. */
 export function switchFailedMessage(error: unknown, where: string): string {
@@ -42,6 +48,9 @@ export function switchFailedMessage(error: unknown, where: string): string {
   }
   if (step === "unsaved_changes") {
     return "Save or discard your changes, then switch.";
+  }
+  if (step === "recording") {
+    return "Stop or discard your screen recording, then switch.";
   }
   if (step === "restore_pending") {
     return "Restore or discard the unsaved work found from earlier, then switch.";
@@ -99,15 +108,21 @@ export function ContextSwitcher({
   className,
   stacked = false,
   onNavigate,
+  onGiveFeedback,
 }: {
   className?: string;
   /** Visible labels, one control under the other (the narrow-screen menu). */
   stacked?: boolean;
   /** Called when a link in the account menu is followed (the narrow-screen menu closes). */
   onNavigate?: () => void;
+  /** Opens the feedback form in place of the default, which gives focus back to the account button. */
+  onGiveFeedback?: () => void;
 }) {
   const { active, assignments, can, switchContext, leaveJurisdiction } =
     useAccess();
+  const { enabled: feedbackEnabled, openFeedback } = useFeedback();
+  const accessButton = useRef<HTMLButtonElement>(null);
+  const feedbackChosen = useRef(false);
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState<JurisdictionRef | null>(null);
@@ -196,16 +211,29 @@ export function ContextSwitcher({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={accessButton}
             variant="ghost"
             className={stacked ? "h-10 justify-start px-0" : "h-10 px-2"}
             disabled={busy}
-            aria-label="Your access: ask for more, leave a jurisdiction or sign out"
+            aria-label={`Your access: ask for more, leave a jurisdiction${feedbackEnabled ? ", give feedback" : ""} or sign out`}
+            data-feedback-entry
           >
             <UserRound className="size-5" aria-hidden="true" />
             {stacked && <span className="ml-2 text-sm">Your access</span>}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuContent
+          align="end"
+          className="w-72"
+          onCloseAutoFocus={(event) => {
+            if (!feedbackChosen.current) return;
+            feedbackChosen.current = false;
+            // Opened once the menu has gone, so the menu does not take focus back from the form.
+            event.preventDefault();
+            if (onGiveFeedback) onGiveFeedback();
+            else openFeedback(accessButton.current);
+          }}
+        >
           {can("access.request") && (
             <>
               <DropdownMenuItem asChild>
@@ -227,6 +255,19 @@ export function ContextSwitcher({
             </DropdownMenuItem>
           ))}
           {jurisdictionsOf(assignments).length > 0 && <DropdownMenuSeparator />}
+          {feedbackEnabled && (
+            <DropdownMenuItem
+              onSelect={() => {
+                feedbackChosen.current = true;
+              }}
+            >
+              <MessageSquareWarning
+                className="mr-2 size-4"
+                aria-hidden="true"
+              />
+              Give feedback
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem asChild>
             <a href="/auth/logout">Sign out</a>
           </DropdownMenuItem>

@@ -119,7 +119,7 @@ export default function HelpPage() {
 
           {/* Table of contents sidebar */}
           <aside className="hidden lg:block">
-            <section className="sticky top-20">
+            <section className="sticky top-[calc(var(--chrome-top)_+_1.5rem)]">
               <TableOfContents contentId="help-content" />
             </section>
           </aside>

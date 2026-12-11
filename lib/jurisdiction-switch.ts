@@ -13,8 +13,8 @@
 
 /** Which step a switch stopped at: saving the tab's work, the switch itself, the
  * tab being busy (a submission, upload or save in progress), an earlier draft
- * still offered for restore that the tab's work would be saved over, or changes
- * not yet saved (a form). */
+ * still offered for restore that the tab's work would be saved over, changes
+ * not yet saved (a form), or the screen being recorded for feedback. */
 export class JurisdictionSwitchError extends Error {
   constructor(
     readonly step:
@@ -22,7 +22,8 @@ export class JurisdictionSwitchError extends Error {
       | "switch"
       | "busy"
       | "restore_pending"
-      | "unsaved_changes",
+      | "unsaved_changes"
+      | "recording",
     options?: { cause?: unknown }
   ) {
     super(`Jurisdiction switch stopped at: ${step}`, options);

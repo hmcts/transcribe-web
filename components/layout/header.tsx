@@ -1,6 +1,14 @@
 "use client";
 
-import { FileAudio, HelpCircle, Menu, Mic, Shield, UserRound } from "lucide-react";
+import {
+  FileAudio,
+  HelpCircle,
+  Menu,
+  MessageSquareWarning,
+  Mic,
+  Shield,
+  UserRound,
+} from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -27,6 +35,7 @@ import { YOUR_DETAILS_HREF } from "@/lib/judge-name";
 import { inSentence } from "@/lib/jurisdiction-wording";
 import cn from "@/lib/utils";
 import { useAccess } from "@/providers/access";
+import { useFeedback } from "@/providers/feedback";
 import { useJurisdiction } from "@/providers/jurisdiction";
 import { useDictationEnabled } from "@/providers/runtime-flags";
 import { useTranscripts } from "@/providers/transcripts";
@@ -44,7 +53,7 @@ export default function Header() {
   // DIAAT-373: every link is shown from the permissions of the active context,
   // never from a role name. DIAAT-330: hearing recordings also only where the
   // jurisdiction uses them, in its words.
-  const { can } = useAccess();
+  const { can, assignments, active } = useAccess();
   // DIAAT-392: the runtime flag, else the deploy-time default.
   const dictationEnabled = useDictationEnabled();
   const { hasHearingRecordings, wording } = useJurisdiction();
@@ -54,12 +63,19 @@ export default function Header() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const lastScrollY = useRef(0);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [isHidden, setIsHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const showDictation =
     !hideNavLinks && dictationEnabled && can("dictation.use");
   // The judge's name on hearing documents (Your details): for those who record.
   const showYourDetails = !hideNavLinks && can("dictation.use");
+  // DIAAT-461: anyone signed in may give feedback while the flag is on, during
+  // a live session too: the form is a dialog over the page, not another page.
+  const { enabled: showFeedback, openFeedback } = useFeedback();
+  // The icon fits in the row from xl; below that the account menu offers it.
+  // Where there is no account menu, the icon fits from lg.
+  const feedbackFromLg = hideSwitcher || assignments.length === 0 || !active;
   const showRecordings =
     !hideNavLinks && can("recording.own") && hasHearingRecordings;
   const isDecisionsActive =
@@ -81,6 +97,12 @@ export default function Header() {
       router.push("/");
     }
   }, [router, pathname, searchParams]);
+
+  // The menu closes, so focus goes back to its button when the form closes.
+  const feedbackFromMenu = () => {
+    setMenuOpen(false);
+    openFeedback(menuButton.current);
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -214,6 +236,21 @@ export default function Header() {
               <span className="text-base">Help</span>
             </Link>
           )}
+          {showFeedback && (
+            <button
+              type="button"
+              onClick={(event) => openFeedback(event.currentTarget)}
+              className={cn(
+                "h-10 items-center justify-center rounded-md px-3 text-foreground transition-colors duration-100 hover:bg-foreground/5",
+                feedbackFromLg ? "flex" : "hidden xl:flex"
+              )}
+              aria-label="Feedback"
+              title="Feedback"
+              data-feedback-entry
+            >
+              <MessageSquareWarning className="size-5" aria-hidden="true" />
+            </button>
+          )}
           {!hideSwitcher && <ContextSwitcher className="px-1" />}
           <DevPersonaPicker className="flex h-10 items-center gap-1 px-3 text-foreground hover:bg-foreground/5" />
           <ThemeToggle />
@@ -222,10 +259,12 @@ export default function Header() {
         <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
           <SheetTrigger asChild>
             <Button
+              ref={menuButton}
               variant="ghost"
               size="icon"
               className="size-10 lg:hidden"
               aria-label="Open navigation menu"
+              data-feedback-entry
             >
               <Menu className="size-5" />
             </Button>
@@ -240,6 +279,7 @@ export default function Header() {
                   stacked
                   className="px-3 pb-2"
                   onNavigate={() => setMenuOpen(false)}
+                  onGiveFeedback={feedbackFromMenu}
                 />
               )}
               <DevPersonaPicker className="h-10 justify-start px-3 text-sm font-medium" />
@@ -316,6 +356,16 @@ export default function Header() {
                     Help
                   </Link>
                 </SheetClose>
+              )}
+              {showFeedback && (
+                <button
+                  type="button"
+                  onClick={feedbackFromMenu}
+                  className="inline-flex h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-foreground/5 hover:text-accent-foreground"
+                >
+                  <MessageSquareWarning className="size-4" aria-hidden="true" />
+                  Feedback
+                </button>
               )}
               <div className="mt-2 flex items-center justify-between rounded-md border border-border px-3 py-2">
                 <span className="text-sm font-medium text-foreground">

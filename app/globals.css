@@ -44,6 +44,10 @@
     --sidebar-accent-foreground: 240 5.9% 10%;
     --sidebar-border: 220 13% 91%;
     --sidebar-ring: 217.2 91.2% 59.8%;
+    /* Where the page starts under the fixed header, and where what sticks to
+       the window sticks. The feedback recording bar moves both below itself. */
+    --chrome-top: 3.5rem;
+    --pinned-top: 0px;
   }
 
   .dark {

@@ -1,5 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import useAudioUpload, {
   isApiProxyUpload,
 } from "@/components/audio/upload/use-audio-upload";
@@ -7,13 +15,20 @@ import { reportXhrRefusal } from "@/lib/access/refusals";
 import { track } from "@/lib/analytics";
 import { apiClient } from "@/lib/api-client";
 import { browserFailures } from "@/lib/browser-failures";
+import {
+  recentFailedCalls,
+  watchFailedCalls,
+} from "@/lib/feedback/failed-calls";
 import { audioBackupDB } from "@/lib/indexeddb-backup";
 import { setTabContext } from "@/lib/jurisdiction-session";
 
 vi.mock("@/lib/api-client", () => ({
   apiClient: { getUploadUrl: vi.fn(), getToken: vi.fn() },
 }));
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/analytics")>()),
+  track: vi.fn(),
+}));
 vi.mock("@/lib/browser-failures", () => ({
   browserFailures: { transferFailed: vi.fn() },
 }));
@@ -34,6 +49,7 @@ const SECOND_URL = {
 };
 const URL_FETCH_FAILED =
   "Failed to initialize upload. Please refresh the page or check your connection.";
+const REQUEST_ID = "3f2a9c1b-0d4e-4f6a-9b8c-7d6e5f4a3b2c";
 
 class FakeXhr {
   static sent: FakeXhr[] = [];
@@ -530,6 +546,48 @@ describe("useAudioUpload: startTranscription", () => {
       attempt: 2,
     });
     expect(reportXhrRefusal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "an error status, with the request ID it answered with",
+      (xhr: FakeXhr) =>
+        xhr.respond(503, "Service Unavailable", { "x-request-id": REQUEST_ID }),
+      503,
+      REQUEST_ID,
+    ],
+    ["a network error", (xhr: FakeXhr) => xhr.fail("error"), null, null],
+    ["a timeout", (xhr: FakeXhr) => xhr.fail("timeout"), null, null],
+  ] as const)("keeps each failed upload to the API for a feedback report: %s", async (_name, answer, status, requestId) => {
+    quietErrors();
+    onTestFinished(watchFailedCalls());
+    FakeXhr.answer = answer;
+    const { result } = await renderReady({
+      upload_url: "/api/upload-audio?key=k1",
+      user_upload_s3_file_key: "uploads/k1.webm",
+    });
+
+    await upload(result, recording());
+
+    const failed = {
+      method: "PUT",
+      route: "/api/upload-audio",
+      status,
+      request_id: requestId,
+    };
+    expect(recentFailedCalls()).toMatchObject([failed, failed]);
+  });
+
+  it("keeps no failed upload straight to storage, another site", async () => {
+    quietErrors();
+    onTestFinished(watchFailedCalls());
+    FakeXhr.answer = (xhr) => xhr.respond(503, "Service Unavailable");
+    const { result } = await renderReady();
+
+    await upload(result, recording());
+
+    expect(FakeXhr.sent).toHaveLength(2);
+    expect(recentFailedCalls()).toEqual([]);
   });
 
   it("refuses to upload when no URL could be fetched", async () => {

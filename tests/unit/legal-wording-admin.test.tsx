@@ -327,11 +327,13 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
     expect(await tabsFor(ME.sysadminOnly)).toEqual([
       "Super administrators",
       "Feature flags",
+      "Feedback",
     ]);
     // The same tabs for a system administrator who holds other roles, while acting as one.
     expect(await tabsFor(ME.sysadminMultiAsSystem)).toEqual([
       "Super administrators",
       "Feature flags",
+      "Feedback",
     ]);
   });
 

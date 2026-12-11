@@ -145,7 +145,9 @@ describe("HearingDetailView review panel sidebar", () => {
       });
       for (const report of reports) report();
       expect(strip?.style.position).toBe("");
-      expect(page.style.scrollPaddingTop).toBe("200px");
+      expect(page.style.scrollPaddingTop).toBe(
+        "calc(200px + var(--pinned-top))"
+      );
 
       // Zoomed in, the window holds fewer CSS pixels.
       Object.defineProperty(window, "innerHeight", {
@@ -155,7 +157,7 @@ describe("HearingDetailView review panel sidebar", () => {
       window.dispatchEvent(new Event("resize"));
       expect(strip?.style.position).toBe("static");
       expect(sidebar?.style.getPropertyValue("--sticky-height")).toBe("0px");
-      expect(page.style.scrollPaddingTop).toBe("0px");
+      expect(page.style.scrollPaddingTop).toBe("calc(0px + var(--pinned-top))");
 
       unmount();
       expect(page.style.scrollPaddingTop).toBe("");

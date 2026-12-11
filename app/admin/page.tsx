@@ -5,6 +5,7 @@ import {
   Building2,
   Flag,
   Inbox,
+  MessageSquareWarning,
   Loader2,
   ShieldAlert,
   ShieldCheck,
@@ -17,6 +18,7 @@ import { toast } from "sonner";
 import { ApprovalsPanel } from "@/components/admin/approvals-panel";
 import { ContentListEditor } from "@/components/admin/content-list-editor";
 import { FeatureFlagsPanel } from "@/components/admin/feature-flags-panel";
+import { FeedbackPanel } from "@/components/admin/feedback-panel";
 import { JurisdictionsPanel } from "@/components/admin/jurisdictions-panel";
 import { TemplatesEditor } from "@/components/admin/templates-editor";
 import { UserAccountsPanel } from "@/components/admin/user-accounts-panel";
@@ -86,6 +88,12 @@ const ADMIN_TABS: AdminTab[] = [
     icon: Flag,
     anyOf: ["feature_flags.manage"],
   },
+  {
+    value: "feedback",
+    label: "Feedback",
+    icon: MessageSquareWarning,
+    anyOf: ["feedback.read"],
+  },
 ];
 
 const TAB_TRIGGER_CLASS =
@@ -131,7 +139,7 @@ function AdminTabs() {
   }
 
   return (
-    <div className="fixed inset-0 top-14 flex flex-col bg-background">
+    <div className="fixed inset-0 top-[var(--chrome-top)] flex flex-col bg-background">
       <Tabs
         value={
           tabs.some((tab) => tab.value === active) ? active : tabs[0].value
@@ -140,7 +148,7 @@ function AdminTabs() {
         className="flex flex-col h-full min-h-0"
       >
         <div className="shrink-0 border-b px-4">
-          <TabsList className="h-10 rounded-none bg-transparent p-0 gap-4">
+          <TabsList className="h-10 max-w-full justify-start overflow-x-auto rounded-none bg-transparent p-0 gap-4">
             {tabs.map((tab) => (
               <TabsTrigger
                 key={tab.value}
@@ -234,6 +242,8 @@ function AdminTabContent({
       return <SuperAdministratorsPanel />;
     case "feature-flags":
       return <FeatureFlagsPanel />;
+    case "feedback":
+      return <FeedbackPanel />;
     default:
       return null;
   }

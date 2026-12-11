@@ -25,6 +25,7 @@
  *   GET    /api/admin/jurisdictions/wording-keys
  *   GET    /api/admin/jurisdictions/{code}/templates   (an empty list)
  *   GET    /api/admin/feature-flags     PUT /api/admin/feature-flags/{name}
+ *   GET    /api/admin/feedback          (none kept)
  *   GET    /api/v1/jobs, /api/v1/jobs/{id}, /api/v1/jobs/{id}/history   (two seeded recordings)
  *   GET    /api/admin/me, /api/templates, /api/transcriptions-metadata (empty; 403 dictation_disabled
  *          with the flag off)
@@ -95,7 +96,7 @@ const JUDGE = [...BASIC, "dictation.use", "recording.upload", "recording.own", "
 const LEGAL = [...BASIC, "admin.access", "legal_text.manage", "document_content.read", "document_content.write"];
 const JADMIN = [...BASIC, "admin.access", "users.manage", "access.approve", "role_audit.read", "templates.manage"];
 const JSUPER = [...BASIC, "admin.access", "jurisdictions.manage", "jurisdiction.create", "jurisdiction_admin.assign", "jurisdiction.wording.edit", "jurisdiction.features", "accounts.manage", "role_audit.read"];
-const SYSADMIN = ["admin.access", "feature_flags.manage", "system.settings", "security.alert_test", "jurisdiction_super_admin.assign"];
+const SYSADMIN = ["admin.access", "feature_flags.manage", "system.settings", "security.alert_test", "jurisdiction_super_admin.assign", "feedback.read"];
 const ROLE_PERMISSIONS = {
   Judge: JUDGE,
   LegalTextManager: LEGAL,
@@ -824,6 +825,18 @@ const server = createServer(async (req, res) => {
     existing.wording = body.settings?.wording ?? {};
     existing.version = `v${Number(existing.version.slice(1)) + 1}`;
     return send(res, 200, adminShape(existing));
+  }
+
+  // Feedback reports (system administrator, DIAAT-461): none are kept here.
+  if (method === "GET" && path === "/api/admin/feedback") {
+    if (!need("feedback.read")) return;
+    return send(res, 200, {
+      reports: [],
+      counts: { all: 0, problem: 0, idea: 0, praise: 0 },
+      page: Number(q.get("page") ?? 1),
+      page_size: Number(q.get("page_size") ?? 50),
+      retention_days: 30,
+    });
   }
 
   // Feature flags (system administrator).

@@ -12,6 +12,7 @@ import {
   getExtensionFromMimeType,
 } from "./upload-utils";
 import { reportXhrRefusal } from "@/lib/access/refusals";
+import { recordFailedCall } from "@/lib/feedback/failed-calls";
 import { jurisdictionHeaders } from "@/lib/jurisdiction-session";
 
 /** The API's own upload route (DIRECT_SDK_ACCESS off), not a storage SAS URL. */
@@ -178,6 +179,15 @@ export default function useAudioUpload({
             // A refusal about who the user is (another tab switched, the account was deactivated)
             // shows its notice, as for any call made with fetch.
             reportXhrRefusal(xhr);
+            // Kept for a feedback report's page details, as a failed fetch is.
+            recordFailedCall({
+              method: "PUT",
+              url: uploadUrl,
+              status: xhr.status,
+              requestId: isApiProxyUpload(uploadUrl)
+                ? xhr.getResponseHeader("x-request-id")
+                : null,
+            });
             // Status and request ID for the error report: the ID finds the
             // request in the service's logs (Application Insights or Storage).
             reject(
@@ -199,6 +209,7 @@ export default function useAudioUpload({
         });
 
         xhr.addEventListener("error", () => {
+          recordFailedCall({ method: "PUT", url: uploadUrl, status: null });
           reject(
             Object.assign(new Error("Network error during upload"), {
               code: "upload.network",
@@ -207,6 +218,7 @@ export default function useAudioUpload({
         });
 
         xhr.addEventListener("timeout", () => {
+          recordFailedCall({ method: "PUT", url: uploadUrl, status: null });
           reject(
             Object.assign(new Error("Upload timed out"), {
               code: "upload.timeout",

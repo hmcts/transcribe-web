@@ -10,7 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { DICTATION_DISABLED, watchRefusals } from "@/lib/access/refusals";
+import {
+  DICTATION_DISABLED,
+  FEEDBACK_REPORTS_DISABLED,
+  watchRefusals,
+} from "@/lib/access/refusals";
 import { isDictationEnabled } from "@/lib/environment";
 import {
   DEFAULT_MAX_RECORDING_SECONDS,
@@ -39,6 +43,8 @@ interface RuntimeFlagsValue {
   multiDayHearings: boolean;
   /** DIAAT-458: whether a transcript section can be marked as an automated announcement (off until read). */
   transcriptAnnouncements: boolean;
+  /** DIAAT-461: whether a report of a problem, or feedback, can be sent from inside BenchNotes (off until read). */
+  feedbackReports: boolean;
   /** Read the flags again now (after an administrator changes one). */
   reload: () => Promise<void>;
 }
@@ -84,7 +90,9 @@ export function RuntimeFlagsProvider({
   useEffect(() => {
     if (!signedIn) return;
     return watchRefusals((code) => {
-      if (code !== DICTATION_DISABLED) return;
+      if (code !== DICTATION_DISABLED && code !== FEEDBACK_REPORTS_DISABLED) {
+        return;
+      }
       const now = Date.now();
       if (now - lastReloadRef.current < 3000) return;
       lastReloadRef.current = now;
@@ -100,6 +108,7 @@ export function RuntimeFlagsProvider({
         flags === null ? null : resolveMaxRecordingSeconds(flags),
       multiDayHearings: flags?.multi_day_hearings ?? false,
       transcriptAnnouncements: flags?.transcript_announcements ?? false,
+      feedbackReports: flags?.feedback_reports ?? false,
       reload,
     }),
     [flags, reload]
@@ -122,6 +131,7 @@ export function useRuntimeFlags(): RuntimeFlagsValue {
       recordingLimitSeconds: DEFAULT_MAX_RECORDING_SECONDS,
       multiDayHearings: false,
       transcriptAnnouncements: false,
+      feedbackReports: false,
       reload: async () => undefined,
     }
   );
@@ -149,4 +159,9 @@ export function useMultiDayHearings(): boolean {
 
 export function useTranscriptAnnouncements(): boolean {
   return useRuntimeFlags().transcriptAnnouncements;
+}
+
+/** Whether a report of a problem, or feedback, can be sent from inside BenchNotes (DIAAT-461). */
+export function useFeedbackReports(): boolean {
+  return useRuntimeFlags().feedbackReports;
 }
