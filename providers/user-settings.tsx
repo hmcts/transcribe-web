@@ -127,7 +127,12 @@ export function UserSettingsProvider({
       if (!updated) throw new Error("Your details could not be saved. Try again.");
       // Saved: what the API now holds. A read started meanwhile may predate it.
       generation.current += 1;
-      setUser(updated);
+      // Unless someone else was signed in meanwhile: their details stay.
+      setUser((current) =>
+        current && current.id && updated.id && current.id !== updated.id
+          ? current
+          : updated
+      );
       tellOtherTabs(updated);
       return updated;
     } finally {

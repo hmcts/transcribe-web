@@ -175,4 +175,35 @@ describe("UserSettingsProvider", () => {
     here.unmount();
     there.unmount();
   });
+
+  it("keeps another user signed in while a save was under way", async () => {
+    const first = { id: "u1", email: "judge@example.com", preferred_name: null } as any;
+    const second = { id: "u2", email: "other@example.com", preferred_name: null } as any;
+    vi.mocked(getCurrentUser).mockReset();
+    vi.mocked(getCurrentUser).mockResolvedValueOnce(first);
+    const { result } = renderHook(() => useUserSettings(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(first));
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+
+    let endSave: (u: any) => void = () => undefined;
+    vi.mocked(updateCurrentUser).mockImplementationOnce(
+      () => new Promise((resolve) => { endSave = resolve; })
+    );
+    let saving: Promise<unknown> = Promise.resolve();
+    act(() => {
+      saving = result.current.updateUserSettings({ preferred_name: "HHJ Smith" });
+    });
+    // Someone else signs in on the browser meanwhile.
+    vi.mocked(getCurrentUser).mockResolvedValueOnce(second);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(result.current.user?.id).toBe("u2"));
+
+    await act(async () => {
+      endSave({ ...first, preferred_name: "HHJ Smith" });
+      await saving;
+    });
+    expect(result.current.user?.id).toBe("u2");
+  });
 });
