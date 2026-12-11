@@ -115,6 +115,7 @@ describe("Header", () => {
       dictation: "Go to decisions",
       recordings: "Go to hearing recordings",
       help: "Go to help",
+      details: "Go to your details",
     };
 
     function shown(persona: MeResponse) {
@@ -132,39 +133,39 @@ describe("Header", () => {
       [
         "a judge",
         ME.judge,
-        { admin: false, wording: false, dictation: true, recordings: true, help: true },
+        { admin: false, wording: false, dictation: true, recordings: true, help: true, details: true },
       ],
       [
         "a legal text manager",
         ME.legalTextManager,
-        { admin: true, wording: false, dictation: false, recordings: false, help: true },
+        { admin: true, wording: false, dictation: false, recordings: false, help: true, details: false },
       ],
       [
         "a jurisdiction administrator",
         ME.jurisdictionAdministrator,
-        { admin: true, wording: false, dictation: false, recordings: false, help: true },
+        { admin: true, wording: false, dictation: false, recordings: false, help: true, details: false },
       ],
       [
         // DIAAT-406: screen wording is changed in Admin, Jurisdictions only.
         "a jurisdiction super administrator",
         ME.jurisdictionSuperAdministrator,
-        { admin: true, wording: false, dictation: false, recordings: false, help: true },
+        { admin: true, wording: false, dictation: false, recordings: false, help: true, details: false },
       ],
       [
         "a system administrator with no jurisdiction",
         ME.sysadminOnly,
-        { admin: true, wording: false, dictation: false, recordings: false, help: true },
+        { admin: true, wording: false, dictation: false, recordings: false, help: true, details: false },
       ],
       [
         // DIAAT-403: holds super administrator and system administrator too, and sees none of it.
         "a system administrator acting as a judge",
         ME.sysadminMultiAsJudge,
-        { admin: false, wording: false, dictation: true, recordings: true, help: true },
+        { admin: false, wording: false, dictation: true, recordings: true, help: true, details: true },
       ],
       [
         "the same user acting as system administrator",
         ME.sysadminMultiAsSystem,
-        { admin: true, wording: false, dictation: false, recordings: false, help: true },
+        { admin: true, wording: false, dictation: false, recordings: false, help: true, details: false },
       ],
     ])("for %s", (_, persona, expected) => {
       expect(shown(persona)).toEqual(expected);
@@ -297,6 +298,7 @@ describe("Header", () => {
     const nav = within(getByRole("navigation"));
     for (const name of [
       "Go to help",
+      "Go to your details",
       "Go to decisions",
       "Go to hearing recordings",
     ]) {

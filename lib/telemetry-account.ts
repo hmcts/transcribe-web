@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/database";
+import type { User } from "@/src/api/generated";
 import { type TelemetryRelay, telemetryRelay } from "@/lib/telemetry-relay";
 
 /**
@@ -11,9 +12,11 @@ import { type TelemetryRelay, telemetryRelay } from "@/lib/telemetry-relay";
  */
 export async function confirmTelemetryAccount(
   relay: TelemetryRelay = telemetryRelay
-): Promise<void> {
+): Promise<User | null> {
   // Numbered: an answer that comes back after a later lookup's is ignored.
   const check = relay.startAccountCheck();
   const user = await getCurrentUser().catch(() => null);
   relay.finishAccountCheck(check, user?.id ? String(user.id) : null);
+  // The user it read, for a caller that wants them too (one request, not two).
+  return user;
 }

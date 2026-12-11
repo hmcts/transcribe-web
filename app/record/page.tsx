@@ -86,8 +86,10 @@ import {
   SPEECH_FAILED_EARLIER_ALERT,
   SPEECH_NO_CONTENT_EARLIER_ALERT,
 } from "@/lib/speech-alerts";
-import cn, { getJudgeNameFromEmail } from "@/lib/utils";
+import { judgeDisplayName, YOUR_DETAILS_HREF } from "@/lib/judge-name";
+import cn from "@/lib/utils";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import { PreferredNamePrompt } from "@/components/account/preferred-name-prompt";
 import { TemplateForm } from "@/components/audio/dictation/template-form";
 import {
   type AvailableTemplate,
@@ -174,7 +176,8 @@ export default function RecordPage() {
   const [templateValues, setTemplateValues] = useState<TemplateValues>({});
   // DIAAT-340: fields that start with the judge's name, as the IAC's form does.
   const { user } = useUserSettings();
-  const judgeName = user?.email ? getJudgeNameFromEmail(user.email) : "";
+  // The name the judge saved (Your details), else the one from their email.
+  const judgeName = judgeDisplayName(user);
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
   // DIAAT-414: a restored template's answers, as saved, until the templates have
   // loaded and they are fitted to it; or, if it is no longer offered, until the
@@ -1312,6 +1315,7 @@ export default function RecordPage() {
       }}
       values={templateValues}
       judgeName={judgeName}
+      yourDetailsHref={YOUR_DETAILS_HREF}
       onValuesChange={(values) => {
         // Answering this template: answers kept for one no longer offered go.
         setRestoredTemplate(null);
@@ -1384,6 +1388,8 @@ export default function RecordPage() {
       >
         Skip to main content
       </a>
+      {/* The first time they record: how their name appears (never mid-recording). */}
+      {!isRecordingActive && <PreferredNamePrompt />}
       <div className="flex h-full flex-col">
         {/* First child of the page shell and outside every scroll container,
             so it is always on screen while something is wrong. */}

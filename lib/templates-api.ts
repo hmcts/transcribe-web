@@ -28,6 +28,8 @@ export type TemplateFieldType =
   | "written"
   | "from_list"
   | "dictated"
+  /** Prints what another box prints: a value the Word file has under several tags. */
+  | "same_as"
   // Saved before content lists: the API reads them as the types above.
   | "legal_issues"
   | "benchnotes";
@@ -63,6 +65,7 @@ export const FIELD_TYPE_GROUPS: {
       { value: "written", label: "Text written here" },
       { value: "from_list", label: "From a list" },
       { value: "dictated", label: "Dictated section" },
+      { value: "same_as", label: "Same as another box" },
     ],
   },
 ];
@@ -100,6 +103,7 @@ const NOT_ASKED: TemplateFieldType[] = [
   "written",
   "from_list",
   "dictated",
+  "same_as",
   "benchnotes",
 ];
 
@@ -146,6 +150,9 @@ export interface TemplateField {
    * own question's only (what a legal framework box from before content lists
    * printed). Sent only when set. */
   every_question?: boolean;
+  /** Same as another box: the tag of the box whose content it prints. Sent only for
+   * that type, so other fields are saved as before. */
+  same_as?: string | null;
   /** DIAAT-438: the judge's form shows the question without its title. Sent only
    * when set, so a field without it is saved as before. */
   hide_label?: boolean;
@@ -364,7 +371,7 @@ export interface TemplateFormField {
   label: string;
   type: Exclude<
     TemplateFieldType,
-    "written" | "from_list" | "dictated" | "benchnotes"
+    "written" | "from_list" | "dictated" | "same_as" | "benchnotes"
   >;
   required: boolean;
   options: TemplateOption[];

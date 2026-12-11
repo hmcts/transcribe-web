@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Plus, Search, X } from "lucide-react";
+import { FlaskConical, Loader2, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Pager, SELECT_CLASS } from "@/components/admin/pager";
@@ -34,9 +34,10 @@ import {
   assignRoles,
   deactivateUser,
   deleteAssignment,
-  fetchAdminRoles,
   fetchAdminUsers,
+  fetchAssignableRoles,
   reactivateUser,
+  setTester,
 } from "@/lib/admin-users-api";
 import {
   type JurisdictionRef,
@@ -57,6 +58,10 @@ const SEARCH_DELAY_MS = 300;
 
 export const TAKES_EFFECT =
   "A change takes effect for the person within a few minutes, when their session next refreshes. People added by email get their roles when they first sign in.";
+
+/** What the jurisdiction's test group is for (DIAAT-345, DIAAT-347). */
+export const TEST_GROUP_HINT =
+  "The test group sees the jurisdiction, and its templates, while they are in test: before they are switched on for everyone.";
 
 function whereLabel(jurisdiction: JurisdictionRef | null): string {
   return jurisdiction ? jurisdiction.code : "All jurisdictions";
@@ -147,9 +152,11 @@ function PeopleSection({
   const { me } = useAccess();
   const myId = me?.user.id;
   const [roles, setRoles] = useState<string[] | null>(null);
+  const [testerRoles, setTesterRoles] = useState<string[]>([]);
   const [rolesError, setRolesError] = useState<string | null>(null);
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
+  const [testGroupOnly, setTestGroupOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{
     items: AdminUser[];
@@ -174,8 +181,12 @@ function PeopleSection({
 
   useEffect(() => {
     let current = true;
-    fetchAdminRoles()
-      .then((list) => current && setRoles(list))
+    fetchAssignableRoles()
+      .then((list) => {
+        if (!current) return;
+        setRoles(list.roles);
+        setTesterRoles(list.testerRoles);
+      })
       .catch((err) => current && setRolesError(errorMessage(err)));
     return () => {
       current = false;
@@ -191,8 +202,16 @@ function PeopleSection({
         search,
         page,
         pageSize: PAGE_SIZE,
+        tester: testGroupOnly || undefined,
       });
       if (mine !== latest.current) return;
+      // A change (a role removed, someone taken out of the test group) can leave
+      // this page empty while earlier pages still have people: go to the last one.
+      const last = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+      if (result.items.length === 0 && page > last) {
+        setPage(last);
+        return;
+      }
       setData({ items: result.items, total: result.total });
     } catch (err) {
       if (mine !== latest.current) return;
@@ -200,11 +219,19 @@ function PeopleSection({
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [search, page]);
+  }, [search, page, testGroupOnly]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A change reloads with the search, filter and page as they are when it ends,
+  // not as they were when it started (they can change while it is under way).
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+  const reload = useCallback(() => loadRef.current(), []);
 
   async function run(action: () => Promise<void>, done: string) {
     setBusy(true);
@@ -212,7 +239,7 @@ function PeopleSection({
       await action();
       toast.success(done);
       setConfirming(null);
-      await load();
+      await reload();
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -226,9 +253,10 @@ function PeopleSection({
         // This form gives roles in one jurisdiction; the global role is given on the
         // Super administrators screen, for all jurisdictions (DIAAT-403).
         roles={roles?.filter((role) => role !== JURISDICTION_SUPER_ADMINISTRATOR) ?? null}
+        testerRoles={testerRoles}
         rolesError={rolesError}
         jurisdictions={jurisdictions}
-        onAdded={load}
+        onAdded={reload}
       />
 
       <section aria-labelledby="users-list-heading" className="space-y-3">
@@ -253,7 +281,23 @@ function PeopleSection({
               />
             </div>
           </div>
+          {testerRoles.length > 0 && (
+            <div className="flex items-center gap-2 pb-2">
+              <Checkbox
+                id="users-test-group-only"
+                checked={testGroupOnly}
+                onCheckedChange={(on) => {
+                  setTestGroupOnly(on === true);
+                  setPage(1);
+                }}
+              />
+              <Label htmlFor="users-test-group-only">Only the test group</Label>
+            </div>
+          )}
         </div>
+        {testerRoles.length > 0 && (
+          <p className="text-sm text-muted-foreground">{TEST_GROUP_HINT}</p>
+        )}
 
         {error ? (
           <div role="alert" className="py-4 text-destructive">
@@ -277,7 +321,11 @@ function PeopleSection({
           </div>
         ) : data.items.length === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">
-            {search ? "Nobody matches that search." : "No users yet."}
+            {search
+              ? "Nobody matches that search."
+              : testGroupOnly
+                ? "Nobody is in the test group yet."
+                : "No users yet."}
           </p>
         ) : (
           <>
@@ -297,6 +345,7 @@ function PeopleSection({
                     user={user}
                     isMe={user.id === myId}
                     assignable={roles ?? []}
+                    testerRoles={testerRoles}
                     scope={jurisdictions.map((j) => j.code)}
                     confirming={confirming}
                     onConfirming={setConfirming}
@@ -305,6 +354,14 @@ function PeopleSection({
                       run(
                         () => deleteAssignment(assignment.id),
                         `Removed ${roleLabel(assignment.role)} from ${user.email}`
+                      )
+                    }
+                    onTester={(assignment, tester) =>
+                      run(
+                        async () => {
+                          await setTester(assignment.id, tester);
+                        },
+                        `${tester ? "Put" : "Took"} ${user.email} ${tester ? "in" : "out of"} the ${whereLabel(assignment.jurisdiction)} test group as ${roleLabel(assignment.role).toLowerCase()}`
                       )
                     }
                     onHistory={onHistory && (() => onHistory(user))}
@@ -339,11 +396,13 @@ function UserRow({
   user,
   isMe,
   assignable,
+  testerRoles,
   scope,
   confirming,
   onConfirming,
   busy,
   onRemove,
+  onTester,
   onSetActive,
   onHistory,
 }: {
@@ -351,12 +410,15 @@ function UserRow({
   isMe: boolean;
   /** The roles the API says the caller may assign (and so remove). */
   assignable: string[];
+  /** Of those, the ones that can be in a jurisdiction's test group. */
+  testerRoles: string[];
   /** The jurisdictions the caller manages: a role elsewhere is not theirs to remove. */
   scope: string[];
   confirming: string | null;
   onConfirming: (key: string | null) => void;
   busy: boolean;
   onRemove: (assignment: AdminAssignment) => void;
+  onTester: (assignment: AdminAssignment, tester: boolean) => void;
   onSetActive: (active: boolean) => void;
   onHistory?: () => void;
 }) {
@@ -388,12 +450,36 @@ function UserRow({
               const removable =
                 assignable.includes(assignment.role) &&
                 scope.includes(assignment.jurisdiction?.code ?? "");
+              const testable = removable && testerRoles.includes(assignment.role);
+              const tester = assignment.tester === true;
               return (
                 <li
                   key={assignment.id}
                   className="inline-flex items-center gap-1 rounded-full border bg-muted/50 py-0.5 pl-2.5 pr-1 text-xs"
                 >
                   <span>{text}</span>
+                  {tester && (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                      Test group
+                    </Badge>
+                  )}
+                  {testable && (
+                    <button
+                      type="button"
+                      className={`rounded-full p-0.5 hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 ${tester ? "text-primary" : "text-muted-foreground"}`}
+                      aria-label={
+                        tester
+                          ? `Take ${text} of ${user.email} out of the test group`
+                          : `Put ${text} of ${user.email} in the test group`
+                      }
+                      title={tester ? "Take out of the test group" : "Put in the test group"}
+                      aria-pressed={tester}
+                      disabled={busy}
+                      onClick={() => onTester(assignment, !tester)}
+                    >
+                      <FlaskConical className="h-3 w-3" aria-hidden />
+                    </button>
+                  )}
                   {removable && (
                     <button
                       type="button"
@@ -521,12 +607,15 @@ function UserRow({
 
 function AddRolesForm({
   roles,
+  testerRoles,
   rolesError,
   jurisdictions,
   onAdded,
 }: {
   /** What the API says the caller may assign; null while it loads. */
   roles: string[] | null;
+  /** Of those, the ones that can be in a jurisdiction's test group. */
+  testerRoles: string[];
   rolesError: string | null;
   jurisdictions: JurisdictionRef[];
   onAdded: () => Promise<void>;
@@ -534,6 +623,7 @@ function AddRolesForm({
   const { active } = useAccess();
   const [who, setWho] = useState<PickedUser>(NOBODY);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [inTestGroup, setInTestGroup] = useState(false);
   const [jurisdiction, setJurisdiction] = useState("");
   const [busy, setBusy] = useState(false);
   // An email typed but not added is a change a context switch would lose.
@@ -550,6 +640,7 @@ function AddRolesForm({
     (jurisdictions.length === 1 ? jurisdictions[0].code : "");
 
   const ready = hasTarget(who) && chosen.length > 0 && target !== "" && !busy;
+  const testable = chosen.filter((role) => testerRoles.includes(role));
 
   function toggle(role: string, on: boolean) {
     setChosen((current) =>
@@ -563,11 +654,12 @@ function AddRolesForm({
       const email = typedEmail(who);
       const to = who.user ? { user_id: who.user.id } : email ? { email } : null;
       if (!to) return;
-      const result = await assignRoles(to, target, chosen);
+      const result = await assignRoles(to, target, chosen, inTestGroup ? testable : []);
       const name = who.user?.email ?? email;
       if (result.added.length > 0) {
+        const inGroup = inTestGroup && result.added.some((role) => testable.includes(role));
         toast.success(
-          `Added ${name} to ${target} as ${result.added.map(roleLabel).join(", ").toLowerCase()}`
+          `Added ${name} to ${target} as ${result.added.map(roleLabel).join(", ").toLowerCase()}${inGroup ? ", in the test group" : ""}`
         );
       }
       for (const failure of result.failed) {
@@ -576,6 +668,7 @@ function AddRolesForm({
       if (result.failed.length === 0) {
         setWho(NOBODY);
         setChosen([]);
+        setInTestGroup(false);
       } else {
         // Keep what was refused ticked, so it can be seen and corrected.
         setChosen(result.failed.map((f) => f.role));
@@ -650,6 +743,23 @@ function AddRolesForm({
               </div>
             )}
           </fieldset>
+          {testable.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="add-test-group"
+                  checked={inTestGroup}
+                  disabled={busy}
+                  onCheckedChange={(on) => setInTestGroup(on === true)}
+                  aria-describedby="add-test-group-hint"
+                />
+                <Label htmlFor="add-test-group">In the test group</Label>
+              </div>
+              <p id="add-test-group-hint" className="text-xs text-muted-foreground">
+                {TEST_GROUP_HINT}
+              </p>
+            </div>
+          )}
           <Button type="submit" disabled={!ready}>
             {busy ? (
               <Loader2 className="mr-1 h-4 w-4 animate-spin" />

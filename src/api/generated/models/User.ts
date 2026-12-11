@@ -9,4 +9,8 @@ export type User = {
   email: string;
   azure_user_id: string;
   has_completed_onboarding?: boolean;
+  /** The name from the sign-in. */
+  name?: string | null;
+  /** How the judge wants their name shown on hearing documents; null until they set it. */
+  preferred_name?: string | null;
 };

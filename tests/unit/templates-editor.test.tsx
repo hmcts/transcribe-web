@@ -141,6 +141,7 @@ const formOf = (template: AdminTemplate): AvailableTemplate => ({
     f.type === "dictated" ||
     f.type === "written" ||
     f.type === "from_list" ||
+    f.type === "same_as" ||
     f.type === "benchnotes"
       ? []
       : [
@@ -435,6 +436,7 @@ describe("TemplatesEditor", () => {
       "Text written here",
       "From a list",
       "Dictated section",
+      "Same as another box",
     ]);
     screen.getByText("Questions the judge answers");
     screen.getByText("Filled in by BenchNotes");
@@ -453,6 +455,127 @@ describe("TemplatesEditor", () => {
       source: null,
       rules: [{ field: "", answer: "", text: "Heard in {{Jurisdiction}}." }],
     });
+  });
+
+  it("prints the same as another box, which the judge is not asked for", async () => {
+    serve([UPLOADED]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    await user.click(
+      within(fields).getByRole("combobox", { name: "Type of Reference" })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Same as another box" })
+    );
+    expect(within(fields).getAllByText("Not asked")).toHaveLength(2);
+    await user.click(
+      within(fields).getByRole("combobox", {
+        name: "Box whose content Reference prints",
+      })
+    );
+    // The other boxes, not itself.
+    expect(
+      (await screen.findAllByRole("option")).map((o) => o.textContent)
+    ).toEqual(["Party1Title (Party1Title)", "Judgment text (JudgmentText)"]);
+    await user.click(
+      screen.getByRole("option", { name: "Party1Title (Party1Title)" })
+    );
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0]).toMatchObject({
+      tag: "Reference",
+      type: "same_as",
+      same_as: "Party1Title",
+      required: false,
+    });
+    // Sent only for its type: the other fields are saved as before.
+    expect(puts()[0].fields[1].same_as).toBeUndefined();
+  });
+
+  it("does not offer another Same as box to copy", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          field("Reference", {
+            type: "same_as",
+            same_as: "Party1Title",
+            required: false,
+          }),
+          field("Party1Title", {
+            type: "dropdown",
+            options: ["Claimant", "Respondent"],
+          }),
+          field("JudgmentText", {
+            label: "Judgment text",
+            type: "dictated",
+            required: false,
+          }),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    await user.click(
+      within(fields).getByRole("combobox", { name: "Type of Party1Title" })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Same as another box" })
+    );
+    await user.click(
+      within(fields).getByRole("combobox", {
+        name: "Box whose content Party1Title prints",
+      })
+    );
+    expect(
+      (await screen.findAllByRole("option")).map((o) => o.textContent)
+    ).toEqual(["Judgment text (JudgmentText)"]);
+  });
+
+  it("says so on a Same as box whose source has become a copy itself", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          field("Reference", {
+            type: "same_as",
+            same_as: "Party1Title",
+            required: false,
+          }),
+          field("Party1Title", {
+            label: "Party title",
+            type: "dropdown",
+            options: ["Claimant", "Respondent"],
+          }),
+          field("JudgmentText", {
+            label: "Judgment text",
+            type: "dictated",
+            required: false,
+          }),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    expect(within(fields).queryByRole("alert")).toBeNull();
+
+    await user.click(
+      within(fields).getByRole("combobox", { name: "Type of Party title" })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Same as another box" })
+    );
+
+    expect(
+      within(fields)
+        .getAllByRole("alert")
+        .map((a) => a.textContent)
+    ).toContain(
+      "“Party title” now prints the same as another box: choose the box it copies, or another."
+    );
   });
 
   it("chooses a question's options from a content list, and prints a part of the items chosen", async () => {

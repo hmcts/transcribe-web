@@ -688,7 +688,7 @@ function TemplateFieldsEditor({
           <p id={`${ids}-stage-hint`} className="text-xs text-muted-foreground">
             {template.stage === "live" && template.sign_off
               ? `${signedOffText(template.sign_off)}.`
-              : "Its test group: the users marked as testers there, and its administrators."}
+              : "Test: its test group (choose who is in it in Users) and its administrators."}
           </p>
         </div>
         {canShare && (
@@ -1142,6 +1142,7 @@ function fieldToSave(
     heading: printing ? f.heading || undefined : undefined,
     text_before: choice || printing ? kept(f.text_before) : undefined,
     empty_text: choice || printing ? kept(f.empty_text) : undefined,
+    same_as: f.type === "same_as" ? (f.same_as ?? "") : undefined,
   };
 }
 
@@ -1337,6 +1338,60 @@ function FieldConfiguration({
             onChange={onChange}
           />
         )}
+      </div>
+    );
+  }
+  if (field.type === "same_as") {
+    // Any other box that prints something of its own: not itself, not another copy.
+    const sources = fields.filter(
+      (o) => o.tag !== field.tag && o.type !== "same_as"
+    );
+    // The box it was set to copy has since become a copy itself, or is gone: say
+    // so here (saving would be refused), rather than show an empty choice.
+    const stale =
+      field.same_as && !sources.some((o) => o.tag === field.same_as)
+        ? fields.find((o) => o.tag === field.same_as)
+        : undefined;
+    const staleText = field.same_as
+      ? stale
+        ? stale.tag === field.tag
+          ? "It cannot print the same as itself: choose another box."
+          : `“${stale.label || stale.tag}” now prints the same as another box: choose the box it copies, or another.`
+        : sources.some((o) => o.tag === field.same_as)
+          ? null
+          : `“${field.same_as}” is not a box of this template any more: choose another.`
+      : null;
+    return (
+      <div className="space-y-1">
+        <Label htmlFor={`${hintId}-same-as`} className="text-xs">
+          Prints the same as
+        </Label>
+        <Select
+          value={field.same_as || undefined}
+          onValueChange={(v) => onChange({ same_as: v })}
+        >
+          <SelectTrigger
+            id={`${hintId}-same-as`}
+            aria-label={`Box whose content ${name} prints`}
+          >
+            <SelectValue placeholder="Choose a box" />
+          </SelectTrigger>
+          <SelectContent>
+            {sources.map((o) => (
+              <SelectItem key={o.tag} value={o.tag}>
+                {o.label || o.tag} ({o.tag})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {staleText && (
+          <p role="alert" className="text-xs text-destructive">
+            {staleText}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Not on the judge&apos;s form: it prints whatever that box prints.
+        </p>
       </div>
     );
   }

@@ -470,7 +470,7 @@ function JurisdictionEditor({
                   {stored?.stage === "live" && stored.sign_off
                     ? `${signedOffText(stored.sign_off)}.`
                     : jurisdiction
-                      ? "Draft: only its administrators. Test: its test group too. Live: everyone with a role there."
+                      ? "Draft: only its administrators. Test: its test group too (chosen in Users). Live: everyone with a role there."
                       : "A new jurisdiction starts as a draft. Add its administrators, then switch it on."}
                 </p>
               </div>

@@ -13,13 +13,24 @@ import type { JurisdictionRef } from "@/lib/access/types";
  * person chose, with no role list of its own.
  */
 
-/** `GET /api/admin/roles`: the roles the caller may assign, as `{"roles": [...]}`. */
+/** `GET /api/admin/roles`: the roles the caller may assign, as `{"roles": [...]}`,
+ * and which of them can be in a jurisdiction's test group (`tester_roles`). */
 export interface AdminRolesResponse {
   roles: string[];
+  tester_roles?: string[];
 }
 
 /** The roles the caller may assign. Throws with the API's reason if it refuses. */
 export async function fetchAdminRoles(): Promise<string[]> {
+  return (await fetchAssignableRoles()).roles;
+}
+
+/** The roles the caller may assign, and those of them that can be in a
+ * jurisdiction's test group (none from an API that does not say). */
+export async function fetchAssignableRoles(): Promise<{
+  roles: string[];
+  testerRoles: string[];
+}> {
   const body = await adminRequest<AdminRolesResponse>("/admin/roles", {
     method: "GET",
     cache: "no-store",
@@ -30,7 +41,11 @@ export async function fetchAdminRoles(): Promise<string[]> {
     // letting `undefined` reach a component that maps over it.
     throw new Error("The role list from the API was not in the expected shape");
   }
-  return roles;
+  const testers = Array.isArray(body.tester_roles) ? body.tester_roles : [];
+  return {
+    roles,
+    testerRoles: testers.filter((r) => typeof r === "string" && roles.includes(r)),
+  };
 }
 
 export interface AdminAssignment {
@@ -38,6 +53,9 @@ export interface AdminAssignment {
   /** null for a global role. */
   jurisdiction: JurisdictionRef | null;
   role: string;
+  /** In the jurisdiction's test group: sees it, and its templates, while they
+   * are at stage "test". */
+  tester?: boolean;
 }
 
 export interface AdminUser {
@@ -63,6 +81,8 @@ export interface UserQuery {
   /** Narrows the list to users holding this role, where the API supports it. The
    * caller still filters what comes back (see usersHolding). */
   role?: string;
+  /** Only those in the test group. */
+  tester?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -91,6 +111,7 @@ export async function fetchAdminUsers(
       search: query.search?.trim(),
       jurisdiction: query.jurisdiction,
       role: query.role,
+      tester: query.tester ? "true" : undefined,
       page: query.page ?? 1,
       page_size: query.pageSize ?? 25,
     })}`,
@@ -140,11 +161,12 @@ export async function fetchUsersHolding(
 /** Who gets the role: a user who has signed in, or an email (pending until they do). */
 export type AssignmentTarget = { user_id: string } | { email: string };
 
-/** `POST /api/admin/assignments` (201). */
+/** `POST /api/admin/assignments` (201). `tester`: in the jurisdiction's test group. */
 export function createAssignment(
   target: AssignmentTarget,
   jurisdiction: string | null,
-  role: string
+  role: string,
+  tester = false
 ): Promise<AdminAssignment> {
   const who =
     "user_id" in target
@@ -152,7 +174,16 @@ export function createAssignment(
       : { user_id: null, email: target.email };
   return adminRequest<AdminAssignment>(
     "/admin/assignments",
-    jsonRequest("POST", { ...who, jurisdiction, role })
+    jsonRequest("POST", { ...who, jurisdiction, role, ...(tester ? { tester } : {}) })
+  );
+}
+
+/** `PATCH /api/admin/assignments/{id}`: put a role in the jurisdiction's test
+ * group, or take it out. */
+export function setTester(id: string, tester: boolean): Promise<AdminAssignment> {
+  return adminRequest<AdminAssignment>(
+    `/admin/assignments/${encodeURIComponent(id)}`,
+    jsonRequest("PATCH", { tester })
   );
 }
 
@@ -168,13 +199,15 @@ export async function deleteAssignment(id: string): Promise<void> {
 export async function assignRoles(
   target: AssignmentTarget,
   jurisdiction: string | null,
-  roles: string[]
+  roles: string[],
+  /** The roles to put in the jurisdiction's test group as they are given. */
+  testerRoles: string[] = []
 ): Promise<{ added: string[]; failed: { role: string; message: string }[] }> {
   const added: string[] = [];
   const failed: { role: string; message: string }[] = [];
   for (const role of roles) {
     try {
-      await createAssignment(target, jurisdiction, role);
+      await createAssignment(target, jurisdiction, role, testerRoles.includes(role));
       added.push(role);
     } catch (error) {
       failed.push({
@@ -205,6 +238,8 @@ export async function reactivateUser(id: string): Promise<void> {
 export type RoleChange =
   | "assignment.added"
   | "assignment.removed"
+  | "test_group.added"
+  | "test_group.removed"
   | "user.deactivated"
   | "user.reactivated"
   | "membership.leave"
@@ -277,6 +312,10 @@ export function describeRoleChange(change: string): string {
       return "Role given";
     case "assignment.removed":
       return "Role removed";
+    case "test_group.added":
+      return "Put in the test group";
+    case "test_group.removed":
+      return "Taken out of the test group";
     case "user.deactivated":
       return "Deactivated";
     case "user.reactivated":

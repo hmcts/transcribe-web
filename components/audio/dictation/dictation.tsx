@@ -18,7 +18,8 @@ import { shouldPrepopulateLocalDemoData } from "@/lib/environment";
 import { type SectionSwitch, splitBySection } from "@/lib/section-switches";
 import { describeSpeechAlert } from "@/lib/speech-alerts";
 import { isCapturingSpeech } from "@/lib/speech-session-health";
-import cn, { getJudgeNameFromEmail } from "@/lib/utils";
+import { judgeSpeakerLabel } from "@/lib/judge-name";
+import cn from "@/lib/utils";
 import { useWording } from "@/providers/jurisdiction";
 import { useUserSettings } from "@/providers/user-settings";
 import TranscriptEditor, { type InterimPart } from "./transcript-editor";
@@ -181,10 +182,15 @@ export default function LiveDictation({
   const isListening = isCapturing;
   /** The user has asked for a session, whatever state it is actually in. */
   const isSessionRequested = session.health !== "idle";
-  const defaultSpeakerName = useMemo(() => {
-    const judgeName = user?.email ? getJudgeNameFromEmail(user.email) : "";
-    return judgeName ? `Judge ${judgeName}` : DEFAULT_SPEAKER_NAME;
-  }, [user?.email]);
+  // The name the judge saved (Your details), else "Judge" and the one from their email.
+  const defaultSpeakerName = useMemo(
+    () =>
+      judgeSpeakerLabel(
+        { email: user?.email ?? "", preferred_name: user?.preferred_name },
+        DEFAULT_SPEAKER_NAME
+      ),
+    [user?.email, user?.preferred_name]
+  );
   // Sectioned transcript state
   const [sectionedTranscript, setSectionedTranscript] =
     useState<SectionedTranscript>(() => {

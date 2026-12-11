@@ -20,6 +20,8 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
   { prefix: "/record", anyOf: ["dictation.use"], staysAfterSwitch: true },
   { prefix: "/upload", anyOf: ["dictation.use"], staysAfterSwitch: true },
   { prefix: "/speech-demo", anyOf: ["dictation.use"] },
+  // The judge's name on hearing documents: for those who record hearings.
+  { prefix: "/your-details", anyOf: ["dictation.use"], staysAfterSwitch: true },
   { prefix: "/recording", anyOf: ["recording.own"], staysAfterSwitch: true },
   { prefix: "/admin", anyOf: ["admin.access"], staysAfterSwitch: true },
   {

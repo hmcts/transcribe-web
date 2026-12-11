@@ -1,6 +1,6 @@
 "use client";
 
-import { FileAudio, HelpCircle, Menu, Mic, Shield } from "lucide-react";
+import { FileAudio, HelpCircle, Menu, Mic, Shield, UserRound } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -23,6 +23,7 @@ import {
   HEARING_RECORDINGS_HREF,
   isPathActive,
 } from "@/lib/navigation";
+import { YOUR_DETAILS_HREF } from "@/lib/judge-name";
 import { inSentence } from "@/lib/jurisdiction-wording";
 import cn from "@/lib/utils";
 import { useAccess } from "@/providers/access";
@@ -57,6 +58,8 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const showDictation =
     !hideNavLinks && dictationEnabled && can("dictation.use");
+  // The judge's name on hearing documents (Your details): for those who record.
+  const showYourDetails = !hideNavLinks && can("dictation.use");
   const showRecordings =
     !hideNavLinks && can("recording.own") && hasHearingRecordings;
   const isDecisionsActive =
@@ -189,6 +192,17 @@ export default function Header() {
               <span className="text-base">{recordingsLabel}</span>
             </Link>
           )}
+          {showYourDetails && (
+            <Link
+              href={YOUR_DETAILS_HREF}
+              className="flex h-10 items-center justify-center gap-1 rounded-md px-3 text-foreground transition-colors duration-100 hover:bg-foreground/5"
+              aria-label="Go to your details"
+              title="Go to your details"
+            >
+              <UserRound className="mr-1 size-5" />
+              <span className="text-base">Your details</span>
+            </Link>
+          )}
           {!hideNavLinks && (
             <Link
               href="/help"
@@ -278,6 +292,17 @@ export default function Header() {
                   >
                     <FileAudio className="size-4" />
                     {recordingsLabel}
+                  </Link>
+                </SheetClose>
+              )}
+              {showYourDetails && (
+                <SheetClose asChild>
+                  <Link
+                    href={YOUR_DETAILS_HREF}
+                    className="inline-flex h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-foreground/5 hover:text-accent-foreground"
+                  >
+                    <UserRound className="size-4" />
+                    Your details
                   </Link>
                 </SheetClose>
               )}
