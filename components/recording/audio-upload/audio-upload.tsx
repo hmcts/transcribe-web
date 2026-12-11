@@ -47,6 +47,7 @@ import { audioTooLargeError } from "@/lib/recording/upload-limits";
 import {
   findUploadedJob,
   RecordingUploadError,
+  type UploadHearing,
   uploadRecording,
 } from "@/lib/recording/upload-recording";
 import { useMaxUploadBytes } from "@/lib/recording/use-max-upload-bytes";
@@ -102,6 +103,11 @@ const REJECTED_REASONS: Partial<Record<UploadFailureKind, RejectedReason>> = {
 };
 
 type Inspection = { refusal: UploadFailure } | { seconds?: number };
+
+type UploadDetails = Pick<UploadHearing, "hearingDate" | "caseReference">;
+
+const sameDetails = (a: UploadDetails, b: UploadDetails) =>
+  a.hearingDate === b.hearingDate && a.caseReference === b.caseReference;
 
 // What the page learns of a chosen file before sending any of it. The length
 // is read in the browser because the API learns it only once it has the file,
@@ -164,14 +170,17 @@ export function AudioUpload({
   const formRoot = useRef<HTMLDivElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const inspection = useRef<Promise<Inspection> | null>(null);
-  // DIAAT-460: the reference of this choice of file, date and case reference,
-  // the same on every try of it, how many tries it has had, and whether one
-  // got no answer, so may have arrived.
+  // DIAAT-460: for this choice of file, a reference for each date and case
+  // reference it has been sent with, the same on every try of them, and the
+  // last reference whose answer was lost, so may have arrived.
   const sending = useRef<{
-    reference: string;
-    attempts: number;
-    answerLost?: boolean;
-  } | null>(null);
+    references: {
+      details: UploadDetails;
+      reference: string;
+      attempts: number;
+    }[];
+    lostReference?: string;
+  }>({ references: [] });
   const onUploadedNow = useRef(onUploaded);
   onUploadedNow.current = onUploaded;
   const maxRecording = describeRecordingLimit(useMaxRecordingSeconds());
@@ -201,7 +210,7 @@ export function AudioUpload({
     setCaseReference(file ? caseReferenceFromName(file.name) : "");
     setCaseReferenceError(null);
     inspection.current = null;
-    sending.current = null;
+    sending.current = { references: [] };
   }, []);
 
   const refuse = useCallback(
@@ -288,12 +297,14 @@ export function AudioUpload({
       err instanceof RecordingUploadError ? err.failure : UNAVAILABLE;
     const status = err instanceof RecordingUploadError ? err.status : undefined;
     // The reference was used in another jurisdiction: a retry needs its own.
-    if (status === 409) sending.current = null;
+    if (status === 409) {
+      sending.current.references = sending.current.references.filter(
+        (each) => each.reference !== reference
+      );
+    }
     // null: a refusal about who the user is, which the access notice shows.
     if (failure === null) return;
-    if (failure.kind === "no_answer" && sending.current) {
-      sending.current.answerLost = true;
-    }
+    if (failure.kind === "no_answer") sending.current.lostReference = reference;
     browserFailures.transferFailed({
       code:
         failure.kind === "no_answer"
@@ -312,10 +323,7 @@ export function AudioUpload({
     );
   };
 
-  const sendInspected = async (
-    file: File,
-    details: { hearingDate?: string; caseReference?: string }
-  ) => {
+  const sendInspected = async (file: File, details: UploadDetails) => {
     // A refusal is shown by inspectChosen.
     const inspected = await (inspection.current ?? inspectChosen(file));
     if ("refusal" in inspected) return;
@@ -332,20 +340,28 @@ export function AudioUpload({
     // Checked here, not after a failed send: a file that changes once all of
     // it has been sent may still have arrived.
     if ((await firstBytes(file)) === null) {
-      const lost = sending.current?.answerLost
-        ? sending.current.reference
-        : undefined;
+      const lost = sending.current.lostReference;
       refuse(file, lost ? UNREADABLE_AFTER_NO_ANSWER : UNREADABLE, lost);
       return;
     }
-    sending.current ??= { reference: randomUuid(), attempts: 0 };
-    sending.current.attempts += 1;
-    const { reference, attempts } = sending.current;
+    // By the details chosen, the date too when it is not asked for (a flag can
+    // ask for it between tries), never by what was typed: a retry of the same
+    // details with a new reference could add the recording twice.
+    let entry = sending.current.references.find((each) =>
+      sameDetails(each.details, details)
+    );
+    if (!entry) {
+      entry = { details, reference: randomUuid(), attempts: 0 };
+      sending.current.references.push(entry);
+    }
+    entry.attempts += 1;
+    const { reference, attempts } = entry;
     let job: TranscriptionJob;
     try {
       job = await uploadRecording(file, {
         hearingId,
-        ...details,
+        hearingDate: askHearingDate ? details.hearingDate : undefined,
+        caseReference: details.caseReference,
         reference,
         durationSeconds: inspected.seconds,
       });
@@ -360,10 +376,7 @@ export function AudioUpload({
 
   // Busy from the press, so that the file cannot be sent twice while its
   // inspection finishes.
-  const send = async (
-    file: File,
-    details: { hearingDate?: string; caseReference?: string }
-  ) => {
+  const send = async (file: File, details: UploadDetails) => {
     setUploading(true);
     onBusyChange?.(true);
     show(null);
@@ -464,12 +477,14 @@ export function AudioUpload({
       return;
     }
     await send(selectedFile, {
-      hearingDate: askHearingDate ? hearingDate : undefined,
+      hearingDate,
       caseReference: checked?.caseReference,
     });
   };
 
   const checking = outcome?.state === "checking";
+  // Held while it checks: the recording may have arrived with what was sent.
+  const detailsHeld = uploading || checking;
 
   return (
     <div ref={formRoot} className="space-y-4">
@@ -542,11 +557,8 @@ export function AudioUpload({
             ref={caseReferenceInput}
             type="text"
             value={caseReference}
-            onChange={(e) => {
-              setCaseReference(e.target.value);
-              sending.current = null;
-            }}
-            disabled={uploading}
+            onChange={(e) => setCaseReference(e.target.value)}
+            disabled={detailsHeld}
             autoComplete="off"
             spellCheck={false}
             aria-invalid={caseReferenceError !== null}
@@ -556,7 +568,7 @@ export function AudioUpload({
                 : caseReferenceHintId
             }
             className={cn(
-              "w-full rounded-md border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary",
+              "w-full rounded-md border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50",
               caseReferenceError ? "border-destructive" : "border-border"
             )}
           />
@@ -573,11 +585,10 @@ export function AudioUpload({
               onChange={(e) => {
                 setTypedDate(e.target.value);
                 setNamedDate(null);
-                sending.current = null;
               }}
-              disabled={uploading}
+              disabled={detailsHeld}
               aria-describedby={dateNoteId}
-              className="w-48 rounded-md border border-border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary"
+              className="w-48 rounded-md border border-border px-3 py-1.5 font-normal focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
             />
           </label>
           <p

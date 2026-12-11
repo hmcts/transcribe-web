@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
 import { SUPPORT_EMAIL } from "@/components/help/contact-support";
@@ -73,6 +73,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const audio = (name = "day2.mp3") =>
   new File(["bytes"], name, { type: "audio/mpeg" });
+// A name that gives the case reference 1234567/2024 and the date 2026-12-01.
+const recorded = () =>
+  new File(
+    ["bytes"],
+    "audiostream0000_ABC1-000-1234567-2024_2026-12-01-14.05.30.000-UTC_0.mp4",
+    { type: "video/mp4" }
+  );
 const input = () => screen.getByLabelText("Audio file input");
 const button = (name = "Transcribe a recording") =>
   screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -280,12 +287,6 @@ describe("AudioUpload date from the file name", () => {
 
 // DIAAT-459: the hearing's case reference, filled in from the file's name.
 describe("AudioUpload case reference", () => {
-  const recorded = () =>
-    new File(
-      ["bytes"],
-      "audiostream0000_ABC1-000-1234567-2024_2026-12-01-14.05.30.000-UTC_0.mp4",
-      { type: "video/mp4" }
-    );
   const field = () =>
     screen.getByLabelText("Case reference") as HTMLInputElement;
 
@@ -592,13 +593,13 @@ describe("AudioUpload refuses before sending", () => {
 describe("AudioUpload when the recording is not added", () => {
   async function failOnce(
     err: unknown,
-    props: Partial<React.ComponentProps<typeof AudioUpload>> = {}
+    props: Partial<React.ComponentProps<typeof AudioUpload>> = {},
+    file = audio()
   ) {
     mocks.uploadRecording.mockRejectedValueOnce(err);
     const user = userEvent.setup();
     const onUploaded = vi.fn();
     const view = render(<AudioUpload onUploaded={onUploaded} {...props} />);
-    const file = audio();
     await user.upload(input(), file);
     await user.click(button());
     await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalled());
@@ -687,6 +688,24 @@ describe("AudioUpload when the recording is not added", () => {
     expect(sent().reference).not.toBe(first);
   });
 
+  it("makes a new reference once the case reference changes", async () => {
+    const { user } = await failOnce(
+      new RecordingUploadError(UNAVAILABLE, 502),
+      { askCaseReference: true },
+      recorded()
+    );
+    const first = sent().reference;
+    await screen.findByRole("alert");
+
+    await user.type(screen.getByLabelText("Case reference"), "A");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(2));
+    expect(sent().caseReference).toBe("1234567/2024A");
+    expect(sent().reference).toMatch(UUID);
+    expect(sent().reference).not.toBe(first);
+  });
+
   it("makes a new reference for another file", async () => {
     const { user } = await failOnce(new RecordingUploadError(UNAVAILABLE, 502));
     const first = sent().reference;
@@ -706,6 +725,32 @@ describe("AudioUpload when the recording is not added", () => {
 
     await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(2));
     expect(sent().reference).not.toBe(first);
+  });
+
+  it("keeps the reference of other details after the API said one was used elsewhere (409)", async () => {
+    const { user } = await failOnce(
+      new RecordingUploadError(UNAVAILABLE, 502),
+      { askCaseReference: true },
+      recorded()
+    );
+    const first = sent().reference;
+    mocks.uploadRecording.mockRejectedValueOnce(
+      new RecordingUploadError(UNAVAILABLE, 409)
+    );
+
+    await user.type(screen.getByLabelText("Case reference"), "A");
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(2));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    await user.type(screen.getByLabelText("Case reference"), "{Backspace}");
+    await user.click(again);
+
+    await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(3));
+    expect(sent(-2).reference).not.toBe(first);
+    expect(sent()).toMatchObject({
+      caseReference: "1234567/2024",
+      reference: first,
+    });
   });
 
   it("shows the API's refusal of the file without a reference or Try again", async () => {
@@ -778,14 +823,16 @@ describe("AudioUpload after no answer", () => {
     });
   });
 
-  async function noAnswer() {
+  async function noAnswer(
+    props: Partial<React.ComponentProps<typeof AudioUpload>> = {},
+    file = audio()
+  ) {
     mocks.uploadRecording.mockRejectedValueOnce(
       new RecordingUploadError(NO_ANSWER, 504)
     );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onUploaded = vi.fn();
-    const view = render(<AudioUpload onUploaded={onUploaded} />);
-    const file = audio();
+    const view = render(<AudioUpload onUploaded={onUploaded} {...props} />);
     await user.upload(input(), file);
     await user.click(button());
     await screen.findByText(/Checking whether your recording arrived/);
@@ -972,15 +1019,17 @@ describe("AudioUpload after no answer", () => {
 
   // As a file moved while the server worked on all of it, whose answer was
   // then lost.
-  async function noAnswerThenUnreadable() {
-    mocks.uploadRecording.mockImplementationOnce(async (file: File) => {
-      unreadable(file);
+  async function noAnswerThenUnreadable(
+    props: Partial<React.ComponentProps<typeof AudioUpload>> = {},
+    file = audio()
+  ) {
+    mocks.uploadRecording.mockImplementationOnce(async (sentFile: File) => {
+      unreadable(sentFile);
       throw new RecordingUploadError(NO_ANSWER);
     });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onUploaded = vi.fn();
-    render(<AudioUpload onUploaded={onUploaded} />);
-    const file = audio();
+    render(<AudioUpload onUploaded={onUploaded} {...props} />);
     await user.upload(input(), file);
     await user.click(button());
     await screen.findByText(/Checking whether your recording arrived/);
@@ -1071,6 +1120,175 @@ describe("AudioUpload after no answer", () => {
     );
     expect(
       within(screen.getByRole("alert")).getByText(shortReference(reference))
+    ).toBeDefined();
+    expect(mocks.uploadRecording).toHaveBeenCalledTimes(2);
+  });
+
+  const caseReferenceField = () =>
+    screen.getByLabelText("Case reference") as HTMLInputElement;
+  const dateField = () =>
+    screen.getByLabelText("Date of the hearing") as HTMLInputElement;
+  const tryAgain = (user: UserEvent) =>
+    user.click(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: "Try again",
+      })
+    );
+
+  it("holds the date and case reference while it checks, then lets them be changed", async () => {
+    await noAnswer(
+      { askCaseReference: true, askHearingDate: true },
+      recorded()
+    );
+
+    expect(button().disabled).toBe(true);
+    expect(caseReferenceField().disabled).toBe(true);
+    expect(dateField().disabled).toBe(true);
+    await wait(180_000);
+
+    expect(caseReferenceField().disabled).toBe(false);
+    expect(dateField().disabled).toBe(false);
+  });
+
+  it.each([
+    [
+      "spaces typed at the end of the case reference",
+      (user: UserEvent) => user.type(caseReferenceField(), "  "),
+    ],
+    [
+      "a change to the case reference undone",
+      (user: UserEvent) => user.type(caseReferenceField(), "9{Backspace}"),
+    ],
+    [
+      "the date changed and changed back",
+      async () => {
+        fireEvent.change(dateField(), { target: { value: "2026-11-30" } });
+        fireEvent.change(dateField(), { target: { value: "2026-12-01" } });
+      },
+    ],
+  ])("tries again with the same reference after %s, as nothing sent has changed", async (_edit, edit) => {
+    const { user, reference } = await noAnswer(
+      { askCaseReference: true, askHearingDate: true },
+      recorded()
+    );
+
+    await wait(180_000);
+    await edit(user);
+    await tryAgain(user);
+
+    await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(2));
+    expect(sent()).toMatchObject({
+      hearingDate: "2026-12-01",
+      caseReference: "1234567/2024",
+      reference,
+    });
+  });
+
+  it("still says to look for the recording first, with its reference, once the case reference has changed and the file can no longer be read", async () => {
+    const { user, reference } = await noAnswerThenUnreadable(
+      { askCaseReference: true },
+      recorded()
+    );
+
+    await wait(180_000);
+    await user.type(caseReferenceField(), "A");
+    await tryAgain(user);
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNREADABLE_AFTER_NO_ANSWER.message
+      )
+    );
+    expect(
+      within(screen.getByRole("alert")).getByText(
+        shortReference(reference as string)
+      )
+    ).toBeDefined();
+    expect(mocks.uploadRecording).toHaveBeenCalledTimes(1);
+  });
+
+  // As when the page reads its flags again between tries.
+  it.each([
+    ["comes to be asked for", false, true],
+    ["is no longer asked for", true, false],
+  ])("tries again with the same reference when the date %s between tries", async (_change, askedFirst, askedThen) => {
+    const { user, view, onUploaded, reference } = await noAnswer(
+      { askCaseReference: true, askHearingDate: askedFirst },
+      recorded()
+    );
+    await wait(180_000);
+
+    view.rerender(
+      <AudioUpload
+        onUploaded={onUploaded}
+        askCaseReference
+        askHearingDate={askedThen}
+      />
+    );
+    await tryAgain(user);
+
+    await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(2));
+    expect(sent()).toMatchObject({
+      hearingDate: askedThen ? "2026-12-01" : undefined,
+      reference,
+    });
+  });
+
+  it("goes back to the first reference once the case reference is put back after another was tried", async () => {
+    const { user, reference } = await noAnswer(
+      { askCaseReference: true },
+      recorded()
+    );
+    await wait(180_000);
+    mocks.uploadRecording.mockRejectedValueOnce(
+      new RecordingUploadError(UNAVAILABLE, 502)
+    );
+
+    await user.type(caseReferenceField(), "A");
+    await tryAgain(user);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNAVAILABLE.message
+      )
+    );
+    const other = sent().reference;
+    await user.type(caseReferenceField(), "{Backspace}");
+    await tryAgain(user);
+
+    await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalledTimes(3));
+    expect(other).not.toBe(reference);
+    expect(sent()).toMatchObject({ caseReference: "1234567/2024", reference });
+  });
+
+  it("still says to look for the recording first, with the lost reference, after a try with another case reference was refused and the file can no longer be read", async () => {
+    const { user, reference } = await noAnswer(
+      { askCaseReference: true },
+      recorded()
+    );
+    await wait(180_000);
+    mocks.uploadRecording.mockImplementationOnce(async (sentFile: File) => {
+      unreadable(sentFile);
+      throw new RecordingUploadError(UNAVAILABLE, 502);
+    });
+
+    await user.type(caseReferenceField(), "A");
+    await tryAgain(user);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNAVAILABLE.message
+      )
+    );
+    await tryAgain(user);
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        UNREADABLE_AFTER_NO_ANSWER.message
+      )
+    );
+    expect(
+      within(screen.getByRole("alert")).getByText(
+        shortReference(reference as string)
+      )
     ).toBeDefined();
     expect(mocks.uploadRecording).toHaveBeenCalledTimes(2);
   });
