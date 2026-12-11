@@ -89,4 +89,28 @@ describe("UserSettingsProvider", () => {
     expect(result.current.user).toEqual(initial);
     expect(result.current.loading).toBe(false);
   });
+
+  it("reads the settings again when the tab is shown, as another tab may have changed them", async () => {
+    const before = { id: "u1", email: "judge@example.com", preferred_name: null } as any;
+    const after = { ...before, preferred_name: "HHJ Smith" };
+    vi.mocked(getCurrentUser).mockReset();
+    vi.mocked(getCurrentUser).mockResolvedValueOnce(before);
+
+    const { result } = renderHook(() => useUserSettings(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(before));
+
+    vi.mocked(getCurrentUser).mockResolvedValueOnce(after);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(result.current.user).toEqual(after));
+
+    // A read that fails keeps what was loaded.
+    vi.mocked(getCurrentUser).mockResolvedValueOnce(null);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(result.current.user).toEqual(after);
+  });
 });

@@ -61,14 +61,20 @@ export function UserSettingsProvider({
   }, [mayLoad]);
   // Shown again: someone else may have signed in from another tab meanwhile. The
   // relay holds its telemetry (installRelayLifecycle) until this says who it is.
+  // The settings are read again too: the judge may have changed them in another
+  // tab (Your details opens in one from Hearing Details), and the next hearing
+  // should use them. Answers already given, and transcript lines already spoken,
+  // keep what they have. A read that fails keeps what was loaded.
   useEffect(() => {
     const onShown = () => {
-      if (document.visibilityState === "visible")
-        void confirmTelemetryAccount();
+      if (document.visibilityState !== "visible") return;
+      void confirmTelemetryAccount().then((fresh) => {
+        if (mayLoad && fresh) setUser(fresh);
+      });
     };
     document.addEventListener("visibilitychange", onShown);
     return () => document.removeEventListener("visibilitychange", onShown);
-  }, []);
+  }, [mayLoad]);
 
   const updateUserSettings = useCallback(async (updates: Partial<User>) => {
     setLoading(true);
