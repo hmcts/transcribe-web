@@ -26,6 +26,11 @@ function shown(value: string | undefined): string {
     : value;
 }
 
+/** The years the calendar offers: far enough back for a date of birth, and
+ * ahead for a hearing date (DIAAT-340). */
+const FIRST_YEAR = 1900;
+const YEARS_AHEAD = 10;
+
 /** The value for what was typed: the day, else the text as typed, else nothing. */
 function typedValue(text: string): string | undefined {
   return text.trim() ? (parseTypedDate(text) ?? text) : undefined;
@@ -64,6 +69,7 @@ export function DateInput({
     );
   }, [value]);
   const day = value && isIsoDate(value) ? value : undefined;
+  const lastYear = new Date().getFullYear() + YEARS_AHEAD;
 
   return (
     <div className="flex gap-2">
@@ -112,6 +118,15 @@ export function DateInput({
             mode="single"
             selected={day ? new Date(`${day}T00:00:00`) : undefined}
             defaultMonth={day ? new Date(`${day}T00:00:00`) : undefined}
+            // A month and a year to jump to (a date of birth in 2000 is one
+            // choice, not three hundred clicks back), as well as the arrows.
+            captionLayout="dropdown"
+            startMonth={new Date(FIRST_YEAR, 0)}
+            endMonth={new Date(lastYear, 11)}
+            labels={{
+              labelMonthDropdown: () => `${label}: month`,
+              labelYearDropdown: () => `${label}: year`,
+            }}
             aria-label={`${label} calendar`}
             onSelect={(date) => {
               if (!date) return;

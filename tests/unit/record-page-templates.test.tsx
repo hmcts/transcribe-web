@@ -1320,4 +1320,30 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
       await screen.findByRole("dialog", { name: "Hearing date calendar" })
     ).toBeTruthy();
   });
+
+  it("jumps to a month and year from the calendar, and fills the field as DD/MM/YYYY (DIAAT-340)", async () => {
+    const user = userEvent.setup();
+    await renderPage([CASE_DETAILS]);
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Choose Hearing date from a calendar",
+      })
+    );
+    const calendar = await screen.findByRole("dialog", { name: "Hearing date calendar" });
+    const year = within(calendar).getByRole("combobox", { name: "Hearing date: year" });
+    const years = within(year).getAllByRole("option").map((o) => Number(o.textContent));
+    expect(years[0]).toBe(1900);
+    expect(years.at(-1)).toBe(new Date().getFullYear() + 10);
+    await user.selectOptions(year, "2000");
+    await user.selectOptions(
+      within(calendar).getByRole("combobox", { name: "Hearing date: month" }),
+      "2"
+    );
+    await user.click(within(calendar).getByRole("button", { name: /March 15th, 2000/ }));
+
+    const date = screen.getByRole("textbox", { name: /Hearing date/ }) as HTMLInputElement;
+    expect(date.value).toBe("15/03/2000");
+    expect(screen.queryByRole("dialog", { name: "Hearing date calendar" })).toBeNull();
+  });
 });
