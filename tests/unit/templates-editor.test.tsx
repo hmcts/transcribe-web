@@ -535,6 +535,49 @@ describe("TemplatesEditor", () => {
     ).toEqual(["Judgment text (JudgmentText)"]);
   });
 
+  it("says so on a Same as box whose source has become a copy itself", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          field("Reference", {
+            type: "same_as",
+            same_as: "Party1Title",
+            required: false,
+          }),
+          field("Party1Title", {
+            label: "Party title",
+            type: "dropdown",
+            options: ["Claimant", "Respondent"],
+          }),
+          field("JudgmentText", {
+            label: "Judgment text",
+            type: "dictated",
+            required: false,
+          }),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    expect(within(fields).queryByRole("alert")).toBeNull();
+
+    await user.click(
+      within(fields).getByRole("combobox", { name: "Type of Party title" })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Same as another box" })
+    );
+
+    expect(
+      within(fields)
+        .getAllByRole("alert")
+        .map((a) => a.textContent)
+    ).toContain(
+      "“Party title” now prints the same as another box: choose the box it copies, or another."
+    );
+  });
+
   it("chooses a question's options from a content list, and prints a part of the items chosen", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();

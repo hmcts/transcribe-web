@@ -1346,6 +1346,21 @@ function FieldConfiguration({
     const sources = fields.filter(
       (o) => o.tag !== field.tag && o.type !== "same_as"
     );
+    // The box it was set to copy has since become a copy itself, or is gone: say
+    // so here (saving would be refused), rather than show an empty choice.
+    const stale =
+      field.same_as && !sources.some((o) => o.tag === field.same_as)
+        ? fields.find((o) => o.tag === field.same_as)
+        : undefined;
+    const staleText = field.same_as
+      ? stale
+        ? stale.tag === field.tag
+          ? "It cannot print the same as itself: choose another box."
+          : `“${stale.label || stale.tag}” now prints the same as another box: choose the box it copies, or another.`
+        : sources.some((o) => o.tag === field.same_as)
+          ? null
+          : `“${field.same_as}” is not a box of this template any more: choose another.`
+      : null;
     return (
       <div className="space-y-1">
         <Label htmlFor={`${hintId}-same-as`} className="text-xs">
@@ -1369,6 +1384,11 @@ function FieldConfiguration({
             ))}
           </SelectContent>
         </Select>
+        {staleText && (
+          <p role="alert" className="text-xs text-destructive">
+            {staleText}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           Not on the judge&apos;s form: it prints whatever that box prints.
         </p>
