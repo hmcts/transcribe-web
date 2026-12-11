@@ -3,8 +3,8 @@
  *
  * - `ui.error`: a client-side error caught by the error page (`render`), by
  *   `window.onerror` or as an unhandled promise rejection. Only the error's class
- *   name, where it was caught, the route (IDs replaced) and the Next.js digest:
- *   never its message or stack, which can quote page content.
+ *   name, where it was caught, the page's route (or `/:not-found`) and the
+ *   Next.js digest: never its message or stack, which can quote page content.
  * - `upload.transfer_failed`: a dictation upload the browser could not send to
  *   storage after its retries, or a hearing recording /api/upload did not add
  *   (DIAAT-460).

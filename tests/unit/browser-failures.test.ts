@@ -9,7 +9,7 @@ import {
 
 const CONTENT = "the appellant " + "said";
 
-function setup(path = "/transcriptions/6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f") {
+function setup(path = "/recording/jobs/6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f") {
   const events: RelayEvent[] = [];
   const relay = {
     emit: (e: RelayEvent) => events.push(e),
@@ -39,7 +39,7 @@ describe("client errors (ui.error)", () => {
         attributes: {
           "ui.error_type": "TypeError",
           "ui.error_source": "render",
-          "page.route": "/transcriptions/:id",
+          "page.route": "/recording/jobs/:id",
           "next.error.digest": "1234567890",
         },
       },

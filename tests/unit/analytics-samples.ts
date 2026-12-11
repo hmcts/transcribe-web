@@ -9,7 +9,7 @@ const TID = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
 
 // Typed: adding an event to EventPropertiesMap without a sample fails type-checking.
 export const SAMPLES: { [E in AnalyticsEventName]: EventPropertiesMap[E] } = {
-  $pageview: { $current_url: `/transcriptions/${TID}` },
+  $pageview: { $current_url: `/recording/jobs/${TID}` },
   transcription_started: {
     file_type: "video/webm;codecs=vp9,opus",
     source: "backup_retry",

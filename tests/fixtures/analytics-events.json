@@ -2,7 +2,7 @@
   {
     "name": "page.viewed",
     "attributes": {
-      "page.route": "/transcriptions/:id"
+      "page.route": "/recording/jobs/:id"
     }
   },
   {

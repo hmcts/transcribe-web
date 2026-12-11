@@ -91,21 +91,24 @@ describe("no personal or free-text data", () => {
     expect(emitted[1].attributes?.["file.type"]).toBe("audio/webm");
   });
 
-  it("normalises page routes: IDs replaced, no query string or fragment", () => {
+  it("gives page routes as the app's pages have them: IDs replaced, no query string or fragment", () => {
     expect(
       normaliseRoute(
-        "/transcriptions/6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f?tab=minutes#x"
+        "/recording/jobs/6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f?tab=minutes#x"
       )
-    ).toBe("/transcriptions/:id");
+    ).toBe("/recording/jobs/:id");
+    expect(normaliseRoute("https://app.example/record?case=123")).toBe(
+      "/record"
+    );
     expect(normaliseRoute("https://app.example/Record/123")).toBe(
-      "/record/:id"
+      "/:not-found"
     );
     track("$pageview", {
-      $current_url: "/transcriptions/6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      $current_url: "/recording/jobs/6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
     });
     expect(emitted[0]).toEqual({
       name: "page.viewed",
-      attributes: { "page.route": "/transcriptions/:id" },
+      attributes: { "page.route": "/recording/jobs/:id" },
     });
   });
 

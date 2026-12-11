@@ -396,6 +396,43 @@ describe("unsent events on a shared computer", () => {
     expect(relay.pending).toBe(0);
     expect(data.has(UNSENT_STORAGE_KEY)).toBe(false);
   });
+
+  it("kept by an earlier version are sent with the page's route, not what was typed into its address", async () => {
+    const { data, storage } = memoryStorage();
+    data.set(
+      unsentStorageKey("judge-a"),
+      JSON.stringify([
+        {
+          name: "page.viewed",
+          attributes: { "page.route": "/hearings/pa-05217-2025" },
+        },
+        {
+          name: "ui.error",
+          attributes: {
+            "ui.error_type": "TypeError",
+            "page.route": "/recording/jobs/pa-05217-2025",
+          },
+        },
+      ])
+    );
+    const fetchImpl = vi.fn().mockResolvedValue(response(202));
+    const relay = new TelemetryRelay({ fetchImpl, storage: () => storage });
+    relay.setAccount("judge-a");
+    await relay.flush();
+
+    expect(sentBodies(fetchImpl)).toEqual([
+      [
+        { name: "page.viewed", attributes: { "page.route": "/:not-found" } },
+        {
+          name: "ui.error",
+          attributes: {
+            "ui.error_type": "TypeError",
+            "page.route": "/recording/jobs/:id",
+          },
+        },
+      ],
+    ]);
+  });
 });
 
 describe("events of one account never go under another's session", () => {
