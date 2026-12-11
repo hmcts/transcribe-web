@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { getCurrentUser, updateCurrentUser } from "@/lib/database";
@@ -38,6 +39,10 @@ export function UserSettingsProvider({
   // known the call is made as before.
   const { me, can } = useAccess();
   const mayLoad = me === null || can("app.access");
+  // Each read or save of the settings is numbered: only the latest may set them,
+  // so a slow read that ends after a newer one (or after a save) cannot put back
+  // what it read.
+  const generation = useRef(0);
 
   useEffect(() => {
     // Load user settings on mount. The same lookup tells the telemetry relay who
@@ -52,12 +57,16 @@ export function UserSettingsProvider({
       telemetryRelay.finishAccountCheck(check, null);
       return;
     }
+    const mine = ++generation.current;
     getCurrentUser()
       .then((u) => {
-        setUser(u);
+        if (mine === generation.current) setUser(u);
         telemetryRelay.finishAccountCheck(check, u?.id ? String(u.id) : null);
       })
       .finally(() => setLoading(false));
+    return () => {
+      generation.current += 1;
+    };
   }, [mayLoad]);
   // Shown again: someone else may have signed in from another tab meanwhile. The
   // relay holds its telemetry (installRelayLifecycle) until this says who it is.
@@ -68,21 +77,29 @@ export function UserSettingsProvider({
   useEffect(() => {
     const onShown = () => {
       if (document.visibilityState !== "visible") return;
+      const mine = ++generation.current;
       void confirmTelemetryAccount().then((fresh) => {
-        if (mayLoad && fresh) setUser(fresh);
+        if (mayLoad && fresh && mine === generation.current) setUser(fresh);
       });
     };
     document.addEventListener("visibilitychange", onShown);
-    return () => document.removeEventListener("visibilitychange", onShown);
+    return () => {
+      document.removeEventListener("visibilitychange", onShown);
+      generation.current += 1;
+    };
   }, [mayLoad]);
 
   const updateUserSettings = useCallback(async (updates: Partial<User>) => {
     setLoading(true);
+    // A read already under way has what was there before this save: not to be used.
+    generation.current += 1;
     try {
       const updated = await updateCurrentUser(updates);
       // Not saved: keep the user as they were (null would sign them out of every
       // setting), and say so to the caller.
       if (!updated) throw new Error("Your details could not be saved. Try again.");
+      // Saved: what the API now holds. A read started meanwhile may predate it.
+      generation.current += 1;
       setUser(updated);
       return updated;
     } finally {

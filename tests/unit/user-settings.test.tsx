@@ -113,4 +113,41 @@ describe("UserSettingsProvider", () => {
     });
     expect(result.current.user).toEqual(after);
   });
+
+  it("never lets a slow read put back older details over a newer read or a save", async () => {
+    const loaded = { id: "u1", email: "judge@example.com", preferred_name: "Old" } as any;
+    vi.mocked(getCurrentUser).mockReset();
+    vi.mocked(getCurrentUser).mockResolvedValueOnce(loaded);
+    const { result } = renderHook(() => useUserSettings(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(loaded));
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+
+    // Two reads, the first slower: it ends last, with what it read before.
+    let endFirst: (u: any) => void = () => undefined;
+    vi.mocked(getCurrentUser)
+      .mockImplementationOnce(() => new Promise((resolve) => { endFirst = resolve; }))
+      .mockResolvedValueOnce({ ...loaded, preferred_name: "Newer" });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(result.current.user?.preferred_name).toBe("Newer"));
+    await act(async () => endFirst({ ...loaded, preferred_name: "Old" }));
+    expect(result.current.user?.preferred_name).toBe("Newer");
+
+    // A read under way when a save is made ends after it: the save stands.
+    let endRead: (u: any) => void = () => undefined;
+    vi.mocked(getCurrentUser).mockImplementationOnce(
+      () => new Promise((resolve) => { endRead = resolve; })
+    );
+    vi.mocked(updateCurrentUser).mockResolvedValueOnce({ ...loaded, preferred_name: "Saved" });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {
+      await result.current.updateUserSettings({ preferred_name: "Saved" });
+    });
+    await act(async () => endRead({ ...loaded, preferred_name: "Newer" }));
+    expect(result.current.user?.preferred_name).toBe("Saved");
+  });
 });
