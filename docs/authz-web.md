@@ -159,6 +159,7 @@ that are nobody's material render in any state.
 | Admin tab Jurisdictions | `jurisdictions.manage` or `jurisdiction.create` (settings: `jurisdictions.manage`; Add jurisdiction: `jurisdiction.create`; Administrators of a jurisdiction: `jurisdiction_admin.assign`, which only a super administrator holds). A system administrator has none of them, so no Jurisdictions tab (DIAAT-403) |
 | Admin tab Super administrators | `jurisdiction_super_admin.assign` |
 | Admin tab Feature flags | `feature_flags.manage` |
+| Admin tab Feedback | `feedback.read` (DIAAT-461) |
 | Recording "History" | `recording.audit.read` |
 | Home page, dictation list loading | `app.access`, `dictation.use` |
 
@@ -166,7 +167,7 @@ that are nobody's material render in any state.
 
 What each role sees, as the API's permissions for it make the screens above show:
 
-| Role (acting in it) | Dictation, Recordings | Document Content | Templates | Users | Approvals | Jurisdictions | User accounts | Super administrators, Feature flags | Request access |
+| Role (acting in it) | Dictation, Recordings | Document Content | Templates | Users | Approvals | Jurisdictions | User accounts | Super administrators, Feature flags, Feedback | Request access |
 |---|---|---|---|---|---|---|---|---|---|
 | Judge | yes | | | | | | | | yes |
 | Legal text manager | | yes | | | | | | | yes |
@@ -297,6 +298,10 @@ A role change reaches the person at their next token re-mint, so the screens say
   screen gives roles in one jurisdiction and never offers this role.
 * **Feature flags** (`feature-flags-panel.tsx`, `GET/PUT /api/admin/feature-flags`):
   a switch per flag; shows what the API stored, last changed by whom.
+* **Feedback** (`feedback-panel.tsx`, `GET /api/admin/feedback`, DIAAT-461): what
+  people sent from the Feedback button, newest first, by kind with each kind's count,
+  for as long as the API keeps it (`FEEDBACK_RETENTION_DAYS`). A recording plays in a
+  dialog from `GET /api/admin/feedback/{id}/recording`, which audits each play.
 
 The two screens that list holders of one role ask `GET /api/admin/users` with
 `role=` and keep only the matching assignments themselves, reading pages of 100
@@ -443,7 +448,7 @@ session lives in the dev server's memory: restarting `yarn dev` signs everyone o
 | `jadmin-iac`, `jadmin-et` | administrator of IAC / ET | Admin: Templates, Users, Approvals; no Jurisdictions, no Document Content |
 | `legal-iac` | legal text manager in IAC | Admin: Document Content (editable); nothing else |
 | `jsuper` | super administrator (global) | Admin: Jurisdictions (settings and screen wording, add one, appoint administrators, Add me), User accounts (deactivate, reactivate, role history); nothing else |
-| `sysadmin` | none (system administrator) | Admin: Super administrators, Feature flags |
+| `sysadmin` | none (system administrator) | Admin: Super administrators, Feature flags, Feedback |
 | `no-role` | none | "You do not have access yet" with the request form |
 
 **4. Things to try**

@@ -42,6 +42,7 @@ export const PERMISSIONS = [
   "feature_flags.manage",
   "system.settings",
   "security.alert_test",
+  "feedback.read",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

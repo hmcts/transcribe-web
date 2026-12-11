@@ -70,6 +70,7 @@ const SYSADMIN: Permission[] = [
   "system.settings",
   "security.alert_test",
   "jurisdiction_super_admin.assign",
+  "feedback.read",
 ];
 
 const USER = { id: "u-1", email: "someone@localhost.test", name: "Some One" };
