@@ -14,6 +14,8 @@ export const JUDGE_STATE = `${STATE_DIR}/judge.json`;
 
 export const SESSION_COOKIE = "transcribe_session";
 export const PREVIEW_USER_EMAIL = "preview-user@preview.platform.hmcts.net";
+/** Saved by the setup, so the record page does not ask the preview user for a name. */
+export const PREVIEW_JUDGE_NAME = "Judge Preview";
 
 // The chooser's buttons for the preview user, who holds every role.
 export const AS_JUDGE = "Immigration and Asylum Chamber as judge";
