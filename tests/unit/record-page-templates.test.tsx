@@ -1315,6 +1315,36 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     });
   });
 
+  it("clears a date copy's error once its question's date is corrected", async () => {
+    signedIn.user = { email: "DDJ.Gareth.McMahon@ejudiciary.net" };
+    const user = userEvent.setup();
+    await renderPage([
+      {
+        ...CASE_DETAILS,
+        fields: [
+          ...CASE_DETAILS.fields,
+          {
+            tag: "DateAgain",
+            label: "Date again",
+            type: "date",
+            required: false,
+            options: [],
+            same_as: "HearingDate",
+          },
+        ],
+      },
+    ]);
+    const date = await screen.findByRole("textbox", { name: /Hearing date/ });
+    await user.type(date, "99/99/2026");
+    await user.click(screen.getByRole("button", { name: /submit hearing/i }));
+    expect(screen.getByText("Enter Date again as DD/MM/YYYY, for example 27/03/2026")).toBeTruthy();
+
+    await user.clear(date);
+    await user.type(date, "27/03/2026");
+    // The copy follows the corrected date: what the submit said of it no longer holds.
+    expect(screen.queryByText("Enter Date again as DD/MM/YYYY, for example 27/03/2026")).toBeNull();
+  });
+
   it("asks a judge who has not saved a name how it should appear, the first time they record", async () => {
     signedIn.user = { email: "DDJ.Gareth.McMahon@ejudiciary.net", preferred_name: null };
     await renderPage([CASE_DETAILS]);
