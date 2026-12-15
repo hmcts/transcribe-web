@@ -1361,6 +1361,7 @@ function FieldConfiguration({
           ? null
           : `“${field.same_as}” is not a box of this template any more: choose another.`
       : null;
+    const copied = sources.find((o) => o.tag === field.same_as);
     return (
       <div className="space-y-1">
         <Label htmlFor={`${hintId}-same-as`} className="text-xs">
@@ -1390,7 +1391,9 @@ function FieldConfiguration({
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Not on the judge&apos;s form: it prints whatever that box prints.
+          {copied && isAsked(copied.type)
+            ? `On the judge's form too, under its own title: it starts with the answer to “${copied.label || copied.tag}”, and the judge can change it. Left empty, it prints the same as that box.`
+            : "Not on the judge's form: it prints whatever that box prints."}
         </p>
       </div>
     );
