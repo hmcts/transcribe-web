@@ -12,6 +12,7 @@
  * | `user_deactivated` | 403    | the account was deactivated since sign-in                   |
  * | `dictation_disabled` | 403  | dictation was switched off: read the flag again             |
  * | `feedback_reports_disabled` | 403 | reports from inside BenchNotes were switched off: read the flags again |
+ * | `hearing_assistant_disabled` | 403 | Ask about this hearing was switched off: read the flags again |
  */
 
 export const CONTEXT_CHANGED = "context_changed";
@@ -19,6 +20,7 @@ export const CONTEXT_REQUIRED = "context_required";
 export const USER_DEACTIVATED = "user_deactivated";
 export const DICTATION_DISABLED = "dictation_disabled";
 export const FEEDBACK_REPORTS_DISABLED = "feedback_reports_disabled";
+export const HEARING_ASSISTANT_DISABLED = "hearing_assistant_disabled";
 
 /** The refusal's machine-readable code, from `{code}` or `{detail: {code}}`. */
 export function refusalCodeIn(body: unknown): string | undefined {

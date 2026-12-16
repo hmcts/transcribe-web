@@ -1,0 +1,323 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
+import type { TranscriptionJob } from "@/lib/recording/types";
+import { answerResponse, apiSource, fakeMediaQueries } from "../ask-fixtures";
+import { hearingOf } from "../hearing-fixtures";
+
+// DIAAT-531 to 534: Ask beside a hearing's page, behind hearing_assistant, and
+// the passages its answers cite, gone to and played on the page.
+
+let ask = true;
+vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/runtime-flags")>()),
+  useHearingAssistant: () => ask,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("@/lib/recording/audio-duration", () => ({
+  readAudioDurationSeconds: vi.fn().mockResolvedValue(undefined),
+}));
+
+function job(id: string): TranscriptionJob {
+  return {
+    id,
+    caseReference: "PA/00001/2026",
+    tribunal: "First-tier Tribunal",
+    audioFileName: `${id}.mp3`,
+    uploadedAt: "2026-11-10T09:00:00Z",
+    status: "COMPLETED",
+    segments: [
+      {
+        id: `${id}-s1`,
+        speaker: "Judge",
+        speakerColor: "#000000",
+        text: `Opened on ${id}.`,
+        startTime: 3,
+        duration: 5,
+      },
+      {
+        id: `${id}-s2`,
+        speaker: "Appellant",
+        speakerColor: "#111111",
+        text: `Answered on ${id}.`,
+        startTime: 20,
+        duration: 5,
+      },
+    ],
+    accuracy: {
+      confidenceScore: 90,
+      wordsTranscribed: 100,
+      lowConfidenceCount: 0,
+      confidenceThreshold: 85,
+      hasCorrections: false,
+      hasBaseline: false,
+    },
+  };
+}
+
+const TWO_DAYS = () => hearingOf([job("day-1"), job("day-2")]);
+
+let fetchMock: ReturnType<typeof vi.fn>;
+let answer: () => Response;
+
+const audioOf = (container: HTMLElement) =>
+  container.querySelector("audio") as HTMLAudioElement;
+
+function loadAudio(container: HTMLElement) {
+  const audio = audioOf(container);
+  Object.defineProperty(audio, "duration", { value: 600, configurable: true });
+  fireEvent(audio, new Event("loadedmetadata"));
+}
+
+const rowOf = (segmentId: string) =>
+  document.getElementById(segmentId) as HTMLElement;
+
+// jsdom does not play: each <audio> here plays and pauses as it is told.
+function playAudio() {
+  const playing = new WeakSet<HTMLMediaElement>();
+  const spies = [
+    vi
+      .spyOn(HTMLMediaElement.prototype, "paused", "get")
+      .mockImplementation(function (this: HTMLMediaElement) {
+        return !playing.has(this);
+      }),
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      if (!playing.has(this)) {
+        playing.add(this);
+        this.dispatchEvent(new Event("play"));
+      }
+      return Promise.resolve();
+    }),
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      if (playing.delete(this)) this.dispatchEvent(new Event("pause"));
+    }),
+  ];
+  return {
+    playing: (audio: HTMLMediaElement) => playing.has(audio),
+    restore: () => {
+      for (const spy of spies) spy.mockRestore();
+    },
+  };
+}
+
+async function askAbout(question: string) {
+  const box = screen.getByRole("textbox", {
+    name: "Your question about this hearing",
+  });
+  fireEvent.change(box, { target: { value: question } });
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+  });
+  await screen.findByRole("heading", { name: /^\d+ sources?$/ });
+}
+
+beforeEach(() => {
+  ask = true;
+  fakeMediaQueries({ "(min-width: 1280px)": true });
+  answer = () => answerResponse(["Opened [1]."], [apiSource(1)]);
+  fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+    String(input).endsWith("/ask")
+      ? answer()
+      : { ok: true, status: 200, json: () => Promise.resolve({}) }
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.documentElement.style.removeProperty("--ask-width");
+});
+
+describe("Ask on a hearing's page", () => {
+  it("isn't there while hearing_assistant is off", () => {
+    ask = false;
+
+    render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+
+    expect(screen.queryByText("Ask about this hearing")).toBeNull();
+  });
+
+  it("is beside the hearing while it's on, about this hearing", async () => {
+    render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+
+    const panel = screen.getByRole("complementary", {
+      name: "Ask about this hearing",
+    });
+    expect(panel.textContent).toContain(
+      "Answers come only from the transcript of PA/00001/2026."
+    );
+
+    await askAbout("What was opened?");
+
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe(
+      "/api/hearings/day-1/ask"
+    );
+  });
+
+  it("goes to a passage of another day: the player and the sidebar on that day, the passage in view and marked, not playing", async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [4]."],
+        [
+          apiSource(4, {
+            day_id: "day-2",
+            segment_id: "day-2-s2",
+            start_time: 20,
+            speaker: "Appellant",
+          }),
+        ]
+      );
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      await askAbout("What was answered?");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go to passage at 0:20 (source 1)" })
+      );
+
+      expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-2");
+      expect(screen.getByText("Day 2", { selector: "aside p" })).toBeDefined();
+      loadAudio(container);
+      expect(audioOf(container).currentTime).toBe(20);
+      expect(audio.playing(audioOf(container))).toBe(false);
+      await waitFor(() =>
+        expect(within(rowOf("day-2-s2")).getByText("From Ask")).toBeDefined()
+      );
+      expect(screen.getAllByText("From Ask")).toHaveLength(1);
+      expect(
+        vi.mocked(Element.prototype.scrollIntoView).mock.contexts
+      ).toContain(rowOf("day-2-s2"));
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("plays from a passage of the day being played at once", async () => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+
+      expect(audioOf(container).currentTime).toBe(3);
+      expect(audio.playing(audioOf(container))).toBe(true);
+      expect(within(rowOf("day-1-s1")).getByText("From Ask")).toBeDefined();
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("plays from a passage of another day once that day's audio loads", async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [2]."],
+        [
+          apiSource(2, {
+            day_id: "day-2",
+            segment_id: "day-2-s2",
+            start_time: 20,
+          }),
+        ]
+      );
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was answered?");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:20 (source 1)" })
+      );
+      expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-2");
+      loadAudio(container);
+
+      expect(audioOf(container).currentTime).toBe(20);
+      await waitFor(() => expect(audio.playing(audioOf(container))).toBe(true));
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("marks the passage that holds a cited time when the cited one has since been combined into another", async () => {
+    answer = () =>
+      answerResponse(
+        ["Opened [1]."],
+        [apiSource(1, { segment_id: "combined-away", start_time: 5 })]
+      );
+    render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+    await askAbout("What was opened?");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:05 (source 1)" })
+    );
+
+    await waitFor(() =>
+      expect(within(rowOf("day-1-s1")).getByText("From Ask")).toBeDefined()
+    );
+  });
+
+  it("goes to the same passage again, in view again", async () => {
+    render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+    await askAbout("What was opened?");
+    const goTo = screen.getByRole("button", {
+      name: "Go to passage at 0:03 (source 1)",
+    });
+    const scrolledToRow = () =>
+      vi
+        .mocked(Element.prototype.scrollIntoView)
+        .mock.contexts.filter((context) => context === rowOf("day-1-s1"))
+        .length;
+
+    fireEvent.click(goTo);
+    await waitFor(() => expect(scrolledToRow()).toBe(1));
+    fireEvent.click(goTo);
+
+    await waitFor(() => expect(scrolledToRow()).toBe(2));
+  });
+
+  it("does nothing for a passage of a day the page doesn't have", async () => {
+    answer = () =>
+      answerResponse(
+        ["Opened [1]."],
+        [apiSource(1, { day_id: "a-deleted-day", segment_id: "x" })]
+      );
+    const { container } = render(
+      <HearingDetailView initialHearing={TWO_DAYS()} />
+    );
+    await askAbout("What was opened?");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+    );
+
+    expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-1");
+    expect(screen.queryByText("From Ask")).toBeNull();
+  });
+});
