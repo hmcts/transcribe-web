@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { askAboutHearing, BackendApiError } from "@/lib/recording/api-client";
 import { getBackendAuthContext } from "@/lib/recording/auth-utils";
 import { identityRefusalResponse } from "@/lib/recording/identity-refusal";
+import { unauthenticated } from "@/lib/recording/raw-upload";
 
 interface RouteContext {
   params: Promise<{ hearingId: string }>;
@@ -22,27 +23,26 @@ const CANT_ASK = "You can't ask about this hearing.";
  * sent as application/octet-stream: Front Door's WAF reads a JSON body and
  * blocks free text that looks like code. A browser that stops reading stops
  * the answer at the API. Nothing the API says about a refusal reaches the
- * browser, and the question is never logged.
+ * browser, and the question is never logged. The proxy doesn't run here
+ * (proxy.ts), so that Next doesn't buffer the body: the session is checked
+ * first, before any of it is read.
  */
 export async function POST(request: NextRequest, { params }: RouteContext) {
+  const auth = await getBackendAuthContext(request);
+  const denied = unauthenticated(auth);
+  if (denied) return closed(denied);
   const { hearingId } = await params;
   if (!UUID.test(hearingId)) {
-    return NextResponse.json(NOT_FOUND, { status: 404 });
+    return closed(NextResponse.json(NOT_FOUND, { status: 404 }));
   }
   const body = await bodyWithinTheLimit(request);
   if (body === null) {
-    // Closed: the rest of the body is never read, so the connection can't
-    // carry another request.
-    return NextResponse.json(
-      { error: NO_QUESTION },
-      { status: 413, headers: { Connection: "close" } }
-    );
+    return closed(NextResponse.json({ error: NO_QUESTION }, { status: 413 }));
   }
   const question = questionIn(body);
   if (question === null) {
     return NextResponse.json({ error: NO_QUESTION }, { status: 400 });
   }
-  const auth = await getBackendAuthContext(request);
   try {
     const answer = await askAboutHearing(
       hearingId,
@@ -97,6 +97,15 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
     return NextResponse.json({ error: NOT_ASKED }, { status: 502 });
   }
+}
+
+/**
+ * A response sent before the body is read in full, closing the connection:
+ * the rest of the body would otherwise hold up the next request on it.
+ */
+function closed(response: NextResponse): NextResponse {
+  response.headers.set("Connection", "close");
+  return response;
 }
 
 /**

@@ -78,12 +78,30 @@ async function route() {
   return (await import("@/app/api/hearings/[hearingId]/ask/route")).POST;
 }
 
+async function seedSession(id: string, appToken: string) {
+  const { writeSession } = await import("@/lib/auth/session-store");
+  await writeSession(id, {
+    idToken: "entra-id-token",
+    appToken,
+    appTokenExpiresAt: Date.now() + 5 * 60 * 1000,
+    idTokenExpiresAt: Date.now() + 60 * 60 * 1000,
+    user: {
+      oid: "oid-1",
+      name: "Judge",
+      email: "judge@example.test",
+      roles: [],
+    },
+    createdAt: Date.now(),
+  });
+}
+
 beforeEach(() => {
   mockAskAboutHearing.mockReset();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("POST /api/hearings/[hearingId]/ask", () => {
@@ -286,12 +304,66 @@ describe("POST /api/hearings/[hearingId]/ask", () => {
     expect(mockAskAboutHearing).not.toHaveBeenCalled();
   });
 
-  it("answers 404 for an id that is not a hearing's, without calling the API", async () => {
-    const POST = await route();
+  describe("with login enabled (AUTH_ENABLED=true)", () => {
+    // The proxy does not run on this route (proxy.ts), so the route gives
+    // the 401 the proxy gives other /api/* requests without a session.
+    it("answers 401 without a session, before reading the body or calling the API, and closes the connection", async () => {
+      vi.stubEnv("AUTH_ENABLED", "true");
+      const POST = await route();
+      const request = asked(QUESTION);
 
-    const response = await POST(asked(QUESTION), context("../jobs"));
+      const response = await POST(request, context());
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get("connection")).toBe("close");
+      expect(request.bodyUsed).toBe(false);
+      expect(mockAskAboutHearing).not.toHaveBeenCalled();
+    });
+
+    it("answers 401 for a session cookie with no session behind it", async () => {
+      vi.stubEnv("AUTH_ENABLED", "true");
+      const POST = await route();
+
+      const response = await POST(
+        post(JSON.stringify({ question: QUESTION }), {
+          cookie: "transcribe_session=unknown",
+        }),
+        context()
+      );
+
+      expect(response.status).toBe(401);
+      expect(mockAskAboutHearing).not.toHaveBeenCalled();
+    });
+
+    it("asks with the session's token", async () => {
+      vi.stubEnv("AUTH_ENABLED", "true");
+      await seedSession("sess-ask", "app-token");
+      mockAskAboutHearing.mockResolvedValue(streamed(ANSWER));
+      const POST = await route();
+
+      const response = await POST(
+        post(JSON.stringify({ question: QUESTION }), {
+          cookie: "transcribe_session=sess-ask",
+        }),
+        context()
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockAskAboutHearing.mock.calls[0][2]).toMatchObject({
+        bearerToken: "app-token",
+      });
+    });
+  });
+
+  it("answers 404 for an id that is not a hearing's, without reading the body or calling the API", async () => {
+    const POST = await route();
+    const request = asked(QUESTION);
+
+    const response = await POST(request, context("../jobs"));
 
     expect(response.status).toBe(404);
+    expect(response.headers.get("connection")).toBe("close");
+    expect(request.bodyUsed).toBe(false);
     expect(mockAskAboutHearing).not.toHaveBeenCalled();
   });
 
