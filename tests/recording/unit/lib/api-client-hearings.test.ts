@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  askAboutHearing,
   BackendApiError,
   deleteHearing,
   getHearing,
@@ -296,6 +297,51 @@ describe("setCaseReference", () => {
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body)).toEqual({ case_reference: "PA/12345/2026" });
     expect(hearing.caseReference).toBe("PA/12345/2026");
+  });
+});
+
+describe("askAboutHearing", () => {
+  it("POSTs the question as octet-stream JSON and hands back the answer unread", async () => {
+    const answer = jsonResponse(null);
+    const fetchMock = mockFetch(answer);
+    const stop = new AbortController();
+
+    const response = await askAboutHearing(
+      HEARING_ID,
+      "What was said?",
+      null,
+      stop.signal
+    );
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${BACKEND}/api/v1/hearings/${HEARING_ID}/ask`);
+    expect(init.method).toBe("POST");
+    expect(init.headers["Content-Type"]).toBe("application/octet-stream");
+    expect(JSON.parse(init.body)).toEqual({ question: "What was said?" });
+    expect(init.signal).toBe(stop.signal);
+    expect(response).toBe(answer);
+  });
+
+  it("throws the API's refusal with its code", async () => {
+    mockFetch(
+      jsonResponse(
+        {
+          detail: {
+            code: "hearing_assistant_disabled",
+            message: "Ask about this hearing is switched off.",
+          },
+        },
+        403
+      )
+    );
+
+    await expect(
+      askAboutHearing(HEARING_ID, "What was said?", null)
+    ).rejects.toMatchObject({
+      name: "BackendApiError",
+      status: 403,
+      code: "hearing_assistant_disabled",
+    });
   });
 });
 
