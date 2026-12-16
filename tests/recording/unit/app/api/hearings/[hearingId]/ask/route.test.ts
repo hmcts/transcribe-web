@@ -400,7 +400,7 @@ describe("POST /api/hearings/[hearingId]/ask", () => {
 
   it("answers 502 when the session can't be read, without reading the body, and closes the connection", async () => {
     readSession.fails = true;
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const POST = await route();
     const request = asked(QUESTION);
 
