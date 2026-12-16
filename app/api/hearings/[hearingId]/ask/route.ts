@@ -29,10 +29,16 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   if (!UUID.test(hearingId)) {
     return NextResponse.json(NOT_FOUND, { status: 404 });
   }
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: NO_QUESTION }, { status: 413 });
+  const body = await bodyWithinTheLimit(request);
+  if (body === null) {
+    // Closed: the rest of the body is never read, so the connection can't
+    // carry another request.
+    return NextResponse.json(
+      { error: NO_QUESTION },
+      { status: 413, headers: { Connection: "close" } }
+    );
   }
-  const question = questionIn(await request.text().catch(() => ""));
+  const question = questionIn(body);
   if (question === null) {
     return NextResponse.json({ error: NO_QUESTION }, { status: 400 });
   }
@@ -93,8 +99,40 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   }
 }
 
+/**
+ * The body as text, read no further than MAX_BODY_BYTES: null for a body over
+ * it, whether or not its Content-Length says so, and "" for one that couldn't
+ * be read.
+ */
+async function bodyWithinTheLimit(
+  request: NextRequest
+): Promise<string | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
+    return null;
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  try {
+    let read = await reader.read();
+    while (!read.done) {
+      size += read.value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      text += decoder.decode(read.value, { stream: true });
+      read = await reader.read();
+    }
+  } catch {
+    return "";
+  }
+  return text + decoder.decode();
+}
+
 function questionIn(text: string): string | null {
-  if (text.length > MAX_BODY_BYTES) return null;
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -107,7 +145,8 @@ function questionIn(text: string): string | null {
       : undefined;
   if (typeof typed !== "string") return null;
   const question = typed.trim();
-  return question !== "" && question.length <= MAX_QUESTION_CHARS
+  // Counted as the API counts it: characters, not UTF-16 code units.
+  return question !== "" && Array.from(question).length <= MAX_QUESTION_CHARS
     ? question
     : null;
 }

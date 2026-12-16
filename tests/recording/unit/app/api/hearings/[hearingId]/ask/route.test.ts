@@ -48,6 +48,19 @@ function post(body: string, headers: Record<string, string> = {}) {
 
 const asked = (question: unknown) => post(JSON.stringify({ question }));
 
+function streamedPost(body: ReadableStream<Uint8Array>) {
+  const init = {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body,
+    duplex: "half",
+  };
+  return new NextRequest(
+    `http://localhost/api/hearings/${HEARING_ID}/ask`,
+    init as ConstructorParameters<typeof NextRequest>[1]
+  );
+}
+
 function streamed(lines: string[]) {
   const encoder = new TextEncoder();
   return new Response(
@@ -162,16 +175,114 @@ describe("POST /api/hearings/[hearingId]/ask", () => {
     expect(mockAskAboutHearing).not.toHaveBeenCalled();
   });
 
-  it("refuses a body over 4 KB (413) without calling the API", async () => {
+  it("counts a question's characters as the API does, an emoji as one", async () => {
+    mockAskAboutHearing.mockResolvedValue(streamed(ANSWER));
     const POST = await route();
-    const body = JSON.stringify({ question: "x".repeat(5000) });
+    const question = `${"x".repeat(499)}${String.fromCodePoint(0x1f600)}`;
 
-    const response = await POST(
-      post(body, { "Content-Length": String(body.length) }),
-      context()
+    const response = await POST(asked(question), context());
+
+    expect(response.status).toBe(200);
+    expect(mockAskAboutHearing).toHaveBeenCalledWith(
+      HEARING_ID,
+      question,
+      { bearerToken: null },
+      expect.any(AbortSignal)
     );
+  });
+
+  it("refuses a body over 4 KB that doesn't give its length (413), counting bytes", async () => {
+    const POST = await route();
+    const body = JSON.stringify({
+      question: QUESTION,
+      more: String.fromCodePoint(0xe9).repeat(2100),
+    });
+
+    const response = await POST(post(body), context());
 
     expect(response.status).toBe(413);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("stops reading a body once it passes 4 KB, and closes the connection", async () => {
+    const POST = await route();
+    let pulled = 0;
+    const kilobytes = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 64) controller.close();
+        else controller.enqueue(new Uint8Array(1024).fill(32));
+      },
+    });
+
+    const response = await POST(streamedPost(kilobytes), context());
+
+    expect(response.status).toBe(413);
+    expect(response.headers.get("connection")).toBe("close");
+    expect(pulled).toBeLessThan(10);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request with no body (400)", async () => {
+    const POST = await route();
+    const request = new NextRequest(
+      `http://localhost/api/hearings/${HEARING_ID}/ask`,
+      { method: "POST" }
+    );
+
+    const response = await POST(request, context());
+
+    expect(response.status).toBe(400);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body over 4 KB (413) when it can't be told to stop", async () => {
+    const POST = await route();
+    let pulled = 0;
+    const stubborn = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 64) controller.close();
+        else controller.enqueue(new Uint8Array(1024).fill(32));
+      },
+      cancel() {
+        throw new Error("can't stop");
+      },
+    });
+
+    const response = await POST(streamedPost(stubborn), context());
+
+    expect(response.status).toBe(413);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that fails part-way (400)", async () => {
+    const POST = await route();
+    let pulled = 0;
+    const broken = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 1) controller.error(new Error("the connection broke"));
+        else controller.enqueue(new TextEncoder().encode('{"question": "What'));
+      },
+    });
+
+    const response = await POST(streamedPost(broken), context());
+
+    expect(response.status).toBe(400);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body said to be over 4 KB (413) without reading it", async () => {
+    const POST = await route();
+    const body = JSON.stringify({ question: "x".repeat(5000) });
+    const request = post(body, { "Content-Length": String(body.length) });
+
+    const response = await POST(request, context());
+
+    expect(response.status).toBe(413);
+    expect(response.headers.get("connection")).toBe("close");
+    expect(request.bodyUsed).toBe(false);
     expect(mockAskAboutHearing).not.toHaveBeenCalled();
   });
 
