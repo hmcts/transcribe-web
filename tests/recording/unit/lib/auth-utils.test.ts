@@ -65,9 +65,13 @@ describe("recording auth-utils", () => {
         "@/lib/recording/auth-utils"
       );
       expect(
-        jurisdictionFromAudioUrl("https://b.example/api/audio/j1?jurisdiction=SSCS")
+        jurisdictionFromAudioUrl(
+          "https://b.example/api/audio/j1?jurisdiction=SSCS"
+        )
       ).toBe("SSCS");
-      expect(jurisdictionFromAudioUrl("https://b.example/api/audio/j1")).toBeNull();
+      expect(
+        jurisdictionFromAudioUrl("https://b.example/api/audio/j1")
+      ).toBeNull();
       expect(jurisdictionFromAudioUrl("not a url")).toBeNull();
     });
 
@@ -78,6 +82,17 @@ describe("recording auth-utils", () => {
       await expect(getBackendAuthContext(requestWith({}))).resolves.toEqual({
         bearerToken: null,
       });
+    });
+
+    it("returns no token for a session cookie that can't be decoded, as Next reads one", async () => {
+      const { getBackendAuthContext } = await import(
+        "@/lib/recording/auth-utils"
+      );
+      await expect(
+        getBackendAuthContext(
+          requestWith({ cookie: "transcribe_session=%E0%A4%A" })
+        )
+      ).resolves.toEqual({ bearerToken: null });
     });
 
     it("returns no token for an unknown session id", async () => {

@@ -1,6 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { askAboutHearing, BackendApiError } from "@/lib/recording/api-client";
-import { getBackendAuthContext } from "@/lib/recording/auth-utils";
+import {
+  type BackendAuthContext,
+  getBackendAuthContext,
+} from "@/lib/recording/auth-utils";
 import { identityRefusalResponse } from "@/lib/recording/identity-refusal";
 import { unauthenticated } from "@/lib/recording/raw-upload";
 
@@ -28,7 +31,16 @@ const CANT_ASK = "You can't ask about this hearing.";
  * first, before any of it is read.
  */
 export async function POST(request: NextRequest, { params }: RouteContext) {
-  const auth = await getBackendAuthContext(request);
+  let auth: BackendAuthContext;
+  try {
+    auth = await getBackendAuthContext(request);
+  } catch (err) {
+    console.error(
+      "Failed to read the session to ask about a hearing",
+      err instanceof Error ? err.name : typeof err
+    );
+    return closed(NextResponse.json({ error: NOT_ASKED }, { status: 502 }));
+  }
   const denied = unauthenticated(auth);
   if (denied) return closed(denied);
   const { hearingId } = await params;
@@ -98,6 +110,27 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: NOT_ASKED }, { status: 502 });
   }
 }
+
+/**
+ * Any other method, refused without reading its body. The proxy, which would
+ * have read it, doesn't run here.
+ */
+function notAllowed(): NextResponse {
+  return closed(
+    NextResponse.json(
+      { error: "Method not allowed" },
+      { status: 405, headers: { Allow: "POST" } }
+    )
+  );
+}
+
+export {
+  notAllowed as DELETE,
+  notAllowed as GET,
+  notAllowed as OPTIONS,
+  notAllowed as PATCH,
+  notAllowed as PUT,
+};
 
 /**
  * A response sent before the body is read in full, closing the connection:

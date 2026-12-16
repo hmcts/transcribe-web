@@ -24,6 +24,19 @@ vi.mock("@/lib/recording/api-client", () => ({
   BackendApiError: MockBackendApiError,
 }));
 
+const readSession = vi.hoisted(() => ({ fails: false }));
+vi.mock("@/lib/recording/auth-utils", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/recording/auth-utils")>();
+  return {
+    ...actual,
+    getBackendAuthContext: (request: Request) =>
+      readSession.fails
+        ? Promise.reject(new Error("The session store is down"))
+        : actual.getBackendAuthContext(request),
+  };
+});
+
 const HEARING_ID = "11111111-1111-4111-8111-111111111111";
 const QUESTION = "What did the appellant say about the lorry?";
 const NOT_ASKED = "Your question couldn't be asked. Try again.";
@@ -97,6 +110,7 @@ async function seedSession(id: string, appToken: string) {
 
 beforeEach(() => {
   mockAskAboutHearing.mockReset();
+  readSession.fails = false;
 });
 
 afterEach(() => {
@@ -320,6 +334,21 @@ describe("POST /api/hearings/[hearingId]/ask", () => {
       expect(mockAskAboutHearing).not.toHaveBeenCalled();
     });
 
+    it("answers 401 for a session cookie that can't be decoded, as for none, and closes the connection", async () => {
+      vi.stubEnv("AUTH_ENABLED", "true");
+      const POST = await route();
+      const request = post(JSON.stringify({ question: QUESTION }), {
+        cookie: "transcribe_session=%",
+      });
+
+      const response = await POST(request, context());
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get("connection")).toBe("close");
+      expect(request.bodyUsed).toBe(false);
+      expect(mockAskAboutHearing).not.toHaveBeenCalled();
+    });
+
     it("answers 401 for a session cookie with no session behind it", async () => {
       vi.stubEnv("AUTH_ENABLED", "true");
       const POST = await route();
@@ -353,6 +382,70 @@ describe("POST /api/hearings/[hearingId]/ask", () => {
         bearerToken: "app-token",
       });
     });
+  });
+
+  it("answers 401 without a session on a PR preview, as the proxy does there, and closes the connection", async () => {
+    vi.stubEnv("AUTH_ENABLED", "false");
+    vi.stubEnv("PREVIEW_USER_SIGN_IN", "true");
+    const POST = await route();
+    const request = asked(QUESTION);
+
+    const response = await POST(request, context());
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("connection")).toBe("close");
+    expect(request.bodyUsed).toBe(false);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("answers 502 when the session can't be read, without reading the body, and closes the connection", async () => {
+    readSession.fails = true;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const POST = await route();
+    const request = asked(QUESTION);
+
+    const response = await POST(request, context());
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: NOT_ASKED });
+    expect(response.headers.get("connection")).toBe("close");
+    expect(request.bodyUsed).toBe(false);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith(
+      "Failed to read the session to ask about a hearing",
+      "Error"
+    );
+  });
+
+  it.each([
+    "DELETE",
+    "OPTIONS",
+    "PATCH",
+    "PUT",
+  ] as const)("refuses %s (405) without reading its body, and closes the connection", async (method) => {
+    const handlers = await import("@/app/api/hearings/[hearingId]/ask/route");
+    const request = new NextRequest(
+      `http://localhost/api/hearings/${HEARING_ID}/ask`,
+      { method, body: "x".repeat(8192) }
+    );
+
+    const response = await handlers[method]();
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+    expect(response.headers.get("connection")).toBe("close");
+    expect(request.bodyUsed).toBe(false);
+    expect(mockAskAboutHearing).not.toHaveBeenCalled();
+  });
+
+  it("refuses GET (405), closing the connection", async () => {
+    const { GET } = await import("@/app/api/hearings/[hearingId]/ask/route");
+
+    const response = await GET();
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+    expect(response.headers.get("connection")).toBe("close");
   });
 
   it("answers 404 for an id that is not a hearing's, without reading the body or calling the API", async () => {
