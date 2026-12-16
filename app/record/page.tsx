@@ -1321,10 +1321,13 @@ export default function RecordPage() {
         setRestoredTemplate(null);
         // A field the judge changed is no longer what the last submit said of it
         // (DIAAT-340: a date corrected); a typed date is checked as they move on.
+        // As the form shows it: a copy of a question changes with its question.
+        const before = withPrefills(chosenTemplate, templateValues, judgeName);
+        const after = withPrefills(chosenTemplate, values, judgeName);
         setTemplateErrors((errors) =>
           Object.fromEntries(
             Object.entries(errors).filter(
-              ([tag]) => ownValue(values, tag) === ownValue(templateValues, tag)
+              ([tag]) => ownValue(after, tag) === ownValue(before, tag)
             )
           )
         );

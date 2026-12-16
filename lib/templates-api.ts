@@ -380,6 +380,11 @@ export interface TemplateFormField {
   /** DIAAT-438: shown without its title (screen readers still read it). Absent from
    * an API from before it. */
   hide_label?: boolean;
+  /** A Same as another box box repeating a question: that question's tag. It starts
+   * with the answer given there, and follows it until the judge changes it; left
+   * empty, the document prints that question's answer. Absent from an API from
+   * before it. */
+  same_as?: string | null;
 }
 
 /** A dictation section (DIAAT-416): a box the judge's dictation goes in. */
@@ -479,21 +484,37 @@ export function missingValues(
 /**
  * DIAAT-340: the answers with the signed-in judge's name in each field that starts
  * with it, until the judge changes it. Changed, even to nothing, it is theirs.
+ * Likewise each copy of a question (``same_as``) shows that question's answer, as
+ * typed or as it starts, until the judge changes the copy.
  */
 export function withPrefills(
   template: AvailableTemplate,
   values: TemplateValues,
   judgeName: string
 ): TemplateValues {
-  const prefilled = template.fields.filter(
-    (field) =>
-      field.prefill === "judge_name" && !Object.hasOwn(values, field.tag)
-  );
-  if (!judgeName || prefilled.length === 0) return values;
-  return {
-    ...values,
-    ...Object.fromEntries(prefilled.map((field) => [field.tag, judgeName])),
-  };
+  const prefilled = judgeName
+    ? template.fields.filter(
+        (field) =>
+          field.prefill === "judge_name" && !Object.hasOwn(values, field.tag)
+      )
+    : [];
+  const named: TemplateValues =
+    prefilled.length === 0
+      ? values
+      : {
+          ...values,
+          ...Object.fromEntries(
+            prefilled.map((field) => [field.tag, judgeName])
+          ),
+        };
+  const following = template.fields.flatMap((field) => {
+    if (!field.same_as || Object.hasOwn(values, field.tag)) return [];
+    const source = ownValue(named, field.same_as);
+    return source === undefined ? [] : [[field.tag, source] as const];
+  });
+  return following.length === 0
+    ? named
+    : { ...named, ...Object.fromEntries(following) };
 }
 
 /** The values to send: the template's fields only, empty ones left out. */

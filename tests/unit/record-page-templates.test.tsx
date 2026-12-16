@@ -1254,6 +1254,97 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     expect(judge.value).toBe("");
   });
 
+  it("shows a copy of a question, which follows its answer until the judge changes it", async () => {
+    signedIn.user = { email: "DDJ.Gareth.McMahon@ejudiciary.net" };
+    const user = userEvent.setup();
+    const copy = (tag: string, label: string, source: string) => ({
+      tag,
+      label,
+      type: "text" as const,
+      required: false,
+      options: [],
+      same_as: source,
+    });
+    await renderPage([
+      {
+        ...CASE_DETAILS,
+        fields: [
+          ...CASE_DETAILS.fields,
+          {
+            tag: "Appellant",
+            label: "Appellant",
+            type: "text",
+            required: true,
+            options: [],
+          },
+          copy("Appellant2", "Appellant again", "Appellant"),
+          copy("Judge2", "Signed by", "Judge"),
+        ],
+      },
+    ]);
+    const again = (await screen.findByLabelText(
+      /Appellant again/
+    )) as HTMLInputElement;
+    const signedBy = screen.getByLabelText(/Signed by/) as HTMLInputElement;
+
+    // A question that starts with the judge's name: so does its copy.
+    expect(signedBy.value).toBe("G McMahon");
+    expect(again.value).toBe("");
+    const [appellant] = screen.getAllByRole("textbox", { name: /^Appellant/ });
+    await user.type(appellant, "A B");
+    expect(again.value).toBe("A B");
+
+    await user.type(again, " C");
+    expect(again.value).toBe("A B C");
+    await user.type(appellant, "X");
+    // Changed, the copy is the judge's own answer: it no longer follows.
+    expect(again.value).toBe("A B C");
+
+    await user.type(
+      screen.getByRole("textbox", { name: /Hearing date/ }),
+      "27/03/2026"
+    );
+    await user.click(screen.getByRole("button", { name: /submit hearing/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(submitted().values).toEqual({
+      Judge: "G McMahon",
+      HearingDate: "2026-03-27",
+      Appellant: "A BX",
+      Appellant2: "A B C",
+      Judge2: "G McMahon",
+    });
+  });
+
+  it("clears a date copy's error once its question's date is corrected", async () => {
+    signedIn.user = { email: "DDJ.Gareth.McMahon@ejudiciary.net" };
+    const user = userEvent.setup();
+    await renderPage([
+      {
+        ...CASE_DETAILS,
+        fields: [
+          ...CASE_DETAILS.fields,
+          {
+            tag: "DateAgain",
+            label: "Date again",
+            type: "date",
+            required: false,
+            options: [],
+            same_as: "HearingDate",
+          },
+        ],
+      },
+    ]);
+    const date = await screen.findByRole("textbox", { name: /Hearing date/ });
+    await user.type(date, "99/99/2026");
+    await user.click(screen.getByRole("button", { name: /submit hearing/i }));
+    expect(screen.getByText("Enter Date again as DD/MM/YYYY, for example 27/03/2026")).toBeTruthy();
+
+    await user.clear(date);
+    await user.type(date, "27/03/2026");
+    // The copy follows the corrected date: what the submit said of it no longer holds.
+    expect(screen.queryByText("Enter Date again as DD/MM/YYYY, for example 27/03/2026")).toBeNull();
+  });
+
   it("asks a judge who has not saved a name how it should appear, the first time they record", async () => {
     signedIn.user = { email: "DDJ.Gareth.McMahon@ejudiciary.net", preferred_name: null };
     await renderPage([CASE_DETAILS]);
