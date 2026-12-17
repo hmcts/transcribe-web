@@ -47,6 +47,7 @@ import {
   recordingFetch,
   withTabJurisdiction,
 } from "@/lib/recording/browser-fetch";
+import { shownPieces } from "@/lib/recording/display-runs";
 import { formatHearingDate } from "@/lib/recording/hearing-date";
 import {
   ALL_DAYS,
@@ -675,6 +676,45 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       ? "playing"
       : "showing";
   };
+  // The answer to a passage (DIAAT-535, 4.5.2): what the next speaker said
+  // after it that day, as Ask shows a source, with words to check as the page
+  // marks them.
+  const askReplyTo = (source: AskSource): AskSource | null => {
+    const day = hearingRef.current.days.find((d) => d.id === source.dayId);
+    const said = (day?.segments ?? []).filter((s) => !isAnnouncement(s));
+    let at = said.findIndex((s) => s.id === source.segmentId);
+    if (at < 0) {
+      at = said.findIndex(
+        (s) =>
+          source.startTime >= s.startTime &&
+          source.startTime < s.startTime + s.duration
+      );
+    }
+    const reply =
+      at < 0
+        ? undefined
+        : said.slice(at + 1).find((s) => s.speaker !== said[at].speaker);
+    if (!day || !reply) return null;
+    const threshold = day.accuracy
+      ? day.accuracy.confidenceThreshold / 100
+      : undefined;
+    return {
+      n: 1,
+      dayId: day.id,
+      day: source.day,
+      segmentId: reply.id,
+      startTime: reply.startTime,
+      speaker: reply.speaker,
+      text: shownPieces(reply)
+        .map((piece) => piece.text)
+        .join(" "),
+      checkWords:
+        threshold !== undefined &&
+        reply.correctedText === undefined &&
+        !reply.accepted &&
+        (reply.words?.some((w) => w.confidence < threshold) ?? false),
+    };
+  };
   const forgetAskPassage = () => {
     askJumpPending.current = false;
     setAskMark(null);
@@ -1203,6 +1243,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       transcriptReady={days.some((day) => day.status === "COMPLETED")}
       severalDays={severalDays}
       onShowPassage={showAskPassage}
+      findReply={askReplyTo}
       onStartAgain={forgetAskPassage}
     />
   );

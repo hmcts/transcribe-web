@@ -310,3 +310,55 @@ describe("a conversation about a hearing", () => {
     expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
   });
 });
+
+describe("a follow-up answered here (DIAAT-535)", () => {
+  const PASSAGE = {
+    n: 1,
+    dayId: "day-1",
+    day: "",
+    segmentId: "day-1-s1",
+    startTime: 3,
+    speaker: "Speaker 1",
+    text: "Passage 1.",
+    checkWords: false,
+  };
+
+  it("is a complete turn at once, numbered after the last, with nothing asked of the API", () => {
+    const fetchMock = fetchGives();
+    const { result, announce, onAnswered } = conversation();
+
+    act(() =>
+      result.current.answerHere("play that", (id) => ({
+        text: `Playing Speaker 1 at 0:03 [${id}].`,
+        sources: [PASSAGE],
+      }))
+    );
+
+    expect(result.current.turns).toEqual([
+      {
+        id: 1,
+        question: "play that",
+        state: "done",
+        text: "Playing Speaker 1 at 0:03 [1].",
+        sources: [PASSAGE],
+      },
+    ]);
+    expect(result.current.answering).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+    expect(onAnswered).not.toHaveBeenCalled();
+  });
+
+  it("isn't answered while another answer is being written", () => {
+    const answer = answerAsItComes();
+    fetchGives(answer.response);
+    const { result } = conversation();
+    act(() => void result.current.ask("When did the lorry arrive?"));
+    const compose = vi.fn(() => ({ text: "Playing", sources: [] }));
+
+    act(() => result.current.answerHere("play that", compose));
+
+    expect(compose).not.toHaveBeenCalled();
+    expect(result.current.turns).toHaveLength(1);
+  });
+});

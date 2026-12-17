@@ -7,6 +7,7 @@ import { AskConversation } from "@/components/ask/ask-conversation";
 import { useMatches } from "@/components/ask/use-matches";
 import type { AskSource } from "@/lib/ask/answer";
 import { whenSaid } from "@/lib/ask/citations";
+import { type FollowedUp, followUpOf } from "@/lib/ask/follow-ups";
 import { goesTo } from "@/lib/ask/navigation";
 import { useAskConversation } from "@/lib/ask/use-ask-conversation";
 
@@ -35,6 +36,8 @@ export interface AskPanelProps {
   /** Whether the hearing has more than one day, so a time needs its day. */
   severalDays: boolean;
   onShowPassage: (source: AskSource, play: boolean) => ShownPassage;
+  /** The answer to a passage: what the next speaker said after it, if the page has it. */
+  findReply: (source: AskSource) => AskSource | null;
   onStartAgain: () => void;
 }
 
@@ -43,6 +46,10 @@ export type ShownPassage = "playing" | "showing" | null;
 
 const NOT_SHOWN =
   "That passage isn't in this hearing now, so it can't be shown.";
+const NOTHING_ASKED = "There's no answer to go to yet. Ask a question first.";
+const NO_SOURCE = "The last answer has no source to go to.";
+const NOTHING_SHOWN = "Go to a passage first, then ask for the answer to it.";
+const NO_REPLY = "The answer to that passage can't be found.";
 
 /** The height of the cookie banner while it's shown, fixed over the bottom of the window. */
 function useCookieBannerHeight(): number {
@@ -72,6 +79,7 @@ export function AskPanel({
   transcriptReady,
   severalDays,
   onShowPassage,
+  findReply,
   onStartAgain,
 }: AskPanelProps) {
   const [mounted, setMounted] = useState(false);
@@ -208,18 +216,64 @@ export function AskPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mounted, wide, columnOpen, sheetOpen, minimise, restore]);
 
+  const showOnPage = (
+    turnId: number,
+    place: number,
+    source: AskSource,
+    play: boolean
+  ): ShownPassage => {
+    const result = onShowPassage(source, play);
+    if (result === null) return null;
+    setShown({ turnId, place });
+    // On a narrow window the passage would be under the sheet.
+    if (!wide) setSheetOpen(false);
+    return result;
+  };
+
   const goTo = (
     turnId: number,
     place: number,
     source: AskSource,
     play: boolean
   ): string => {
-    const result = onShowPassage(source, play);
+    const result = showOnPage(turnId, place, source, play);
     if (result === null) return NOT_SHOWN;
-    setShown({ turnId, place });
-    // On a narrow window the passage would be under the sheet.
-    if (!wide) setSheetOpen(false);
     return `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`;
+  };
+
+  // "Play that" and the like (DIAAT-535, 4.5.2), answered here: a line that says
+  // where the page went, with the passage as its one source.
+  const followUp = (question: string): FollowedUp => {
+    const kind = followUpOf(question);
+    if (!kind) return null;
+    let source: AskSource | null;
+    if (kind === "reply") {
+      const point = shown
+        ? conversation.turns.find((turn) => turn.id === shown.turnId)?.sources[
+            shown.place
+          ]
+        : undefined;
+      if (!point) return { problem: NOTHING_SHOWN };
+      source = findReply(point);
+      if (!source) return { problem: NO_REPLY };
+    } else {
+      const last = conversation.turns.findLast((turn) => turn.state === "done");
+      if (!last) return { problem: NOTHING_ASKED };
+      source = last.sources[0] ?? null;
+      if (!source) return { problem: NO_SOURCE };
+    }
+    const passage: AskSource = { ...source, n: 1 };
+    conversation.answerHere(question, (turnId) => {
+      const result = showOnPage(turnId, 0, passage, kind !== "show");
+      if (result === null) {
+        announce(NOT_SHOWN);
+        return { text: NOT_SHOWN, sources: [] };
+      }
+      const said = `${result === "playing" ? "Playing" : "Here is"} ${passage.speaker} at ${whenSaid(passage, severalDays)}`;
+      announce(`${said}.`);
+      return { text: `${said} [1].`, sources: [passage] };
+    });
+    return { problem: null };
   };
 
   const showPassage = (
@@ -272,6 +326,7 @@ export function AskPanel({
       shown={shown}
       announce={announce}
       onShowPassage={showPassage}
+      onFollowUp={followUp}
       onMinimise={minimise}
       onStartAgain={startAgain}
     />

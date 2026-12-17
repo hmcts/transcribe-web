@@ -32,6 +32,7 @@ import {
   sourcesCited,
   whenSaid,
 } from "@/lib/ask/citations";
+import type { FollowedUp } from "@/lib/ask/follow-ups";
 import type { Turn, useAskConversation } from "@/lib/ask/use-ask-conversation";
 import { cn } from "@/lib/utils";
 import { useJurisdiction } from "@/providers/jurisdiction";
@@ -75,6 +76,8 @@ export interface AskConversationProps {
     source: AskSource,
     play: boolean
   ) => void;
+  /** Answers a follow-up here, if the question is one (DIAAT-535). */
+  onFollowUp: (question: string) => FollowedUp;
   onMinimise: () => void;
   onStartAgain: () => void;
 }
@@ -92,6 +95,7 @@ export function AskConversation({
   shown,
   announce,
   onShowPassage,
+  onFollowUp,
   onMinimise,
   onStartAgain,
 }: AskConversationProps) {
@@ -144,9 +148,15 @@ export function AskConversation({
       announce(TOO_LONG);
       return;
     }
+    const followed = onFollowUp(question);
+    if (followed?.problem) {
+      setProblem(followed.problem);
+      announce(followed.problem);
+      return;
+    }
     setProblem(null);
     onDraftChange("");
-    void ask(question);
+    if (!followed) void ask(question);
   };
 
   const onSubmit = (event: FormEvent) => {

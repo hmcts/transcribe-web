@@ -126,6 +126,23 @@ async function askAbout(question: string) {
   await screen.findByRole("heading", { name: /^\d+ sources?$/ });
 }
 
+/** A follow-up, answered on the page (DIAAT-535, 4.5.2). */
+async function followUp(question: string) {
+  const box = screen.getByRole("textbox", {
+    name: "Your question about this hearing",
+  });
+  fireEvent.change(box, { target: { value: question } });
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+  });
+  return screen
+    .getByRole("heading", { name: `You asked: ${question}` })
+    .closest("section") as HTMLElement;
+}
+
+const asked = () =>
+  fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/ask"));
+
 beforeEach(() => {
   ask = true;
   fakeMediaQueries({ "(min-width: 1280px)": true });
@@ -445,5 +462,118 @@ describe("Ask on a hearing's page", () => {
     expect(
       vi.mocked(Element.prototype.scrollIntoView).mock.contexts
     ).not.toContain(rowOf("day-2-s2"));
+  });
+
+  it('plays the answer to the passage just shown for "play his answer": what the next speaker said, from the page\'s transcript', async () => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+
+      const followed = await followUp("Play his answer");
+
+      expect(audioOf(container).currentTime).toBe(20);
+      expect(audio.playing(audioOf(container))).toBe(true);
+      await waitFor(() =>
+        expect(within(rowOf("day-1-s2")).getByText("From Ask")).toBeDefined()
+      );
+      expect(followed.textContent).toContain("Playing Appellant at 0:20");
+      expect(followed.textContent).toContain("Answered on day-1.");
+      expect(followed.textContent).not.toContain("Check words");
+      expect(asked()).toHaveLength(1);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("says the answer to a passage has words to check as the page marks them", async () => {
+    const hearing = TWO_DAYS();
+    hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
+      segment.id === "day-1-s2"
+        ? {
+            ...segment,
+            words: [
+              { text: "Answered", startTime: 20, endTime: 21, confidence: 0.5 },
+              { text: "on", startTime: 21, endTime: 21.5, confidence: 0.99 },
+              {
+                text: "day-1.",
+                startTime: 21.5,
+                endTime: 22,
+                confidence: 0.99,
+              },
+            ],
+          }
+        : segment
+    );
+    const audio = playAudio();
+    try {
+      render(<HearingDetailView initialHearing={hearing} />);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+      );
+
+      const followed = await followUp("Play his answer");
+
+      expect(followed.textContent).toContain("Check words");
+      expect(followed.textContent).toContain("Answered on day-1.");
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("finds no answer to the last passage of a day", async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [2]."],
+        [apiSource(2, { segment_id: "day-1-s2", start_time: 20 })]
+      );
+    render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+    await askAbout("What was answered?");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:20 (source 1)" })
+    );
+    const box = screen.getByRole("textbox", {
+      name: "Your question about this hearing",
+    });
+
+    fireEvent.change(box, { target: { value: "play his answer" } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getAllByText("The answer to that passage can't be found.")
+    ).not.toHaveLength(0);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("finds the answer to a passage combined into another since, from the section that holds its time", async () => {
+    answer = () =>
+      answerResponse(
+        ["Opened [1]."],
+        [apiSource(1, { segment_id: "day-1-gone", start_time: 4 })]
+      );
+    const audio = playAudio();
+    try {
+      render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go to passage at 0:04 (source 1)" })
+      );
+
+      const followed = await followUp("Play her answer");
+
+      expect(followed.textContent).toContain("Answered on day-1.");
+    } finally {
+      audio.restore();
+    }
   });
 });

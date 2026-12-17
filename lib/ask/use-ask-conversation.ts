@@ -149,6 +149,23 @@ export function useAskConversation(hearingId: string, options: Options) {
     told.current.announce("Stopped");
   }, [change]);
 
+  /** A follow-up answered here and at once, without asking the API (DIAAT-535). */
+  const answerHere = useCallback(
+    (
+      question: string,
+      answer: (id: number) => { text: string; sources: AskSource[] }
+    ) => {
+      if (running.current) return;
+      const id = ++lastId.current;
+      const { text, sources } = answer(id);
+      setTurns((all) => [
+        ...all,
+        { id, question, state: "done", text, sources },
+      ]);
+    },
+    []
+  );
+
   const clear = useCallback(() => {
     running.current?.controller.abort();
     running.current = null;
@@ -156,5 +173,5 @@ export function useAskConversation(hearingId: string, options: Options) {
   }, []);
 
   const answering = turns.some((turn) => WRITING.includes(turn.state));
-  return { turns, answering, ask, stop, clear };
+  return { turns, answering, ask, answerHere, stop, clear };
 }
