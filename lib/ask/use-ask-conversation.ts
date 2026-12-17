@@ -27,7 +27,6 @@ export interface Turn {
   sources: AskSource[];
   /** Why there's no answer, when it failed. */
   problem?: string;
-  /** What the answer is, when the API says (DIAAT-535). */
   tag?: AskTag;
 }
 

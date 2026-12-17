@@ -1007,6 +1007,70 @@ describe("what an answer is, and going where a question asks (DIAAT-535)", () =>
     expect(onShowPassage).not.toHaveBeenCalled();
   });
 
+  it("goes nowhere once Ask is minimised while the answer comes, and says on the bar there's a new answer", async () => {
+    const answer = answerAsItComes();
+    answers(answer.response);
+    panel();
+    await ask("Play the break");
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimise Ask" }));
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({ type: "sources", sources: [ARRIVAL] });
+      answer.say({ type: "done" });
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(bar().textContent).toBe(`${TITLE}New answer`);
+  });
+
+  it("goes nowhere once the judge has begun another question while the answer comes", async () => {
+    const answer = answerAsItComes();
+    answers(answer.response);
+    panel();
+    await ask("Play the break");
+
+    type("Who was there?");
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({ type: "sources", sources: [ARRIVAL] });
+      answer.say({ type: "done" });
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(said()).toBe("At six. 1 source below.");
+  });
+
+  it("goes nowhere once the judge has gone to a passage while the answer comes, but does after a later question", async () => {
+    const answer = answerAsItComes();
+    answers(
+      answerResponse(["In the dark [2]."], [DARK]),
+      answer.response,
+      answerResponse(["At six [4]."], [ARRIVAL])
+    );
+    panel();
+    await ask("Was it dark?");
+    await ask("Play the break");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 1:01 (source 1)" })
+    );
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({ type: "sources", sources: [ARRIVAL] });
+      answer.say({ type: "done" });
+    });
+    expect(onShowPassage).toHaveBeenCalledTimes(1);
+
+    await ask("Play her arrival");
+
+    expect(onShowPassage).toHaveBeenCalledTimes(2);
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ n: 4 }),
+      true
+    );
+  });
+
   it("minimises the sheet to play the first source on a narrow window", async () => {
     media.set(WIDE, false);
     answers(answerResponse(["At six [4]."], [ARRIVAL]));

@@ -6,7 +6,6 @@
 const PLAY = ["play", "listen to"];
 const SHOW = ["go to", "take me to", "jump to", "skip to", "show me"];
 
-/** Whether `question` asks to play a moment, to be shown it, or neither. */
 export function goesTo(question: string): "play" | "show" | null {
   const asked = question.trim().toLowerCase().replace(/\s+/g, " ");
   const startsWith = (phrase: string) =>

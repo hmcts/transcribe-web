@@ -84,6 +84,9 @@ export function AskPanel({
   openRef.current = open;
   const [newAnswer, setNewAnswer] = useState(false);
   const [draft, setDraft] = useState("");
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const wentDuringTurn = useRef(0);
   const [shown, setShown] = useState<{ turnId: number; place: number } | null>(
     null
   );
@@ -98,7 +101,15 @@ export function AskPanel({
       if (!openRef.current) setNewAnswer(true);
       const go = goesTo(turn.question);
       const first = turn.sources[0];
-      return go && first ? goTo(turn.id, 0, first, go === "play") : undefined;
+      // Not once the judge has turned to something else: Ask minimised, another
+      // question begun, or a passage gone to while this one was answered.
+      const waiting =
+        openRef.current &&
+        draftRef.current.trim() === "" &&
+        wentDuringTurn.current < turn.id;
+      return go && first && waiting
+        ? goTo(turn.id, 0, first, go === "play")
+        : undefined;
     },
   });
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -197,7 +208,6 @@ export function AskPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mounted, wide, columnOpen, sheetOpen, minimise, restore]);
 
-  /** Shows a source on the page, playing it if `play`, and gives what to say about it. */
   const goTo = (
     turnId: number,
     place: number,
@@ -217,7 +227,10 @@ export function AskPanel({
     place: number,
     source: AskSource,
     play: boolean
-  ) => announce(goTo(turnId, place, source, play));
+  ) => {
+    wentDuringTurn.current = conversation.turns.at(-1)?.id ?? 0;
+    announce(goTo(turnId, place, source, play));
+  };
 
   const startAgain = () => {
     conversation.clear();
