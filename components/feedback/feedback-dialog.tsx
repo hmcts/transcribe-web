@@ -56,7 +56,7 @@ import {
   storableText,
 } from "@/lib/feedback/send-feedback";
 import {
-  buildTechnicalDetails,
+  pageDetailsNow,
   pageNameOf,
   type TechnicalDetails,
 } from "@/lib/feedback/technical-details";
@@ -391,21 +391,7 @@ export function FeedbackDialog({
   function takePageDetails() {
     setHearing(about);
     setFailure(null);
-    setTechnical(
-      buildTechnicalDetails({
-        pathname: window.location.pathname,
-        openedAt: new Date(),
-        webVersion,
-        userAgent: navigator.userAgent,
-        width: window.innerWidth,
-        height: window.innerHeight,
-        appearance: document.documentElement.classList.contains("dark")
-          ? "dark"
-          : "light",
-        online: navigator.onLine,
-        touchPoints: navigator.maxTouchPoints,
-      })
-    );
+    setTechnical(pageDetailsNow(webVersion));
   }
 
   function startAfresh() {

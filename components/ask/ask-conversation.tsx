@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { AnswerActions } from "@/components/ask/answer-actions";
 import { AskSources } from "@/components/ask/ask-sources";
 import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
@@ -58,6 +59,7 @@ const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
 
 export interface AskConversationProps {
   heading: ReactNode;
+  hearingId: string;
   caseReference: string;
   transcriptReady: boolean;
   severalDays: boolean;
@@ -81,6 +83,7 @@ export interface AskConversationProps {
 
 export function AskConversation({
   heading,
+  hearingId,
   caseReference,
   transcriptReady,
   severalDays,
@@ -235,10 +238,12 @@ export function AskConversation({
             <TurnView
               key={turn.id}
               ref={index === turns.length - 1 ? lastTurnRef : undefined}
+              hearingId={hearingId}
               turn={turn}
               severalDays={severalDays}
               reducedMotion={reducedMotion}
               shownPlace={shown?.turnId === turn.id ? shown.place : null}
+              announce={announce}
               onShowPassage={(place, source, play) =>
                 onShowPassage(turn.id, place, source, play)
               }
@@ -359,10 +364,12 @@ function EmptyState({
 
 interface TurnViewProps {
   ref?: RefObject<HTMLElement | null>;
+  hearingId: string;
   turn: Turn;
   severalDays: boolean;
   reducedMotion: boolean;
   shownPlace: number | null;
+  announce: (text: string) => void;
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
 
@@ -374,10 +381,12 @@ const TAGGED: Record<AskTag, string> = {
 
 function TurnView({
   ref,
+  hearingId,
   turn,
   severalDays,
   reducedMotion,
   shownPlace,
+  announce,
   onShowPassage,
 }: TurnViewProps) {
   const headingId = useId();
@@ -437,6 +446,15 @@ function TurnView({
           noteWordsToCheck={turn.tag !== "for_you_to_decide"}
           shownPlace={shownPlace}
           onShowPassage={onShowPassage}
+        />
+      )}
+      {complete && (
+        <AnswerActions
+          hearingId={hearingId}
+          text={turn.text}
+          sources={turn.sources}
+          severalDays={severalDays}
+          announce={announce}
         />
       )}
     </section>

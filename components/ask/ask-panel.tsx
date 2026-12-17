@@ -261,6 +261,7 @@ export function AskPanel({
           </h2>
         )
       }
+      hearingId={hearingId}
       caseReference={caseReference}
       transcriptReady={transcriptReady}
       severalDays={severalDays}
