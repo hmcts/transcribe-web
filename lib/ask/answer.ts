@@ -5,7 +5,8 @@ import { recordingFetch } from "@/lib/recording/browser-fetch";
  * Ask about this hearing (DIAAT-531): a question to the page's own route,
  * which streams the API's answer through as newline-delimited JSON: pieces of
  * text that cite numbered passages ([3]), then the passages cited, then done;
- * or an error in place of the sources.
+ * or an error in place of the sources. An answer can be tagged before its text
+ * (DIAAT-535), and one that cites nothing is replaced, text and all.
  */
 
 /** A passage an answer cites: `n` is the number the answer cites it by. */
@@ -22,8 +23,19 @@ export interface AskSource {
   checkWords: boolean;
 }
 
+/** What an answer is (DIAAT-535): for the judge to decide, outside this hearing, or not found in it. */
+export type AskTag = "for_you_to_decide" | "outside_this_hearing" | "not_found";
+
+const TAGS: readonly string[] = [
+  "for_you_to_decide",
+  "outside_this_hearing",
+  "not_found",
+] satisfies AskTag[];
+
 export type AskEvent =
   | { type: "text"; text: string }
+  | { type: "tag"; tag: AskTag }
+  | { type: "replace"; text: string }
   | { type: "sources"; sources: AskSource[] }
   | { type: "done" }
   | { type: "error"; message: string };
@@ -135,6 +147,15 @@ function eventIn(line: string): AskEvent | null | undefined {
     case "text":
       return typeof event.text === "string"
         ? { type: "text", text: event.text }
+        : null;
+    case "tag":
+      if (typeof event.tag !== "string") return null;
+      return TAGS.includes(event.tag)
+        ? { type: "tag", tag: event.tag as AskTag }
+        : undefined;
+    case "replace":
+      return typeof event.text === "string"
+        ? { type: "replace", text: event.text }
         : null;
     case "sources": {
       if (!Array.isArray(event.sources)) return null;

@@ -14,6 +14,7 @@ import {
   answerResponse,
   apiSource,
   fakeMediaQueries,
+  ndjson,
 } from "../ask-fixtures";
 
 // DIAAT-532 to 534: the panel beside the hearing, asking in it, and the
@@ -875,5 +876,215 @@ describe("an answer's sources (DIAAT-534)", () => {
     await waitFor(() => expect(sheet()).toBeNull());
     expect(onShowPassage).toHaveBeenCalledTimes(1);
     expect(said()).toBe("Showing Ms Ashby at 14:53");
+  });
+});
+
+describe("what an answer is, and going where a question asks (DIAAT-535)", () => {
+  const ARRIVAL = apiSource(4, {
+    speaker: "Ms Ashby",
+    start_time: 893,
+    text: "I got there at six.",
+    check_words: true,
+  });
+  const DARK = apiSource(2, { speaker: "Mr Hale", start_time: 61 });
+  const NOT_FOUND = `I couldn't find anything about "ferry" in this hearing's transcript. Try other words, or search the transcript itself.`;
+
+  function tagged(tag: string, text: string, sources: object[] = []) {
+    return new Response(
+      ndjson([
+        { type: "tag", tag },
+        { type: "text", text },
+        { type: "sources", sources },
+        { type: "done" },
+      ])
+    );
+  }
+
+  it("tags an answer for the judge to decide, with no note above its sources about words to check, though each source still says so", async () => {
+    answers(
+      tagged(
+        "for_you_to_decide",
+        "Whether her account is credible is for you to decide, so I won't give a view. It bears on it: she arrived at six [4].",
+        [ARRIVAL]
+      )
+    );
+    panel();
+
+    await ask("Is Ms Ashby credible?");
+
+    const turn = section("You asked: Is Ms Ashby credible?") as HTMLElement;
+    expect(
+      within(turn).getByText("For you to decide").querySelector("svg")
+    ).not.toBeNull();
+    expect(within(turn).getByText("Check words")).toBeTruthy();
+    expect(turn.textContent).not.toContain("words we weren't sure about");
+  });
+
+  it.each([
+    [
+      "outside_this_hearing",
+      "Outside this hearing",
+      "I can only answer from this hearing's transcript, so I can't give legal guidance.",
+    ],
+    ["not_found", "Not found", NOT_FOUND],
+  ])("tags an answer %s, with no sources", async (tag, label, text) => {
+    answers(tagged(tag, text));
+    panel();
+
+    await ask("Is there a ferry?");
+
+    const turn = section("You asked: Is there a ferry?") as HTMLElement;
+    expect(within(turn).getByText(label).querySelector("svg")).toBeNull();
+    expect(turn.textContent).toContain(text);
+    expect(within(turn).queryByRole("heading", { level: 4 })).toBeNull();
+  });
+
+  it("shows an answer that cited nothing as not found", async () => {
+    const answer = answerAsItComes();
+    answers(answer.response);
+    panel();
+    await ask("When did the ferry leave?");
+
+    await act(async () =>
+      answer.say({ type: "text", text: "The ferry left at dawn, I think." })
+    );
+    expect(column()?.textContent).toContain("The ferry left at dawn");
+    await act(async () => {
+      answer.say({ type: "tag", tag: "not_found" });
+      answer.say({ type: "replace", text: NOT_FOUND });
+      answer.say({ type: "sources", sources: [] });
+      answer.say({ type: "done" });
+    });
+
+    expect(column()?.textContent).not.toContain("The ferry left at dawn");
+    expect(column()?.textContent).toContain(NOT_FOUND);
+    expect(screen.getByText("Not found")).toBeTruthy();
+    expect(said()).toBe(NOT_FOUND);
+  });
+
+  it.each([
+    ["Play the break", true, "Playing"],
+    ["Listen to Ms Ashby's evidence", true, "Playing"],
+    ["Show me the break", false, "Showing"],
+    ["Take me to the break", false, "Showing"],
+  ])('goes straight to the first source after "%s"', async (question, play, doing) => {
+    answers(
+      answerResponse(
+        ["She arrived at six [4], in the dark [2]."],
+        [ARRIVAL, DARK]
+      )
+    );
+    panel();
+
+    await ask(question);
+
+    expect(onShowPassage).toHaveBeenCalledTimes(1);
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ n: 4 }),
+      play
+    );
+    expect(said()).toBe(
+      `She arrived at six, in the dark. 2 sources below. ${doing} Ms Ashby at 14:53`
+    );
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map((card) => card.getAttribute("aria-current"))
+    ).toEqual(["true", null]);
+  });
+
+  it("goes nowhere after a question that doesn't ask to, or an answer with no source", async () => {
+    answers(
+      answerResponse(["At six [4]."], [ARRIVAL]),
+      tagged("not_found", NOT_FOUND)
+    );
+    panel();
+
+    await ask("When did she arrive?");
+    await ask("Play the ferry");
+
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(2);
+    expect(onShowPassage).not.toHaveBeenCalled();
+  });
+
+  it("goes nowhere once Ask is minimised while the answer comes, and says on the bar there's a new answer", async () => {
+    const answer = answerAsItComes();
+    answers(answer.response);
+    panel();
+    await ask("Play the break");
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimise Ask" }));
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({ type: "sources", sources: [ARRIVAL] });
+      answer.say({ type: "done" });
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(bar().textContent).toBe(`${TITLE}New answer`);
+  });
+
+  it("goes nowhere once the judge has begun another question while the answer comes", async () => {
+    const answer = answerAsItComes();
+    answers(answer.response);
+    panel();
+    await ask("Play the break");
+
+    type("Who was there?");
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({ type: "sources", sources: [ARRIVAL] });
+      answer.say({ type: "done" });
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(said()).toBe("At six. 1 source below.");
+  });
+
+  it("goes nowhere once the judge has gone to a passage while the answer comes, but does after a later question", async () => {
+    const answer = answerAsItComes();
+    answers(
+      answerResponse(["In the dark [2]."], [DARK]),
+      answer.response,
+      answerResponse(["At six [4]."], [ARRIVAL])
+    );
+    panel();
+    await ask("Was it dark?");
+    await ask("Play the break");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 1:01 (source 1)" })
+    );
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({ type: "sources", sources: [ARRIVAL] });
+      answer.say({ type: "done" });
+    });
+    expect(onShowPassage).toHaveBeenCalledTimes(1);
+
+    await ask("Play her arrival");
+
+    expect(onShowPassage).toHaveBeenCalledTimes(2);
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ n: 4 }),
+      true
+    );
+  });
+
+  it("minimises the sheet to play the first source on a narrow window", async () => {
+    media.set(WIDE, false);
+    answers(answerResponse(["At six [4]."], [ARRIVAL]));
+    panel();
+    fireEvent.click(bar());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+
+    await ask("Play her arrival");
+
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ n: 4 }),
+      true
+    );
+    expect(said()).toBe("At six. 1 source below. Playing Ms Ashby at 14:53");
   });
 });

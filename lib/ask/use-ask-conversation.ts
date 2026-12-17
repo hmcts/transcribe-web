@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AskRefusal,
   type AskSource,
+  type AskTag,
   askAbout,
   COULD_NOT_FINISH,
 } from "@/lib/ask/answer";
@@ -26,11 +27,13 @@ export interface Turn {
   sources: AskSource[];
   /** Why there's no answer, when it failed. */
   problem?: string;
+  tag?: AskTag;
 }
 
 interface Options {
   announce: (text: string) => void;
-  onAnswered?: () => void;
+  /** Called with an answer when it's complete: what it returns is said after the answer. */
+  onAnswered?: (turn: Turn) => string | undefined;
 }
 
 const WRITING: readonly TurnState[] = ["searching", "answering"];
@@ -77,6 +80,7 @@ export function useAskConversation(hearingId: string, options: Options) {
       told.current.announce("Searching");
       let text = "";
       let sources: AskSource[] = [];
+      let tag: AskTag | undefined;
       const fail = (problem: string) => {
         change(id, (turn) => ({ ...turn, state: "failed", problem }));
         told.current.announce(problem);
@@ -96,15 +100,31 @@ export function useAskConversation(hearingId: string, options: Options) {
               state: "answering",
               text: sofar,
             }));
+          } else if (event.type === "tag") {
+            tag = event.tag;
+            const given = tag;
+            change(id, (turn) => ({ ...turn, tag: given }));
+          } else if (event.type === "replace") {
+            text = event.text;
+            const instead = text;
+            change(id, (turn) => ({
+              ...turn,
+              state: "answering",
+              text: instead,
+            }));
           } else if (event.type === "sources") {
             sources = event.sources;
           } else if (event.type === "done") {
-            change(id, (turn) => ({ ...turn, state: "done", text, sources }));
+            const done: Turn = { id, question, state: "done", text, sources };
+            if (tag) done.tag = tag;
+            change(id, () => done);
+            const after = told.current.onAnswered?.(done);
             const words = wordsOf(blocksOf(text), sources);
             told.current.announce(
-              [words, sourcesBelow(sources.length)].filter(Boolean).join(" ")
+              [words, sourcesBelow(sources.length), after]
+                .filter(Boolean)
+                .join(" ")
             );
-            told.current.onAnswered?.();
           } else {
             fail(event.message);
           }

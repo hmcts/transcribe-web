@@ -233,6 +233,31 @@ describe("reading an answer", () => {
     ]);
   });
 
+  it("reads what an answer is, and the text to show in place of it, and passes over a tag it doesn't know", async () => {
+    const events = await eventsFrom(
+      bodyOf([
+        ndjson([
+          { type: "tag", tag: "for_you_to_decide" },
+          { type: "tag", tag: "outside_this_hearing" },
+          { type: "tag", tag: "for_later" },
+          { type: "text", text: "It's for you." },
+          { type: "tag", tag: "not_found" },
+          { type: "replace", text: "Not here." },
+          { type: "done" },
+        ]),
+      ])
+    );
+
+    expect(events).toEqual([
+      { type: "tag", tag: "for_you_to_decide" },
+      { type: "tag", tag: "outside_this_hearing" },
+      { type: "text", text: "It's for you." },
+      { type: "tag", tag: "not_found" },
+      { type: "replace", text: "Not here." },
+      { type: "done" },
+    ]);
+  });
+
   it("ends with the API's words when the answer fails", async () => {
     const events = await eventsFrom(
       bodyOf([
@@ -289,6 +314,8 @@ describe("reading an answer", () => {
       `${JSON.stringify({ type: "sources", sources: [apiSource(1, { start_time: "3" })] })}\n`,
     ],
     ["an error without its words", '{"type": "error"}\n'],
+    ["a tag that isn't text", '{"type": "tag", "tag": 3}\n'],
+    ["a replacement without its text", '{"type": "replace"}\n'],
   ])("ends as an answer that couldn't be finished at %s", async (_, line) => {
     const events = await eventsFrom(
       bodyOf([

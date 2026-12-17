@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 interface AskSourcesProps {
   sources: AskSource[];
   severalDays: boolean;
+  /** Whether to say, above the list, that some have words to check: not for an answer for the judge to decide. */
+  noteWordsToCheck: boolean;
   /** The place in the list of the source last shown on the page, if it's one of these. */
   shownPlace: number | null;
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
@@ -22,6 +24,7 @@ interface AskSourcesProps {
 export function AskSources({
   sources,
   severalDays,
+  noteWordsToCheck,
   shownPlace,
   onShowPassage,
 }: AskSourcesProps) {
@@ -31,7 +34,7 @@ export function AskSources({
       <h4 className="text-sm font-semibold">
         {count} {count === 1 ? "source" : "sources"}
       </h4>
-      {sources.some((source) => source.checkWords) && (
+      {noteWordsToCheck && sources.some((source) => source.checkWords) && (
         <p className="mt-1 text-xs text-muted-foreground">
           Some sources have words we weren't sure about. Listen before you rely
           on them.
