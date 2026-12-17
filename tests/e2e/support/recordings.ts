@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   type APIRequestContext,
   expect,
+  type Locator,
   type Page,
   test,
 } from "@playwright/test";
@@ -23,9 +24,22 @@ export const RECORDINGS = [
   "speaker-rename",
   "sync-highlight-toggle",
   "transcript",
+  "transcript-search",
+  "transcript-search-days",
 ] as const;
 
 export type RecordingName = (typeof RECORDINGS)[number];
+
+/**
+ * The dates of the days of a spec's hearing, where it has more than one. The
+ * spec's recording is the first day, and the setup adds a recording to its
+ * hearing for each other day while the API takes them (hearingDaysFlag). It
+ * refuses them with its multi_day_hearings flag off, and the spec skips: the
+ * other specs need not wait on a flag they do not use.
+ */
+export const HEARING_DAYS: Partial<Record<RecordingName, readonly string[]>> = {
+  "transcript-search-days": ["2026-11-23", "2026-11-24"],
+};
 
 export const RECORDING_SECONDS = 30;
 
@@ -70,11 +84,18 @@ export function silentWav(seconds: number): Buffer {
   return Buffer.concat([header, Buffer.alloc(dataBytes)]);
 }
 
-// Without an X-Hearing-Id, each upload is a new hearing.
+export interface RecordingUpload {
+  seconds?: number;
+  // Without one, the upload is a new hearing.
+  hearingId?: string;
+  // YYYY-MM-DD. Without one, the API dates the day today, in London.
+  hearingDate?: string;
+}
+
 export async function uploadRecording(
   request: APIRequestContext,
   fileName: string,
-  seconds = RECORDING_SECONDS
+  { seconds = RECORDING_SECONDS, hearingId, hearingDate }: RecordingUpload = {}
 ): Promise<string> {
   const audio = silentWav(seconds);
   const response = await request.post("/api/upload", {
@@ -84,12 +105,65 @@ export async function uploadRecording(
       "X-Upload-Size": String(audio.length),
       "X-Upload-Content-Type": "audio/wav",
       "X-Audio-Duration-Seconds": String(seconds),
+      ...(hearingId && { "X-Hearing-Id": hearingId }),
+      ...(hearingDate && { "X-Hearing-Date": hearingDate }),
     },
     data: audio,
   });
   expect(response.status(), await response.text()).toBe(201);
   const { job } = (await response.json()) as { job: { id: string } };
   return job.id;
+}
+
+/** The ids of the recordings of a spec's hearing, its own first: a new hearing takes that id too. */
+export async function uploadHearing(
+  request: APIRequestContext,
+  name: RecordingName
+): Promise<string[]> {
+  const fileName = recordingFileName(name);
+  const [firstDate, ...otherDates] = HEARING_DAYS[name] ?? [];
+  const hearingId = await uploadRecording(request, fileName, {
+    hearingDate: firstDate,
+  });
+  // Flags it cannot read leave the hearing one day: every journey waits on this
+  // setup, and only the two-day search needs the flag.
+  if (otherDates.length === 0 || (await hearingDaysFlag(request)) !== true) {
+    return [hearingId];
+  }
+  const others = await Promise.all(
+    otherDates.map((hearingDate) =>
+      uploadRecording(request, fileName, { hearingId, hearingDate })
+    )
+  );
+  return [hearingId, ...others];
+}
+
+export const HEARING_DAYS_OFF =
+  "This preview's API has days of a hearing off (its multi_day_hearings flag)";
+
+/**
+ * Whether the API takes further days of a hearing, or null if its flags cannot
+ * be read. The deployment sets its multi_day_hearings flag, and a system
+ * administrator can change it in Admin.
+ */
+async function hearingDaysFlag(
+  request: APIRequestContext
+): Promise<boolean | null> {
+  const response = await request.get("/api/flags").catch(() => null);
+  if (!response?.ok()) return null;
+  const flags = (await response.json().catch(() => null)) as {
+    multi_day_hearings?: boolean;
+  } | null;
+  return flags ? flags.multi_day_hearings === true : null;
+}
+
+/** For the spec that needs the flag, which fails if the flags cannot be read. */
+export async function hearingDaysOn(
+  request: APIRequestContext
+): Promise<boolean> {
+  const on = await hearingDaysFlag(request);
+  expect(on, "the API's flags, from GET /api/flags").not.toBeNull();
+  return on === true;
 }
 
 const TRANSCRIPT_TIMEOUT_MS = 180_000;
@@ -132,6 +206,14 @@ export async function openRecording(
   ).toBeVisible();
 }
 
+/**
+ * A text box the transcript's editors open, not one elsewhere on the page: with
+ * multi_day_hearings on, the form to add a day has a date field.
+ */
+export function transcriptTextbox(page: Page): Locator {
+  return page.locator("[data-day-id]").getByRole("textbox");
+}
+
 // The setup uploads each spec's recording once, and a failed attempt may have saved
 // edits to it, so a retry starts from a recording of its own.
 async function freshRecording(
@@ -139,7 +221,7 @@ async function freshRecording(
   name: RecordingName
 ): Promise<string> {
   test.info().setTimeout(test.info().timeout + TRANSCRIPT_TIMEOUT_MS);
-  const id = await uploadRecording(request, recordingFileName(name));
-  await waitForTranscript(request, id);
-  return id;
+  const ids = await uploadHearing(request, name);
+  await Promise.all(ids.map((id) => waitForTranscript(request, id)));
+  return ids[0];
 }
