@@ -199,6 +199,28 @@ describe("Other on Choose several (DIAAT-526)", () => {
     expect(last()).toEqual({ Seen: [] });
   });
 
+  it("keeps the judge's own answer when the option of that name is unticked", async () => {
+    const { last, user } = renderForm([SEEN]);
+    const bundle = screen.getByRole("checkbox", { name: "Bundle" });
+    await user.click(bundle);
+    await user.click(screen.getByRole("checkbox", { name: "Other" }));
+    await user.type(
+      screen.getByLabelText("Your answer for Documents seen"),
+      "bundle"
+    );
+    expect(last()).toEqual({ Seen: ["bundle"] });
+
+    await user.click(bundle);
+    expect(last()).toEqual({ Seen: ["bundle"] });
+    expect(bundle.getAttribute("aria-checked")).toBe("false");
+    // Ticked again, it is the option's, once; unticking Other leaves it ticked.
+    await user.click(bundle);
+    expect(last()).toEqual({ Seen: ["bundle"] });
+    await user.click(screen.getByRole("checkbox", { name: "Other" }));
+    expect(last()).toEqual({ Seen: ["bundle"] });
+    expect(bundle.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("tells a screen reader the question's error on Your answer too", () => {
     const template: AvailableTemplate = {
       id: "t1",

@@ -262,10 +262,13 @@ function TemplateFieldInput({
                   const ownNow = otherAdded
                     ? [otherText]
                     : chosen.filter((v) => !offered.has(v));
-                  // Ticking the option typed under Other: it is ticked, not typed.
-                  if (otherAdded && option.value === otherText) {
-                    setOtherAdded(false);
-                    onChange(ticked);
+                  if (otherPicked && option.value === otherText) {
+                    // The option typed under Other: ticked, it is ticked, not
+                    // typed; unticked, the judge's own answer is still there.
+                    setOtherAdded(checked !== true);
+                    onChange(
+                      checked === true ? ticked : [...ticked, otherText]
+                    );
                   } else {
                     onChange([...ticked, ...ownNow]);
                   }
