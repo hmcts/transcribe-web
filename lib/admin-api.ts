@@ -133,6 +133,54 @@ export async function fetchContentLists(): Promise<ContentList[] | null> {
   return response.data?.lists ?? [];
 }
 
+// ---------------------------------------------------------------------------
+// DIAAT-527: the history of the legal wording: who changed it, when, and what each list,
+// part and item was before and became. Newest first; nothing is ever removed.
+// ---------------------------------------------------------------------------
+
+/** One thing a save changed. ``before``/``after``: text, lines, yes/no, or null for
+ * none (added, deleted, or empty). Names are as they were when it was saved. */
+export interface LegalTextChange {
+  list_id: string;
+  list_name: string;
+  /** null for a change to the list itself (its name, parts or order). */
+  item_id: string | null;
+  item_title: string | null;
+  change: "added" | "deleted" | "changed";
+  /** What changed, in words: "Title", a part's name, "Retired", "Part"... */
+  field: string;
+  before: string | string[] | boolean | null;
+  after: string | string[] | boolean | null;
+}
+
+export interface LegalTextSave {
+  number: number;
+  saved_at: string;
+  saved_by: { id: string; email: string; name: string | null } | null;
+  changes: LegalTextChange[];
+}
+
+export interface LegalTextHistoryPage {
+  saves: LegalTextSave[];
+  /** Older saves remain: ask again with ``before`` the last save's number. */
+  more: boolean;
+}
+
+/** A page of the history, newest first: older than save ``before`` if given. Null
+ * from an API from before DIAAT-527. */
+export async function fetchLegalTextHistory(
+  before?: number
+): Promise<LegalTextHistoryPage | null> {
+  const query = before === undefined ? "" : `?before=${before}`;
+  const response = await apiClient.request<LegalTextHistoryPage>(
+    `/admin/document-content/history${query}`,
+    { cache: "no-store" }
+  );
+  if (response.status === 404) return null;
+  if (response.error) throw failure({ ...response, error: response.error });
+  return response.data ?? { saves: [], more: false };
+}
+
 export function createContentList(body: {
   name: string;
   parts: ContentPartWrite[];
