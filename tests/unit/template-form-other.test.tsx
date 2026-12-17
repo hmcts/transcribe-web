@@ -81,6 +81,12 @@ function Harness({
   );
 }
 
+/** The text of what describes an element (its error message). */
+function describedBy(element: HTMLElement): string | undefined {
+  const ids = element.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids.map((id) => document.getElementById(id)?.textContent).join(" ");
+}
+
 function renderForm(fields: TemplateFormField[], start?: TemplateValues) {
   const changes = vi.fn<(values: TemplateValues) => void>();
   render(<Harness fields={fields} start={start} changes={changes} />);
@@ -117,6 +123,42 @@ describe("Other on Choose one (DIAAT-526)", () => {
     expect(screen.queryByLabelText(/Your answer/)).toBeNull();
   });
 
+  it("keeps a restored answer of the judge's own as Other while it is edited", async () => {
+    const { last, user } = renderForm([LOCATION], { Location: "Hatton Cross" });
+    const own = screen.getByLabelText("Your answer for Hearing location");
+    await user.clear(own);
+    expect(screen.getByLabelText("Your answer for Hearing location")).toBe(own);
+    await user.type(own, "Field House");
+    expect(last()).toEqual({ Location: "Field House" });
+    expect(screen.getByLabelText("Your answer for Hearing location")).toBe(own);
+  });
+
+  it("tells a screen reader the question's error on Your answer too", async () => {
+    const template: AvailableTemplate = {
+      id: "t1",
+      name: "Decision",
+      service: null,
+      fields: [LOCATION],
+    };
+    const user = userEvent.setup();
+    render(
+      <TemplateForm
+        templates={[template]}
+        templateId="t1"
+        onTemplateChange={() => undefined}
+        values={{ Location: "" }}
+        onValuesChange={() => undefined}
+        errors={{ Location: "Hearing location is required" }}
+        onClear={() => undefined}
+      />
+    );
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "Other" }));
+    const own = screen.getByLabelText("Your answer for Hearing location");
+    expect(own.getAttribute("aria-invalid")).toBe("true");
+    expect(describedBy(own)).toBe("Hearing location is required");
+  });
+
   it("does not offer Other unless the admin set it", async () => {
     const { user } = renderForm([{ ...LOCATION, other: undefined }]);
     await user.click(screen.getByRole("combobox"));
@@ -138,6 +180,46 @@ describe("Other on Choose several (DIAAT-526)", () => {
     await user.click(screen.getByRole("checkbox", { name: "Other" }));
     expect(last()).toEqual({ Seen: ["bundle"] });
     expect(screen.queryByLabelText(/Your answer/)).toBeNull();
+  });
+
+  it("does not tick an option whose value is typed on the way to the judge's own", async () => {
+    const { last, user } = renderForm([SEEN]);
+    await user.click(screen.getByRole("checkbox", { name: "Other" }));
+    await user.type(
+      screen.getByLabelText("Your answer for Documents seen"),
+      "bundles"
+    );
+    expect(last()).toEqual({ Seen: ["bundles"] });
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Bundle" })
+        .getAttribute("aria-checked")
+    ).toBe("false");
+    await user.click(screen.getByRole("checkbox", { name: "Other" }));
+    expect(last()).toEqual({ Seen: [] });
+  });
+
+  it("tells a screen reader the question's error on Your answer too", () => {
+    const template: AvailableTemplate = {
+      id: "t1",
+      name: "Decision",
+      service: null,
+      fields: [SEEN],
+    };
+    render(
+      <TemplateForm
+        templates={[template]}
+        templateId="t1"
+        onTemplateChange={() => undefined}
+        values={{ Seen: ["A letter".repeat(30)] }}
+        onValuesChange={() => undefined}
+        errors={{ Seen: "Documents seen is too long" }}
+        onClear={() => undefined}
+      />
+    );
+    expect(
+      describedBy(screen.getByLabelText("Your answer for Documents seen"))
+    ).toBe("Documents seen is too long");
   });
 
   it("has no Other unless the admin set it", () => {

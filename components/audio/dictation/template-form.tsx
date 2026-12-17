@@ -168,9 +168,13 @@ function TemplateFieldInput({
   // the answer is cleared.
   const [otherPicked, setOtherPicked] = useState(false);
   const [otherText, setOtherText] = useState("");
+  // Choose several: the text typed is an option's value, put in the answer by typing
+  // it, not by ticking the option.
+  const [otherAdded, setOtherAdded] = useState(false);
   if (otherPicked && value === undefined) {
     setOtherPicked(false);
     setOtherText("");
+    setOtherAdded(false);
   }
   const offered = new Set(field.options.map((option) => option.value));
   const error =
@@ -209,12 +213,28 @@ function TemplateFieldInput({
 
   if (field.type === "multi_select" || field.type === "legal_issues") {
     const chosen = Array.isArray(value) ? value : [];
+    // The options ticked: not one the judge typed under Other.
     const options = chosen.filter((v) => offered.has(v));
+    if (otherPicked && otherAdded) {
+      const at = options.indexOf(otherText);
+      if (at >= 0) options.splice(at, 1);
+    }
     const own = chosen.filter((v) => !offered.has(v));
     const otherShown = !!field.other && (otherPicked || own.length > 0);
     const typed = otherPicked ? otherText : (own[0] ?? "");
-    const withOwn = (text: string) =>
-      text.trim() ? [...options, text] : options;
+    const onTyped = (text: string) => {
+      // An option's value typed out stays the judge's own, not a tick of that option.
+      const added =
+        text.trim() !== "" && offered.has(text) && !options.includes(text);
+      setOtherPicked(true);
+      setOtherText(text);
+      setOtherAdded(added);
+      onChange(
+        text.trim() && (added || !offered.has(text))
+          ? [...options, text]
+          : options
+      );
+    };
     const otherId = `${id}-other`;
     return (
       <fieldset
@@ -233,14 +253,23 @@ function TemplateFieldInput({
             <div key={option.value} className="flex items-start gap-3">
               <Checkbox
                 id={optionId}
-                checked={chosen.includes(option.value)}
-                onCheckedChange={(checked) =>
-                  onChange(
+                checked={options.includes(option.value)}
+                onCheckedChange={(checked) => {
+                  const ticked =
                     checked === true
-                      ? [...chosen, option.value]
-                      : chosen.filter((v) => v !== option.value)
-                  )
-                }
+                      ? [...options, option.value]
+                      : options.filter((v) => v !== option.value);
+                  const ownNow = otherAdded
+                    ? [otherText]
+                    : chosen.filter((v) => !offered.has(v));
+                  // Ticking the option typed under Other: it is ticked, not typed.
+                  if (otherAdded && option.value === otherText) {
+                    setOtherAdded(false);
+                    onChange(ticked);
+                  } else {
+                    onChange([...ticked, ...ownNow]);
+                  }
+                }}
               />
               <Label htmlFor={optionId} className="font-normal">
                 {option.label}
@@ -261,6 +290,7 @@ function TemplateFieldInput({
                 } else {
                   setOtherPicked(false);
                   setOtherText("");
+                  setOtherAdded(false);
                   onChange(options);
                 }
               }}
@@ -275,11 +305,8 @@ function TemplateFieldInput({
             id={`${otherId}-text`}
             fieldLabel={field.label}
             value={typed}
-            onChange={(text) => {
-              setOtherPicked(true);
-              setOtherText(text);
-              onChange(withOwn(text));
-            }}
+            onChange={onTyped}
+            errorId={error ? errorId : undefined}
           />
         )}
         {message}
@@ -450,8 +477,12 @@ function ChooseOne({
           id={`${id}-other-text`}
           fieldLabel={field.label}
           value={value}
-          onChange={onChange}
-          invalid={a11y["aria-invalid"]}
+          onChange={(text) => {
+            // A restored answer of the judge's own stays Other while it is edited.
+            onOther(true);
+            onChange(text);
+          }}
+          errorId={a11y["aria-errormessage"]}
         />
       )}
     </>
@@ -464,13 +495,14 @@ function OtherInput({
   fieldLabel,
   value,
   onChange,
-  invalid,
+  errorId,
 }: {
   id: string;
   fieldLabel: string;
   value: string;
   onChange: (text: string) => void;
-  invalid?: true;
+  /** The question's error message, when it has one: this box's too. */
+  errorId?: string;
 }) {
   return (
     <div className="space-y-1 pl-7">
@@ -483,7 +515,9 @@ function OtherInput({
         maxLength={OTHER_MAX_LENGTH}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        aria-invalid={invalid}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+        aria-errormessage={errorId}
       />
     </div>
   );
