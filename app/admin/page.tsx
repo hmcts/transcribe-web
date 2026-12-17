@@ -4,6 +4,7 @@ import {
   BookOpen,
   Building2,
   Flag,
+  History,
   Inbox,
   MessageSquareWarning,
   Loader2,
@@ -20,6 +21,7 @@ import { ContentListEditor } from "@/components/admin/content-list-editor";
 import { FeatureFlagsPanel } from "@/components/admin/feature-flags-panel";
 import { FeedbackPanel } from "@/components/admin/feedback-panel";
 import { JurisdictionsPanel } from "@/components/admin/jurisdictions-panel";
+import { LegalTextHistory } from "@/components/admin/legal-text-history";
 import { TemplatesEditor } from "@/components/admin/templates-editor";
 import { UserAccountsPanel } from "@/components/admin/user-accounts-panel";
 import { SuperAdministratorsPanel } from "@/components/admin/super-administrators-panel";
@@ -289,6 +291,7 @@ function LegalWordingTab({
 }) {
   const [state, setState] = useState<ListsState>({ status: "loading" });
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [view, setView] = useState<"lists" | "history">("lists");
   const label = name ?? code ?? undefined;
   // Whether the lists have loaded once (the tab is keyed by jurisdiction).
   const loaded = useRef(false);
@@ -367,59 +370,87 @@ function LegalWordingTab({
           anything else. Add the lists {label} needs.
         </p>
       </div>
-      <div className="flex min-h-0 w-full flex-1 justify-center overflow-hidden">
-        <div className="h-full w-full max-w-[1280px] min-w-0">
-          <SidebarProvider
-            className="h-full min-h-0"
-            style={
-              {
-                "--sidebar-width": "360px",
-              } as React.CSSProperties
-            }
-          >
-            <div className="relative">
-              <div
-                aria-hidden="true"
-                className="absolute inset-y-0 right-full w-[100vw] bg-sidebar"
-              />
-              <AppSidebar
-                contentLists={lists}
-                selection={selection}
-                onItemSelect={setSelection}
-              />
-            </div>
-            <SidebarInset className="relative overflow-y-auto bg-background">
-              <div
-                aria-hidden="true"
-                className="absolute inset-y-0 left-full w-[100vw] bg-background"
-              />
-              {selection ? (
-                <ContentPanel
-                  key={`${selection.id}-${selection.isNew}`}
-                  lists={lists}
-                  selection={selection}
-                  onListsChanged={async (id) => {
-                    const started = selection;
-                    await loadLists();
-                    // Only if nothing else was opened meanwhile.
-                    setSelection((now) =>
-                      now &&
-                      now.id === started.id &&
-                      !!now.isNew === !!started.isNew
-                        ? id
-                          ? { category: "content-lists", id }
-                          : null
-                        : now
-                    );
-                  }}
-                />
-              ) : (
-                <EmptyState />
-              )}
-            </SidebarInset>
-          </SidebarProvider>
+      {/* DIAAT-527: the lists, and who changed them. The lists stay mounted while
+          the history is open, so unsaved edits survive a look at it. */}
+      <Tabs
+        value={view}
+        onValueChange={(v) => setView(v as "lists" | "history")}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="shrink-0 border-b px-4">
+          <TabsList className="h-10 justify-start gap-4 rounded-none bg-transparent p-0">
+            <TabsTrigger value="lists" className={TAB_TRIGGER_CLASS}>
+              Content lists
+            </TabsTrigger>
+            <TabsTrigger value="history" className={TAB_TRIGGER_CLASS}>
+              <History className="mr-1.5 h-4 w-4" aria-hidden />
+              History
+            </TabsTrigger>
+          </TabsList>
         </div>
-      </div>
+        <TabsContent
+          value="lists"
+          forceMount
+          className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden"
+        >
+          <div className="flex min-h-0 w-full flex-1 justify-center overflow-hidden">
+            <div className="h-full w-full max-w-[1280px] min-w-0">
+              <SidebarProvider
+                className="h-full min-h-0"
+                style={
+                  {
+                    "--sidebar-width": "360px",
+                  } as React.CSSProperties
+                }
+              >
+                <div className="relative">
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-y-0 right-full w-[100vw] bg-sidebar"
+                  />
+                  <AppSidebar
+                    contentLists={lists}
+                    selection={selection}
+                    onItemSelect={setSelection}
+                  />
+                </div>
+                <SidebarInset className="relative overflow-y-auto bg-background">
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-y-0 left-full w-[100vw] bg-background"
+                  />
+                  {selection ? (
+                    <ContentPanel
+                      key={`${selection.id}-${selection.isNew}`}
+                      lists={lists}
+                      selection={selection}
+                      onListsChanged={async (id) => {
+                        const started = selection;
+                        await loadLists();
+                        // Only if nothing else was opened meanwhile.
+                        setSelection((now) =>
+                          now &&
+                          now.id === started.id &&
+                          !!now.isNew === !!started.isNew
+                            ? id
+                              ? { category: "content-lists", id }
+                              : null
+                            : now
+                        );
+                      }}
+                    />
+                  ) : (
+                    <EmptyState />
+                  )}
+                </SidebarInset>
+              </SidebarProvider>
+            </div>
+          </div>
+        </TabsContent>
+        <TabsContent value="history" className="mt-0 flex-1 overflow-auto p-6">
+          <LegalTextHistory label={label} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
