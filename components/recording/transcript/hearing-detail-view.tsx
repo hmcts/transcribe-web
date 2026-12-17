@@ -4,6 +4,7 @@ import { ChevronDown, ChevronLeft, History } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
 import { JobProgress } from "@/components/recording/job-status/job-progress";
 import { JobStatusBadge } from "@/components/recording/job-status/job-status-badge";
 import { AddAudioPanel } from "@/components/recording/transcript/add-audio-panel";
@@ -31,6 +32,7 @@ import { TranscriptSegment } from "@/components/recording/transcript/transcript-
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { useTranscriptSearch } from "@/hooks/use-transcript-search";
 import { probeForRefusal } from "@/lib/access/refusals";
+import type { AskSource } from "@/lib/ask/answer";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
   type HeardLine,
@@ -83,6 +85,7 @@ import { cn } from "@/lib/recording/utils";
 import { useFeedbackAbout } from "@/providers/feedback";
 import {
   useMultiDayHearings,
+  useHearingAssistant,
   useTranscriptAnnouncements,
 } from "@/providers/runtime-flags";
 
@@ -128,6 +131,7 @@ function startPlaying(audio: HTMLAudioElement) {
 export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const multiDayHearings = useMultiDayHearings();
   const transcriptAnnouncements = useTranscriptAnnouncements();
+  const hearingAssistant = useHearingAssistant();
   const [hearing, setHearing] = useState(initialHearing);
   const hearingRef = useRef(hearing);
   hearingRef.current = hearing;
@@ -481,11 +485,13 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const searchDayIds = useRef(new Set<string>());
   const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
   const jumpToFirstResult = useRef(false);
+  const askJumpPending = useRef(false);
   // A day the judge picks, or a place they seek to, takes over from a result
-  // the search was still to go to.
+  // the search, or a passage Ask, was still to go to.
   const dropSearchJumps = () => {
     pendingHitRef.current = null;
     jumpToFirstResult.current = false;
+    askJumpPending.current = false;
   };
   const seekDay = (dayId: string, time: number) => {
     dropSearchJumps();
@@ -632,6 +638,70 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     showDay(day.id);
     setMarkToShow((count) => count + 1);
   };
+
+  // The passage an answer in Ask cites, shown and marked "From Ask" (DIAAT-534):
+  // its day is loaded and drawn as one the judge opened, and the row is
+  // scrolled to once it's drawn.
+  const [askMark, setAskMark] = useState<{
+    dayId: string;
+    segmentId: string;
+    time: number;
+  } | null>(null);
+  const showAskPassage = (source: AskSource, play: boolean): ShownPassage => {
+    const day = hearingRef.current.days.find((d) => d.id === source.dayId);
+    if (!day) return null;
+    dropSearchJumps();
+    searchDayIds.current.delete(day.id);
+    retryTranscript(day.id);
+    showDay(day.id);
+    const audio = audioElRef.current;
+    const playNow =
+      play &&
+      day.id === activeDay.id &&
+      audioAvailable &&
+      pendingSeekRef.current === null;
+    selectDay(day.id, source.startTime, play);
+    if (playNow && audio) {
+      playOnLoadRef.current = false;
+      startPlaying(audio);
+    }
+    askJumpPending.current = true;
+    setAskMark({
+      dayId: day.id,
+      segmentId: source.segmentId,
+      time: source.startTime,
+    });
+    return play && (day.id !== activeDay.id || audioAvailable)
+      ? "playing"
+      : "showing";
+  };
+  const forgetAskPassage = () => {
+    askJumpPending.current = false;
+    setAskMark(null);
+  };
+  const askMarkRowId = (() => {
+    if (!askMark) return null;
+    const day = days.find((d) => d.id === askMark.dayId);
+    if (!day || !hasTranscript(day)) return null;
+    // A passage combined into another since is in the section that holds its time.
+    const segment =
+      day.segments.find((s) => s.id === askMark.segmentId) ??
+      day.segments.find(
+        (s) =>
+          askMark.time >= s.startTime && askMark.time < s.startTime + s.duration
+      );
+    return segment ? rowIdOf(day.segments, segment) : null;
+  })();
+  useEffect(() => {
+    if (!askMark || !askMarkRowId || !askJumpPending.current) return;
+    const list = document.querySelector(`[data-day-id="${askMark.dayId}"]`);
+    const row = Array.from(list?.querySelectorAll("[id]") ?? []).find(
+      (el) => el.id === askMarkRowId
+    );
+    if (!row) return;
+    askJumpPending.current = false;
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
 
   const stepResult = (by: 1 | -1) => {
     if (search.total === 0) return;
@@ -1123,6 +1193,20 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     </div>
   );
 
+  // Ask about this hearing (DIAAT-531): first in either layout, and keyed, so
+  // the conversation is kept when the layout switches.
+  const askPanel = hearingAssistant && (
+    <AskPanel
+      key="ask"
+      hearingId={hearingId}
+      caseReference={hearing.caseReference}
+      transcriptReady={days.some((day) => day.status === "COMPLETED")}
+      severalDays={severalDays}
+      onShowPassage={showAskPassage}
+      onStartAgain={forgetAskPassage}
+    />
+  );
+
   const addAudio = multiDayHearings && (
     <AddAudioPanel
       key="add-audio"
@@ -1136,6 +1220,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     const job = onlyDay;
     return (
       <main className="min-h-screen bg-background">
+        {askPanel}
         {/* Keyed as in the transcript layout below, with the header in the
             same order and the add-audio panel keyed, so a change being made
             in the header, or a recording being added, is kept when the page
@@ -1298,6 +1383,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         <TranscriptSegment
           key={segment.id}
           segment={segment}
+          fromAsk={askMark?.dayId === day.id && askMarkRowId === segment.id}
           onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
           onCorrect={(text) =>
             segmentAction(
@@ -1382,6 +1468,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
   return (
     <main className="min-h-screen bg-background">
+      {askPanel}
       {activeDayPlayable && (
         <audio
           ref={attachAudioRef}

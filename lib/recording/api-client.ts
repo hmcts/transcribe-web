@@ -2,6 +2,7 @@ import "server-only";
 import type { BackendAuthContext } from "./auth-utils";
 import { multipartFileBody, type UploadFile } from "./multipart";
 import { automaticCaseReference } from "./recording-name";
+import { colorForSpeaker } from "./speaker-color";
 import type {
   AnnouncementLine,
   CorrectionEntry,
@@ -23,6 +24,8 @@ import type {
 } from "./types";
 import { refusalCodeIn } from "@/lib/access/refusals";
 import { JURISDICTION_HEADER, ROLE_HEADER } from "@/lib/jurisdiction-session";
+
+export { colorForSpeaker } from "./speaker-color";
 
 // Server-only client for the transcription_svc backend. Never import this
 // from a "use client" component — it reads the backend API key, which must
@@ -403,23 +406,6 @@ function toJobProgress(
     partsDone: progress.parts_done,
     submittedAt: progress.submitted_at ?? undefined,
   };
-}
-
-const SPEAKER_COLORS = [
-  "#6d28d9",
-  "#1d4ed8",
-  "#065f46",
-  "#92400e",
-  "#9f1239",
-  "#374151",
-];
-
-export function colorForSpeaker(speaker: string): string {
-  let hash = 0;
-  for (let i = 0; i < speaker.length; i++) {
-    hash = (hash * 31 + speaker.charCodeAt(i)) >>> 0;
-  }
-  return SPEAKER_COLORS[hash % SPEAKER_COLORS.length];
 }
 
 function toWords(

@@ -1,0 +1,245 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { COULD_NOT_FINISH } from "@/lib/ask/answer";
+import { useAskConversation } from "@/lib/ask/use-ask-conversation";
+import { answerAsItComes, answerResponse, apiSource } from "../ask-fixtures";
+
+// DIAAT-533: a conversation about one hearing, one question at a time.
+
+const HEARING = "3f1d2c4b-0000-4000-8000-000000000001";
+
+function conversation() {
+  const announce = vi.fn();
+  const onAnswered = vi.fn();
+  const view = renderHook(() =>
+    useAskConversation(HEARING, { announce, onAnswered })
+  );
+  return { ...view, announce, onAnswered };
+}
+
+function fetchGives(...responses: (Response | Error)[]) {
+  const fetchMock = vi.fn();
+  for (const response of responses) {
+    if (response instanceof Error) fetchMock.mockRejectedValueOnce(response);
+    else fetchMock.mockResolvedValueOnce(response);
+  }
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("a conversation about a hearing", () => {
+  it("shows a question as searching, then the answer as it comes, then complete with its sources", async () => {
+    const answer = answerAsItComes();
+    fetchGives(answer.response);
+    const { result, announce, onAnswered } = conversation();
+
+    act(() => void result.current.ask("When did the lorry arrive?"));
+
+    expect(result.current.turns).toEqual([
+      expect.objectContaining({
+        question: "When did the lorry arrive?",
+        state: "searching",
+        text: "",
+      }),
+    ]);
+    expect(result.current.answering).toBe(true);
+    expect(announce).toHaveBeenLastCalledWith("Searching");
+
+    await act(async () => answer.say({ type: "text", text: "At six [1]" }));
+    await waitFor(() =>
+      expect(result.current.turns[0]).toMatchObject({
+        state: "answering",
+        text: "At six [1]",
+      })
+    );
+
+    await act(async () => {
+      answer.say({ type: "text", text: ", by the port [2]." });
+      answer.say({ type: "sources", sources: [apiSource(1), apiSource(2)] });
+      answer.say({ type: "done" });
+    });
+    await waitFor(() => expect(result.current.turns[0].state).toBe("done"));
+
+    expect(result.current.turns[0]).toMatchObject({
+      text: "At six [1], by the port [2].",
+      sources: [
+        expect.objectContaining({ n: 1 }),
+        expect.objectContaining({ n: 2 }),
+      ],
+    });
+    expect(result.current.answering).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith(
+      "At six, by the port. 2 sources below."
+    );
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+  });
+
+  it("says one source below, or none, as the answer has", async () => {
+    fetchGives(
+      answerResponse(["Yes [1]."], [apiSource(1)]),
+      answerResponse(["I couldn't find anything about that."])
+    );
+    const { result, announce } = conversation();
+
+    await act(() => result.current.ask("Was it raised?"));
+    expect(announce).toHaveBeenLastCalledWith("Yes. 1 source below.");
+
+    await act(() => result.current.ask("Was the weather raised?"));
+    expect(announce).toHaveBeenLastCalledWith(
+      "I couldn't find anything about that."
+    );
+  });
+
+  it("asks one question at a time", async () => {
+    const answer = answerAsItComes();
+    const fetchMock = fetchGives(answer.response);
+    const { result } = conversation();
+
+    act(() => void result.current.ask("First?"));
+    act(() => void result.current.ask("Second?"));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.turns.map((turn) => turn.question)).toEqual([
+      "First?",
+    ]);
+  });
+
+  it("asks the next question once an answer is complete", async () => {
+    const fetchMock = fetchGives(
+      answerResponse(["Yes [1]."], [apiSource(1)]),
+      answerResponse(["No [2]."], [apiSource(2)])
+    );
+    const { result } = conversation();
+
+    await act(() => result.current.ask("First?"));
+    await act(() => result.current.ask("Second?"));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current.turns.map((turn) => turn.state)).toEqual([
+      "done",
+      "done",
+    ]);
+  });
+
+  it("says why an answer failed, with the API's words", async () => {
+    fetchGives(
+      new Response(
+        `${JSON.stringify({ type: "text", text: "The lorry" })}\n${JSON.stringify({ type: "error", message: "The answer was too long to finish." })}\n`
+      )
+    );
+    const { result, announce, onAnswered } = conversation();
+
+    await act(() => result.current.ask("When?"));
+
+    expect(result.current.turns[0]).toMatchObject({
+      state: "failed",
+      text: "The lorry",
+      problem: "The answer was too long to finish.",
+    });
+    expect(announce).toHaveBeenLastCalledWith(
+      "The answer was too long to finish."
+    );
+    expect(onAnswered).not.toHaveBeenCalled();
+  });
+
+  it("says why a question was refused, with the route's words", async () => {
+    fetchGives(
+      Response.json(
+        { error: "You've asked a lot of questions. Try again later." },
+        { status: 429 }
+      )
+    );
+    const { result, announce } = conversation();
+
+    await act(() => result.current.ask("When?"));
+
+    expect(result.current.turns[0]).toMatchObject({
+      state: "failed",
+      problem: "You've asked a lot of questions. Try again later.",
+    });
+    expect(announce).toHaveBeenLastCalledWith(
+      "You've asked a lot of questions. Try again later."
+    );
+  });
+
+  it("says the answer couldn't be finished when the network fails", async () => {
+    fetchGives(new TypeError("Failed to fetch"));
+    const { result } = conversation();
+
+    await act(() => result.current.ask("When?"));
+
+    expect(result.current.turns[0]).toMatchObject({
+      state: "failed",
+      problem: COULD_NOT_FINISH,
+    });
+  });
+
+  it("stops an answer where it is, with no sources, and takes nothing that comes after", async () => {
+    const answer = answerAsItComes();
+    const fetchMock = fetchGives(answer.response);
+    const { result, announce, onAnswered } = conversation();
+    act(() => void result.current.ask("When?"));
+    await act(async () => answer.say({ type: "text", text: "The lorry" }));
+    await waitFor(() => expect(result.current.turns[0].text).toBe("The lorry"));
+
+    act(() => result.current.stop());
+
+    expect(result.current.turns[0]).toMatchObject({
+      state: "stopped",
+      text: "The lorry",
+      sources: [],
+    });
+    expect(result.current.answering).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith("Stopped");
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => {
+      answer.say({ type: "text", text: " arrived [1]." });
+      answer.say({ type: "sources", sources: [apiSource(1)] });
+      answer.say({ type: "done" });
+    });
+    expect(result.current.turns[0]).toMatchObject({
+      state: "stopped",
+      text: "The lorry",
+    });
+    expect(onAnswered).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when asked to stop with no answer being written", () => {
+    const { result, announce } = conversation();
+
+    act(() => result.current.stop());
+
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("starts again with no questions, stopping an answer being written, which can't come back", async () => {
+    const answer = answerAsItComes();
+    const fetchMock = fetchGives(answer.response);
+    const { result } = conversation();
+    act(() => void result.current.ask("When?"));
+
+    act(() => result.current.clear());
+
+    expect(result.current.turns).toEqual([]);
+    expect(result.current.answering).toBe(false);
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [1]." });
+      answer.say({ type: "done" });
+    });
+    expect(result.current.turns).toEqual([]);
+  });
+
+  it("stops an answer being written when the page goes", () => {
+    const answer = answerAsItComes();
+    const fetchMock = fetchGives(answer.response);
+    const { result, unmount } = conversation();
+    act(() => void result.current.ask("When?"));
+
+    unmount();
+
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+});
