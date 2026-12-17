@@ -628,6 +628,17 @@ describe("POST /api/upload", () => {
     });
   });
 
+  it("answers 401 without a session on a PR preview, as the proxy does there", async () => {
+    vi.stubEnv("AUTH_ENABLED", "false");
+    vi.stubEnv("PREVIEW_USER_SIGN_IN", "true");
+    const { POST } = await import("@/app/api/upload/route");
+
+    const response = await POST(uploadRequest(AUDIO));
+
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   describe("with login enabled (AUTH_ENABLED=true)", () => {
     // The proxy does not run on this route (proxy.ts), so the route gives
     // the 401 the proxy gives other /api/* requests without a session.

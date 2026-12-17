@@ -27,12 +27,17 @@ export interface BackendAuthContext {
   role?: string | null;
 }
 
-/** Read our session cookie from a Cookie header. */
+/** Read our session cookie from a Cookie header: none if it can't be decoded, as Next reads one. */
 function sessionIdFrom(cookieHeader: string | null): string | undefined {
   if (!cookieHeader) return undefined;
   for (const part of cookieHeader.split(";")) {
     const [name, ...value] = part.trim().split("=");
-    if (name === SESSION_COOKIE) return decodeURIComponent(value.join("="));
+    if (name !== SESSION_COOKIE) continue;
+    try {
+      return decodeURIComponent(value.join("="));
+    } catch {
+      return undefined;
+    }
   }
   return undefined;
 }

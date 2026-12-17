@@ -133,17 +133,42 @@ describe("the proxy matcher", () => {
     expect(runsOn("/api/hearings/h-1")).toBe(true);
     expect(runsOn("/admin")).toBe(true);
   });
+
+  it("skips Ask's route, which reads no more than 4 KiB of a question and checks the session itself", async () => {
+    const { config } = await import("@/proxy");
+    const [{ source }] = config.matcher as { source: string }[];
+    const runsOn = (path: string) => new RegExp(`^${source}$`).test(path);
+
+    expect(
+      runsOn("/api/hearings/11111111-1111-4111-8111-111111111111/ask")
+    ).toBe(false);
+    expect(
+      runsOn("/api/hearings/11111111-1111-4111-8111-111111111111/ask/extra")
+    ).toBe(true);
+    expect(
+      runsOn("/api/hearings/11111111-1111-4111-8111-111111111111/asks")
+    ).toBe(true);
+    expect(runsOn("/api/hearings/a/b/ask")).toBe(true);
+    expect(runsOn("/hearings/11111111-1111-4111-8111-111111111111/ask")).toBe(
+      true
+    );
+  });
 });
 
 describe("the proxy redirects on the public origin", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   // Behind Caddy the request arrives on the internal 127.0.0.1:3001; the browser must not be sent there.
-  const internal = (path: string) => new NextRequest(`http://127.0.0.1:3001${path}`);
+  const internal = (path: string) =>
+    new NextRequest(`http://127.0.0.1:3001${path}`);
 
   it.each([
     ["login on", { AUTH_ENABLED: "true" }, "/auth/login"],
-    ["a preview", { AUTH_ENABLED: "false", PREVIEW_USER_SIGN_IN: "true" }, "/auth/preview-login"],
+    [
+      "a preview",
+      { AUTH_ENABLED: "false", PREVIEW_USER_SIGN_IN: "true" },
+      "/auth/preview-login",
+    ],
   ])("sends %s to its sign-in on APP_URL", async (_name, env, path) => {
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     vi.stubEnv("APP_URL", "https://transcribe.example");
@@ -163,6 +188,8 @@ describe("the proxy redirects on the public origin", () => {
     const req = internal("/recording");
     const res = await proxy(req);
 
-    expect(new URL(res.headers.get("location") ?? "").origin).toBe(new URL(req.url).origin);
+    expect(new URL(res.headers.get("location") ?? "").origin).toBe(
+      new URL(req.url).origin
+    );
   });
 });

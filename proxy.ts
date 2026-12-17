@@ -183,8 +183,10 @@ export const config = {
       // must not be buffered first either. Nor must /api/feedback, which can
       // carry a screen recording of up to 64 MiB (DIAAT-461): it too goes
       // straight to the API when deployed, and through the dev proxy locally.
+      // /api/hearings/{id}/ask (DIAAT-531) reads no more than 4 KiB of a
+      // question, which buffering would undo, and checks the session itself.
       source:
-        "/((?!_next/static|_next/image|favicon.ico|api/(?:upload(?:-audio)?|feedback)$).*)",
+        "/((?!_next/static|_next/image|favicon.ico|api/(?:upload(?:-audio)?|feedback|hearings/[^/]+/ask)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

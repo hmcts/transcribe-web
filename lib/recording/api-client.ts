@@ -904,6 +904,30 @@ export async function setCaseReference(
   return toHearingSummary(body);
 }
 
+/**
+ * `POST /api/v1/hearings/{id}/ask` (DIAAT-531): the answer, streaming as
+ * newline-delimited JSON, with its body unread. The question goes as JSON sent
+ * as application/octet-stream, as the API takes it. Aborting `signal` stops
+ * the answer at the API, and the model with it.
+ */
+export async function askAboutHearing(
+  hearingId: string,
+  question: string,
+  auth: BackendAuthContext | null,
+  signal?: AbortSignal
+): Promise<Response> {
+  return backendFetch(
+    `/api/v1/hearings/${encodeURIComponent(hearingId)}/ask`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: JSON.stringify({ question }),
+      signal,
+    },
+    auth
+  );
+}
+
 /** `GET /api/v1/hearings/{id}/history`: as getJobHistory, for every day of the hearing. */
 export async function getHearingHistory(
   hearingId: string,
