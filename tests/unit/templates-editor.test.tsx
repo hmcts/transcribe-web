@@ -788,6 +788,31 @@ describe("TemplatesEditor", () => {
     ).toBeNull();
   });
 
+  it("offers Other on a choice, and sends it only when set (DIAAT-526)", async () => {
+    serve([UPLOADED]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    // A short text has no options: no Other.
+    expect(
+      within(fields).queryByRole("checkbox", { name: "Offer “Other” for Reference" })
+    ).toBeNull();
+    await user.click(
+      within(fields).getByRole("checkbox", {
+        name: "Offer “Other” for Party1Title",
+      })
+    );
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    const saved = puts()[0].fields;
+    expect(saved.find((f: { tag: string }) => f.tag === "Party1Title")).toMatchObject({
+      other: true,
+    });
+    expect(saved.find((f: { tag: string }) => f.tag === "Reference")).not.toHaveProperty(
+      "other"
+    );
+  });
+
   it("shows a hidden title again when the box is unticked (DIAAT-438)", async () => {
     serve([
       {

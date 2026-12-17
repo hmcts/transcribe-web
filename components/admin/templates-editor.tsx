@@ -1129,6 +1129,7 @@ function fieldToSave(
     required: isAsked(f.type) ? f.required : false,
     prefill: f.type === "text" && f.prefill ? f.prefill : undefined,
     hide_label: isAsked(f.type) && f.hide_label ? true : undefined,
+    other: choice && f.other ? true : undefined,
     rules: f.type === "written" ? (f.rules ?? []) : undefined,
     content_list: listed ? f.content_list : undefined,
     question: f.type === "from_list" ? (f.question ?? "") : undefined,
@@ -1269,6 +1270,28 @@ function FieldConfiguration({
             )}
           </>
         )}
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id={`${hintId}-other`}
+            checked={!!field.other}
+            onCheckedChange={(value) =>
+              onChange({ other: value === true || undefined })
+            }
+            aria-describedby={`${hintId}-other-hint`}
+          />
+          <div className="space-y-0.5">
+            <Label htmlFor={`${hintId}-other`} className="text-xs font-normal">
+              Offer “Other” <span className="sr-only">for {name}</span>
+            </Label>
+            <span
+              id={`${hintId}-other-hint`}
+              className="block text-xs text-muted-foreground"
+            >
+              The judge types their own answer, printed after the options
+              chosen.
+            </span>
+          </div>
+        </div>
       </div>
     );
   }

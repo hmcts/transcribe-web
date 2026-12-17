@@ -33,8 +33,17 @@ import { DATE_FORMAT_HINT, isIsoDate } from "@/lib/typed-date";
  * of the jurisdiction's templates, and fills the fields its admin set up, in their
  * order. BenchNotes fills the rest (written text, wording from the jurisdiction's
  * content lists, the judgment). A Choose one or Choose several question on a content
- * list offers its items by title.
+ * list offers its items by title. Either can offer "Other" (DIAAT-526): the judge
+ * types their own answer, which is the answer itself (Choose one's text, or one more
+ * entry in Choose several's).
  */
+
+/** The Choose one value of "Other" while it is chosen: no option's (they are never
+ * empty, nor start with a control character). */
+const OTHER = "\u0000other";
+
+/** What the judge types for "Other": as long as an option. */
+const OTHER_MAX_LENGTH = 200;
 
 function RequiredIndicator() {
   return (
@@ -155,6 +164,15 @@ function TemplateFieldInput({
   const id = useId();
   // DIAAT-340: a typed date that is not one, once the judge moves on from it.
   const [leftDate, setLeftDate] = useState(false);
+  // DIAAT-526: "Other" chosen, its text kept here as typed (Choose several), until
+  // the answer is cleared.
+  const [otherPicked, setOtherPicked] = useState(false);
+  const [otherText, setOtherText] = useState("");
+  if (otherPicked && value === undefined) {
+    setOtherPicked(false);
+    setOtherText("");
+  }
+  const offered = new Set(field.options.map((option) => option.value));
   const error =
     givenError ??
     (leftDate &&
@@ -191,6 +209,13 @@ function TemplateFieldInput({
 
   if (field.type === "multi_select" || field.type === "legal_issues") {
     const chosen = Array.isArray(value) ? value : [];
+    const options = chosen.filter((v) => offered.has(v));
+    const own = chosen.filter((v) => !offered.has(v));
+    const otherShown = !!field.other && (otherPicked || own.length > 0);
+    const typed = otherPicked ? otherText : (own[0] ?? "");
+    const withOwn = (text: string) =>
+      text.trim() ? [...options, text] : options;
+    const otherId = `${id}-other`;
     return (
       <fieldset
         aria-labelledby={labelId}
@@ -223,6 +248,40 @@ function TemplateFieldInput({
             </div>
           );
         })}
+        {field.other && (
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id={otherId}
+              checked={otherShown}
+              onCheckedChange={(checked) => {
+                if (checked === true) {
+                  setOtherPicked(true);
+                  setOtherText(typed);
+                  onChange(chosen);
+                } else {
+                  setOtherPicked(false);
+                  setOtherText("");
+                  onChange(options);
+                }
+              }}
+            />
+            <Label htmlFor={otherId} className="font-normal">
+              Other
+            </Label>
+          </div>
+        )}
+        {otherShown && (
+          <OtherInput
+            id={`${otherId}-text`}
+            fieldLabel={field.label}
+            value={typed}
+            onChange={(text) => {
+              setOtherPicked(true);
+              setOtherText(text);
+              onChange(withOwn(text));
+            }}
+          />
+        )}
         {message}
       </fieldset>
     );
@@ -278,21 +337,21 @@ function TemplateFieldInput({
           />
         </>
       ) : field.type === "dropdown" ? (
-        <Select
+        <ChooseOne
+          id={id}
+          field={field}
           value={typeof value === "string" ? value : ""}
-          onValueChange={onChange}
-        >
-          <SelectTrigger id={id} {...a11y}>
-            <SelectValue placeholder="Choose" />
-          </SelectTrigger>
-          <SelectContent>
-            {field.options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          otherShown={
+            !!field.other &&
+            (otherPicked ||
+              (typeof value === "string" &&
+                value.trim() !== "" &&
+                !offered.has(value)))
+          }
+          onOther={setOtherPicked}
+          onChange={onChange}
+          a11y={a11y}
+        />
       ) : field.type === "long_text" ? (
         // Several paragraphs: each line prints as one.
         <Textarea
@@ -332,6 +391,100 @@ function TemplateFieldInput({
         </p>
       )}
       {message}
+    </div>
+  );
+}
+
+function ChooseOne({
+  id,
+  field,
+  value,
+  otherShown,
+  onOther,
+  onChange,
+  a11y,
+}: {
+  id: string;
+  field: TemplateFormField;
+  value: string;
+  /** "Other" is chosen: the value is what the judge typed. */
+  otherShown: boolean;
+  onOther: (picked: boolean) => void;
+  onChange: (value: TemplateValue | undefined) => void;
+  a11y: {
+    "aria-describedby"?: string;
+    "aria-errormessage"?: string;
+    "aria-invalid"?: true;
+    "aria-required"?: true;
+  };
+}) {
+  return (
+    <>
+      <Select
+        value={otherShown ? OTHER : value}
+        onValueChange={(v) => {
+          if (v === OTHER) {
+            onOther(true);
+            // Typed text kept; an option chosen before is not the judge's own.
+            onChange(field.options.some((o) => o.value === value) ? "" : value);
+          } else {
+            onOther(false);
+            onChange(v);
+          }
+        }}
+      >
+        <SelectTrigger id={id} {...a11y}>
+          <SelectValue placeholder="Choose" />
+        </SelectTrigger>
+        <SelectContent>
+          {field.options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+          {field.other && <SelectItem value={OTHER}>Other</SelectItem>}
+        </SelectContent>
+      </Select>
+      {otherShown && (
+        <OtherInput
+          id={`${id}-other-text`}
+          fieldLabel={field.label}
+          value={value}
+          onChange={onChange}
+          invalid={a11y["aria-invalid"]}
+        />
+      )}
+    </>
+  );
+}
+
+/** DIAAT-526: the judge's own answer, when "Other" is chosen. */
+function OtherInput({
+  id,
+  fieldLabel,
+  value,
+  onChange,
+  invalid,
+}: {
+  id: string;
+  fieldLabel: string;
+  value: string;
+  onChange: (text: string) => void;
+  invalid?: true;
+}) {
+  return (
+    <div className="space-y-1 pl-7">
+      <Label htmlFor={id} className="text-sm font-normal">
+        Your answer <span className="sr-only">for {fieldLabel}</span>
+      </Label>
+      <Input
+        id={id}
+        type="text"
+        maxLength={OTHER_MAX_LENGTH}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={invalid}
+      />
     </div>
   );
 }

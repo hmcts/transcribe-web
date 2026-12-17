@@ -156,6 +156,10 @@ export interface TemplateField {
   /** DIAAT-438: the judge's form shows the question without its title. Sent only
    * when set, so a field without it is saved as before. */
   hide_label?: boolean;
+  /** DIAAT-526: Choose one or Choose several also offers "Other", for the judge to
+   * type their own answer. Sent only when set, so a field without it is saved as
+   * before. */
+  other?: boolean;
 }
 
 export interface AdminTemplate {
@@ -385,6 +389,10 @@ export interface TemplateFormField {
    * empty, the document prints that question's answer. Absent from an API from
    * before it. */
   same_as?: string | null;
+  /** DIAAT-526: also offers "Other": the judge's own text is the answer itself (Choose
+   * one's text, or one more entry in Choose several's). Absent from an API from
+   * before it. */
+  other?: boolean;
 }
 
 /** A dictation section (DIAAT-416): a box the judge's dictation goes in. */
@@ -603,11 +611,16 @@ export function fittingValue(
     case "multi_select":
     case "legal_issues": {
       if (!Array.isArray(value)) return null;
-      const kept = value.filter((choice) => offered.has(choice));
+      // DIAAT-526: one answer of the judge's own, while it still offers "Other".
+      const own = field.other
+        ? value.filter((choice) => !offered.has(choice)).slice(0, 1)
+        : [];
+      const kept = [...value.filter((choice) => offered.has(choice)), ...own];
       return kept.length === 0 && value.length > 0 ? null : kept;
     }
     case "dropdown":
-      return typeof value === "string" && (!value || offered.has(value))
+      return typeof value === "string" &&
+        (!value || offered.has(value) || field.other)
         ? value
         : null;
     case "date": {
