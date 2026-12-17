@@ -1192,12 +1192,12 @@ function FieldConfiguration({
   const hintId = useId();
   if (LIST_TYPES.includes(field.type)) {
     const list = lists.find((l) => l.id === field.content_list);
-    // DIAAT-525: numbered as saved (blank lines left out), as the API names them.
-    const tooLong = lines(options).flatMap((option, index) =>
-      option.length > MAX_OPTION_LENGTH
-        ? [{ number: index + 1, length: option.length }]
-        : []
-    );
+    // DIAAT-525: numbered as saved (blank lines left out), and counted as the API
+    // counts them: in characters (code points), not UTF-16 units.
+    const tooLong = lines(options).flatMap((option, index) => {
+      const length = Array.from(option).length;
+      return length > MAX_OPTION_LENGTH ? [{ number: index + 1, length }] : [];
+    });
     return (
       <div className="space-y-2">
         <div className="space-y-1">

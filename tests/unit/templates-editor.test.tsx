@@ -443,6 +443,27 @@ describe("TemplatesEditor", () => {
     expect(puts()[0].fields[1].options).toEqual(["Claimant", longest]);
   });
 
+  it("counts an option's characters as the API does, not UTF-16 units (DIAAT-525)", async () => {
+    serve([UPLOADED]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    // 𝒜 is one character but two UTF-16 units.
+    const box = within(fields).getByLabelText("Options for Party1Title");
+
+    await user.clear(box);
+    await user.click(box);
+    await user.paste(`${"x".repeat(399)}𝒜`);
+    expect(within(fields).queryByText(/an option can be up to 400/)).toBeNull();
+    expect(box.getAttribute("aria-invalid")).toBeNull();
+
+    await user.paste("𝒜");
+    expect(
+      within(fields).getByText(
+        "Option 1 is 401 characters: an option can be up to 400."
+      )
+    ).toBeTruthy();
+  });
+
   it("groups the types: the questions the judge answers, then what BenchNotes fills in", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
