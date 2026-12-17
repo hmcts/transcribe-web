@@ -82,6 +82,10 @@ function type(question: string) {
   fireEvent.change(box(), { target: { value: question } });
 }
 
+function section(question: string) {
+  return screen.getByRole("heading", { name: question }).closest("section");
+}
+
 async function ask(question: string) {
   type(question);
   await act(async () => {
@@ -528,6 +532,33 @@ describe("asking (DIAAT-533)", () => {
 
     expect(column()?.textContent).toContain("At six 1, by the port");
     expect(screen.queryAllByRole("button", { name: /^Source/ })).toEqual([]);
+  });
+
+  it("brings each new question to the top of the conversation, at once with reduced motion", async () => {
+    answers(answerResponse(["At six [1]."], [apiSource(1)]));
+    panel();
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+
+    await ask("When did the lorry arrive?");
+    await screen.findAllByText(/At six/);
+    expect(scrolled.mock.contexts).toEqual([
+      section("You asked: When did the lorry arrive?"),
+    ]);
+    expect(scrolled.mock.calls).toEqual([
+      [{ block: "start", behavior: "smooth" }],
+    ]);
+
+    media.set(REDUCED_MOTION, true);
+    answers(answerResponse(["Mr Hale [1]."], [apiSource(1)]));
+    await ask("Who spoke for the respondent?");
+    await screen.findAllByText(/Mr Hale/);
+    expect(scrolled.mock.contexts.at(-1)).toBe(
+      section("You asked: Who spoke for the respondent?")
+    );
+    expect(scrolled.mock.calls.at(-1)).toEqual([
+      { block: "start", behavior: "auto" },
+    ]);
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
   it("shows nothing of the answer until it's complete, with reduced motion", async () => {

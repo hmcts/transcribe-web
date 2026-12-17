@@ -381,7 +381,7 @@ function TurnView({
     <section
       ref={ref}
       aria-labelledby={headingId}
-      className="mb-6 scroll-mt-2 last:mb-0"
+      className="mb-6 scroll-mt-2 last:mb-0 last:min-h-full"
     >
       <h3 id={headingId} className="mb-2 text-sm font-semibold wrap-anywhere">
         <span className="sr-only">You asked:</span> {turn.question}
