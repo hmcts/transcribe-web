@@ -24,7 +24,7 @@ import { AnswerActions } from "@/components/ask/answer-actions";
 import { AskSources } from "@/components/ask/ask-sources";
 import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
-import type { AskSource, AskTag } from "@/lib/ask/answer";
+import { type AskSource, TAG_LABELS } from "@/lib/ask/answer";
 import {
   type AnswerBlock,
   type AnswerPart,
@@ -373,12 +373,6 @@ interface TurnViewProps {
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
 
-const TAGGED: Record<AskTag, string> = {
-  for_you_to_decide: "For you to decide",
-  outside_this_hearing: "Outside this hearing",
-  not_found: "Not found",
-};
-
 function TurnView({
   ref,
   hearingId,
@@ -420,7 +414,7 @@ function TurnView({
           {turn.tag === "for_you_to_decide" && (
             <Scale aria-hidden="true" className="size-3.5" />
           )}
-          {TAGGED[turn.tag]}
+          {TAG_LABELS[turn.tag]}
         </p>
       )}
       {blocks.length > 0 && (
@@ -452,6 +446,7 @@ function TurnView({
         <AnswerActions
           hearingId={hearingId}
           text={turn.text}
+          tag={turn.tag}
           sources={turn.sources}
           severalDays={severalDays}
           announce={announce}

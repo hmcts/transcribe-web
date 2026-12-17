@@ -1,23 +1,26 @@
-import type { AskSource } from "@/lib/ask/answer";
-import {
-  type AnswerPart,
-  blocksOf,
-  sourcesCited,
-  whenSaid,
-} from "@/lib/ask/citations";
+import { type AskSource, type AskTag, TAG_LABELS } from "@/lib/ask/answer";
+import { type AnswerPart, blocksOf, sourcesCited } from "@/lib/ask/citations";
+import { formatTime } from "@/lib/recording/mock-data";
 
 const OPEN_QUOTE = String.fromCodePoint(0x201c);
 const CLOSE_QUOTE = String.fromCodePoint(0x201d);
 
+/** As the panel marks a source with a word the transcription wasn't sure of, and says why. */
+export const CHECK_WORDS = "Check words";
+export const WORDS_TO_CHECK =
+  "Some sources have words we weren't sure about. Listen before you rely on them.";
+
 /**
- * An answer to copy (DIAAT-537): its text with each citation numbered as the
- * panel shows it, then its sources by the same numbers, each with its speaker,
- * when it was said and its words.
+ * An answer to copy (DIAAT-537), as the panel shows it: what it is, if the
+ * panel says, its text with each citation numbered, then its sources by the
+ * same numbers, each with its speaker, how far into the recording it was said,
+ * its words and any to check.
  */
 export function answerToCopy(
   text: string,
   sources: readonly AskSource[],
-  severalDays: boolean
+  severalDays: boolean,
+  tag?: AskTag
 ): string {
   const shown = (part: AnswerPart) => {
     if (part.kind === "text") return part.text;
@@ -39,10 +42,16 @@ export function answerToCopy(
             .join("\n")
     )
     .join("\n\n");
-  if (sources.length === 0) return answer;
-  const listed = sources.map(
-    (source, index) =>
-      `[${index + 1}] ${source.speaker}, ${whenSaid(source, severalDays)}: ${OPEN_QUOTE}${source.text}${CLOSE_QUOTE}`
-  );
-  return `${answer}\n\nSources\n${listed.join("\n")}`;
+  const tagged = tag ? `${TAG_LABELS[tag]}\n\n${answer}` : answer;
+  if (sources.length === 0) return tagged;
+  const listed = sources.map((source, index) => {
+    const day = severalDays && source.day ? ` on ${source.day}` : "";
+    const check = source.checkWords ? ` (${CHECK_WORDS})` : "";
+    return `[${index + 1}] ${source.speaker}, ${formatTime(source.startTime)} into the recording${day}: ${OPEN_QUOTE}${source.text}${CLOSE_QUOTE}${check}`;
+  });
+  const note =
+    tag !== "for_you_to_decide" && sources.some((source) => source.checkWords)
+      ? [WORDS_TO_CHECK]
+      : [];
+  return [tagged, "", "Sources", ...note, ...listed].join("\n");
 }

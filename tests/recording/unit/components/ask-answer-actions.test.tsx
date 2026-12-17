@@ -11,16 +11,22 @@ import {
   COPIED,
   COPIED_ALONE,
   NOT_COPIED,
+  NOT_SENT,
   REPORT_SENT,
   SAY_WHATS_WRONG,
 } from "@/components/ask/answer-actions";
 import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
+import {
+  CONTEXT_CHANGED,
+  FEEDBACK_REPORTS_DISABLED,
+} from "@/lib/access/refusals";
 import type { AskSource } from "@/lib/ask/answer";
 import {
   answerAsItComes,
   answerResponse,
   apiSource,
   fakeMediaQueries,
+  ndjson,
 } from "../ask-fixtures";
 
 // DIAAT-537: Copy and Report a problem, under a complete answer.
@@ -30,6 +36,7 @@ vi.mock("@/lib/api-client", () => ({ apiClient: { request } }));
 
 const feedback = vi.hoisted(() => ({
   enabled: true,
+  listeners: new Set<() => void>(),
   details: {
     page: "/recording/jobs/:id",
     opened_at: "2026-12-18T09:30:00.000Z",
@@ -43,14 +50,31 @@ const feedback = vi.hoisted(() => ({
     failed_calls: [],
   },
 }));
-vi.mock("@/providers/feedback", () => ({
-  useFeedback: () => ({
-    enabled: feedback.enabled,
-    openFeedback: () => undefined,
-    setAbout: () => undefined,
-    pageDetails: () => feedback.details,
-  }),
-}));
+// Whether reports can be sent is the provider's, and can change while the page is open.
+vi.mock("@/providers/feedback", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listen = (listener: () => void) => {
+    feedback.listeners.add(listener);
+    return () => {
+      feedback.listeners.delete(listener);
+    };
+  };
+  return {
+    useFeedback: () => ({
+      enabled: useSyncExternalStore(listen, () => feedback.enabled),
+      openFeedback: () => undefined,
+      setAbout: () => undefined,
+      pageDetails: () => feedback.details,
+    }),
+  };
+});
+
+function reportsSwitched(on: boolean) {
+  act(() => {
+    feedback.enabled = on;
+    for (const listener of feedback.listeners) listener();
+  });
+}
 
 vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => ({ current: null }),
@@ -129,6 +153,24 @@ async function sendReport() {
   });
 }
 
+/** A report on its way until the test says how it went. */
+function sendingUntilAnswered() {
+  let answer: ((response: object) => void) | undefined;
+  request.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    })
+  );
+  return async (response: object) => {
+    await act(async () => {
+      answer?.(response);
+    });
+  };
+}
+
+const sendButton = () =>
+  screen.getByRole("button", { name: /^(Send report|Sending\.\.\.)$/ });
+
 function sentReport(): Record<string, unknown> {
   const [path, init] = request.mock.calls[0] as [string, RequestInit];
   expect(path).toBe("/feedback");
@@ -177,11 +219,43 @@ describe("Copy (DIAAT-537)", () => {
 
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(
-        /^At six \[1\], in the dark \[2\]\.\n\nSources\n\[1\] Ms Ashby, 14:53: /
+        /^At six \[1\], in the dark \[2\]\.\n\nSources\n\[1\] Ms Ashby, 14:53 into the recording: /
       )
     );
     expect(said()).toBe(COPIED);
     expect(within(turn()).getByText(COPIED)).toBeTruthy();
+  });
+
+  it("copies what the panel says the answer is first, and marks the sources with words to check", async () => {
+    panel();
+    await asked(
+      new Response(
+        ndjson([
+          { type: "tag", tag: "for_you_to_decide" },
+          { type: "text", text: ANSWER },
+          {
+            type: "sources",
+            sources: [{ ...CITED[0], check_words: true }, CITED[1]],
+          },
+          { type: "done" },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/x-ndjson" } }
+      )
+    );
+
+    await act(async () => {
+      fireEvent.click(within(turn()).getByRole("button", { name: "Copy" }));
+    });
+
+    const copied = String(writeText.mock.calls[0][0]).split("\n");
+    expect(copied.slice(0, 3)).toEqual([
+      "For you to decide",
+      "",
+      "At six [1], in the dark [2].",
+    ]);
+    expect(copied[5]).toMatch(/^\[1\] Ms Ashby, .* \(Check words\)$/);
+    expect(copied[6]).toMatch(/^\[2\] Mr Hale, /);
+    expect(copied[6]).not.toContain("Check words");
   });
 
   it("says an answer without sources was copied, not its sources", async () => {
@@ -222,6 +296,9 @@ describe("Copy (DIAAT-537)", () => {
     });
 
     expect(within(turn()).queryByRole("button", { name: "Copy" })).toBeNull();
+    expect(
+      within(turn()).queryByRole("button", { name: "Report a problem" })
+    ).toBeNull();
   });
 });
 
@@ -246,7 +323,7 @@ describe("Report a problem (DIAAT-537)", () => {
     const opened = dialog() as HTMLElement;
     expect(opened).toBeTruthy();
     expect(opened.textContent).toContain(
-      "This tells the Bench Notes team what's wrong and which hearing it was, with the page's technical details. It doesn't send your question or the answer, and it doesn't change the transcript."
+      "This tells the BenchNotes team what's wrong, which hearing it was and who sent it, with the page's technical details. It doesn't send your question or the answer, and it doesn't change the transcript."
     );
     const reasons = within(opened).getByRole("radiogroup", {
       name: "What's wrong?",
@@ -266,7 +343,20 @@ describe("Report a problem (DIAAT-537)", () => {
     ).toBeTruthy();
   });
 
-  it("asks what's wrong before sending, with focus on the first choice", async () => {
+  it("opens with focus on the first choice", async () => {
+    panel();
+    await asked();
+
+    await openReport();
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", {
+        name: "It says something the source doesn't",
+      })
+    );
+  });
+
+  it("asks what's wrong before sending, with focus on the first choice, and says so with the choices", async () => {
     panel();
     await asked();
     await openReport();
@@ -281,7 +371,17 @@ describe("Report a problem (DIAAT-537)", () => {
         name: "It says something the source doesn't",
       })
     );
+    const reasons = screen.getByRole("radiogroup", { name: "What's wrong?" });
+    expect(reasons.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      document.getElementById(reasons.getAttribute("aria-describedby") ?? "")
+        ?.textContent
+    ).toBe(`Error: ${SAY_WHATS_WRONG}`);
     expect(request).not.toHaveBeenCalled();
+
+    choose("Something else");
+    expect(reasons.getAttribute("aria-invalid")).toBeNull();
+    expect(reasons.getAttribute("aria-describedby")).toBeNull();
   });
 
   it("sends only what's wrong, the hearing and the page's details, then thanks the judge with focus back on Report a problem", async () => {
@@ -318,12 +418,146 @@ describe("Report a problem (DIAAT-537)", () => {
     await sendReport();
 
     expect(within(dialog() as HTMLElement).getByRole("alert").textContent).toBe(
-      "You've sent a lot of reports today. Try again tomorrow."
+      "You've sent a lot of feedback and reports recently. Try again later."
     );
 
     await sendReport();
     await waitFor(() => expect(dialog()).toBeNull());
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("says to reload and ask again when the role or jurisdiction changed in another tab", async () => {
+    request.mockResolvedValueOnce({
+      error: "Changed",
+      status: 409,
+      code: CONTEXT_CHANGED,
+    });
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+
+    await sendReport();
+
+    expect(within(dialog() as HTMLElement).getByRole("alert").textContent).toBe(
+      "The jurisdiction or role you're working as has changed in another tab. Reload the page, then ask again and report the answer."
+    );
+  });
+
+  it("keeps focus on Send report while sending, says it's sending, and sends once however often it's pressed", async () => {
+    const answered = sendingUntilAnswered();
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+    sendButton().focus();
+
+    await sendReport();
+    expect(sendButton().textContent).toBe("Sending...");
+    expect(sendButton().getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(sendButton());
+    expect(
+      within(dialog() as HTMLElement).getByRole("status").textContent
+    ).toBe("Sending your report");
+    await act(async () => {
+      fireEvent.click(sendButton());
+    });
+    await answered({ data: { id: "report-1", ticket: null }, status: 201 });
+
+    expect(request).toHaveBeenCalledOnce();
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(said()).toBe(REPORT_SENT);
+  });
+
+  it("can be closed while sending, and then says the report was sent", async () => {
+    const answered = sendingUntilAnswered();
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+    await sendReport();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    await waitFor(() => expect(dialog()).toBeNull());
+    await answered({ data: { id: "report-1", ticket: null }, status: 201 });
+
+    expect(said()).toBe(REPORT_SENT);
+    expect(within(turn()).getByText(REPORT_SENT)).toBeTruthy();
+    expect(dialog()).toBeNull();
+  });
+
+  it("closed on Escape while sending, says by Copy why the report wasn't sent", async () => {
+    const answered = sendingUntilAnswered();
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+    await sendReport();
+
+    fireEvent.keyDown(dialog() as HTMLElement, { key: "Escape" });
+    await waitFor(() => expect(dialog()).toBeNull());
+    await answered({ error: "Too many", status: 429 });
+
+    expect(said()).toBe(NOT_SENT.too_many);
+    expect(within(turn()).getByText(NOT_SENT.too_many)).toBeTruthy();
+  });
+
+  it("opened again while sending, shows that report on its way", async () => {
+    const answered = sendingUntilAnswered();
+    panel();
+    await asked();
+    await openReport();
+    choose("The source is the wrong passage");
+    await sendReport();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    await waitFor(() => expect(dialog()).toBeNull());
+
+    await openReport();
+    expect(
+      screen
+        .getByRole("radio", { name: "The source is the wrong passage" })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+    expect(sendButton().getAttribute("aria-disabled")).toBe("true");
+    await answered({ data: { id: "report-1", ticket: null }, status: 201 });
+
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(request).toHaveBeenCalledOnce();
+    expect(said()).toBe(REPORT_SENT);
+  });
+
+  it("stays open when reports are switched off part way, says why it can't be sent, then gives focus to Copy", async () => {
+    request.mockResolvedValueOnce({
+      error: "Switched off",
+      status: 403,
+      code: FEEDBACK_REPORTS_DISABLED,
+    });
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+
+    reportsSwitched(false);
+    expect(dialog()).toBeTruthy();
+    await sendReport();
+    expect(within(dialog() as HTMLElement).getByRole("alert").textContent).toBe(
+      NOT_SENT.switched_off
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(
+      within(turn()).queryByRole("button", { name: "Report a problem" })
+    ).toBeNull();
+    expect(document.activeElement).toBe(
+      within(turn()).getByRole("button", { name: "Copy" })
+    );
   });
 
   it("says a report couldn't be sent when the call fails", async () => {

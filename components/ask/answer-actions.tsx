@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, Flag } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type { AskSource } from "@/lib/ask/answer";
+import type { AskSource, AskTag } from "@/lib/ask/answer";
 import { answerToCopy } from "@/lib/ask/copy";
 import {
   type FeedbackReport,
@@ -28,8 +28,9 @@ import { useFeedback } from "@/providers/feedback";
 /**
  * Copy and Report a problem, under a complete answer (DIAAT-537). Copy takes
  * the answer with its sources. A report goes to the Feedback reports store
- * (DIAAT-461) as a problem: what's wrong, the hearing and the page's details,
- * never the question or the answer. It can be sent only while reports can.
+ * (DIAAT-461) as a problem: what's wrong, the hearing, who sent it and the
+ * page's details, never the question or the answer. It can be started only
+ * while reports can be sent; one started, or being sent, is seen through.
  */
 
 export const COPIED = "Answer copied, with its sources";
@@ -51,21 +52,25 @@ export const REASONS = [
 
 type Reason = (typeof REASONS)[number]["value"];
 
-const NOT_SENT: Record<Exclude<SendResult, { sent: true }>["reason"], string> =
-  {
-    too_many: "You've sent a lot of reports today. Try again tomorrow.",
-    too_large: "Your report couldn't be sent. Try again.",
-    switched_off: "Reports can't be sent from Bench Notes at the moment.",
-    hearing_not_found:
-      "This hearing can't be found now, so the report can't be sent.",
-    context_changed:
-      "The jurisdiction or role you're working as has changed in another tab. Reload the page, then report the answer again.",
-    failed: "Your report couldn't be sent. Try again.",
-  };
+export const NOT_SENT: Record<
+  Exclude<SendResult, { sent: true }>["reason"],
+  string
+> = {
+  too_many:
+    "You've sent a lot of feedback and reports recently. Try again later.",
+  too_large: "Your report couldn't be sent. Try again.",
+  switched_off: "Reports can't be sent from BenchNotes at the moment.",
+  hearing_not_found:
+    "This hearing can't be found now, so the report can't be sent.",
+  context_changed:
+    "The jurisdiction or role you're working as has changed in another tab. Reload the page, then ask again and report the answer.",
+  failed: "Your report couldn't be sent. Try again.",
+};
 
 interface AnswerActionsProps {
   hearingId: string;
   text: string;
+  tag?: AskTag;
   sources: readonly AskSource[];
   severalDays: boolean;
   announce: (text: string) => void;
@@ -74,6 +79,7 @@ interface AnswerActionsProps {
 export function AnswerActions({
   hearingId,
   text,
+  tag,
   sources,
   severalDays,
   announce,
@@ -85,10 +91,21 @@ export function AnswerActions({
   const [problem, setProblem] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // Refs, not state: a send that ends reads them as they are then.
+  const open = useRef(false);
+  const inFlight = useRef(false);
   const details = useRef<TechnicalDetails | null>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
   const firstReason = useRef<HTMLButtonElement>(null);
   const reasonsId = useId();
   const problemId = useId();
+
+  useEffect(
+    () => () => {
+      open.current = false;
+    },
+    []
+  );
 
   const say = (words: string) => {
     setStatus(words);
@@ -98,7 +115,7 @@ export function AnswerActions({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(
-        answerToCopy(text, sources, severalDays)
+        answerToCopy(text, sources, severalDays, tag)
       );
       say(sources.length > 0 ? COPIED : COPIED_ALONE);
     } catch {
@@ -106,20 +123,20 @@ export function AnswerActions({
     }
   };
 
-  const openReport = (open: boolean) => {
-    if (sending) return;
-    if (open) {
+  const openReport = (opening: boolean) => {
+    if (opening && !inFlight.current) {
       details.current = pageDetails();
       setReason("");
       setProblem(null);
       setFailure(null);
     }
-    setReporting(open);
+    open.current = opening;
+    setReporting(opening);
   };
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (sending) return;
+    if (inFlight.current) return;
     const chosen = REASONS.find((option) => option.value === reason);
     if (!chosen) {
       setProblem(SAY_WHATS_WRONG);
@@ -135,6 +152,7 @@ export function AnswerActions({
       technical: details.current ?? pageDetails(),
       hearing: { hearing_id: hearingId },
     };
+    inFlight.current = true;
     setSending(true);
     let result: SendResult;
     try {
@@ -142,13 +160,17 @@ export function AnswerActions({
     } catch {
       result = { sent: false, reason: "failed" };
     } finally {
+      inFlight.current = false;
       setSending(false);
     }
     if (result.sent) {
+      open.current = false;
       setReporting(false);
       say(REPORT_SENT);
-    } else {
+    } else if (open.current) {
       setFailure(NOT_SENT[result.reason]);
+    } else {
+      say(NOT_SENT[result.reason]);
     }
   };
 
@@ -156,6 +178,7 @@ export function AnswerActions({
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-1">
         <Button
+          ref={copyButton}
           type="button"
           variant="ghost"
           size="sm"
@@ -165,34 +188,39 @@ export function AnswerActions({
           <Copy aria-hidden="true" className="size-4" />
           Copy
         </Button>
-        {enabled && (
+        {(enabled || reporting || sending) && (
           <Dialog open={reporting} onOpenChange={openReport}>
-            <DialogTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-8 gap-1.5 px-2 text-muted-foreground"
-              >
-                <Flag aria-hidden="true" className="size-4" />
-                Report a problem
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
+            {enabled && (
+              <DialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-1.5 px-2 text-muted-foreground"
+                >
+                  <Flag aria-hidden="true" className="size-4" />
+                  Report a problem
+                </Button>
+              </DialogTrigger>
+            )}
+            <DialogContent
+              onCloseAutoFocus={(event) => {
+                if (enabled) return;
+                event.preventDefault();
+                copyButton.current?.focus();
+              }}
+            >
               <form onSubmit={send} className="grid gap-4">
                 <DialogHeader>
                   <DialogTitle>Report a problem with this answer</DialogTitle>
                   <DialogDescription>
-                    This tells the Bench Notes team what's wrong and which
-                    hearing it was, with the page's technical details. It
-                    doesn't send your question or the answer, and it doesn't
+                    This tells the BenchNotes team what's wrong, which hearing
+                    it was and who sent it, with the page's technical details.
+                    It doesn't send your question or the answer, and it doesn't
                     change the transcript.
                   </DialogDescription>
                 </DialogHeader>
-                <fieldset
-                  aria-describedby={problem ? problemId : undefined}
-                  className="flex flex-col gap-3"
-                >
+                <fieldset className="flex flex-col gap-3">
                   <legend id={reasonsId} className="mb-3 font-semibold">
                     What's wrong?
                   </legend>
@@ -212,6 +240,8 @@ export function AnswerActions({
                       setProblem(null);
                     }}
                     aria-labelledby={reasonsId}
+                    aria-describedby={problem ? problemId : undefined}
+                    aria-invalid={problem ? true : undefined}
                     className="gap-3"
                   >
                     {REASONS.map((option, index) => (
@@ -243,15 +273,22 @@ export function AnswerActions({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={sending}
                     onClick={() => openReport(false)}
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={sending}>
-                    {sending ? "Sending report" : "Send report"}
+                  {/* Not disabled: a disabled button loses focus, which would leave the dialog. */}
+                  <Button
+                    type="submit"
+                    aria-disabled={sending || undefined}
+                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  >
+                    {sending ? "Sending..." : "Send report"}
                   </Button>
                 </DialogFooter>
+                <p className="sr-only" role="status">
+                  {sending ? "Sending your report" : ""}
+                </p>
               </form>
             </DialogContent>
           </Dialog>
