@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronDown,
   LoaderCircle,
+  Mic,
   Plus,
   Scale,
   Square,
@@ -32,6 +33,7 @@ import {
   sourcesCited,
   whenSaid,
 } from "@/lib/ask/citations";
+import { canDictate, useAskDictation } from "@/lib/ask/use-ask-dictation";
 import type { Turn, useAskConversation } from "@/lib/ask/use-ask-conversation";
 import { cn } from "@/lib/utils";
 import { useJurisdiction } from "@/providers/jurisdiction";
@@ -39,6 +41,19 @@ import { useJurisdiction } from "@/providers/jurisdiction";
 const MAX_QUESTION_CHARS = 500;
 const TOO_LONG = "Enter a question of 500 characters or fewer";
 const BOX_MAX_HEIGHT_PX = 140;
+const DICTATE = "Dictate your question";
+const STOP_DICTATING = "Stop dictating your question";
+
+/** What was in the box before the judge spoke, then what they said. */
+function withSpoken(before: string, said: string): string {
+  if (said === "") return before;
+  return before.trim() === "" ? said : `${before.trimEnd()} ${said}`;
+}
+
+function dictated(said: string): string {
+  const stop = /[.?!]$/.test(said) ? "" : ".";
+  return `Dictated: ${said}${stop} Press Enter to send.`;
+}
 
 /** Questions to try before the first, as the Immigration and Asylum Chamber or any other jurisdiction puts them. */
 const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
@@ -105,6 +120,30 @@ export function AskConversation({
   const boxId = useId();
   const hintId = useId();
   const problemId = useId();
+  const voiceProblemId = useId();
+  const dictable = canDictate();
+  const typedBefore = useRef("");
+  const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
+  const dictation = useAskDictation({
+    onHeard: (said) => onDraftChange(withSpoken(typedBefore.current, said)),
+    onDone: (said) => {
+      onDraftChange(withSpoken(typedBefore.current, said));
+      boxRef.current?.focus();
+      announce(dictated(said));
+    },
+    onProblem: (message) => {
+      setVoiceProblem(message);
+      announce(message);
+    },
+  });
+  const listening = dictation.listening !== "off";
+  const describedBy = [
+    problem && problemId,
+    voiceProblem && voiceProblemId,
+    hintId,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   // Back where the judge left it, however the panel was shown then.
   useLayoutEffect(() => {
@@ -145,6 +184,8 @@ export function AskConversation({
       return;
     }
     setProblem(null);
+    setVoiceProblem(null);
+    if (listening) dictation.stop();
     onDraftChange("");
     void ask(question);
   };
@@ -171,6 +212,18 @@ export function AskConversation({
   const onStop = () => {
     stop();
     boxRef.current?.focus();
+  };
+
+  const onDictate = () => {
+    if (listening) {
+      dictation.stop();
+      announce("Stopped dictating");
+      return;
+    }
+    setVoiceProblem(null);
+    typedBefore.current = draft;
+    announce("Listening");
+    void dictation.start();
   };
 
   return (
@@ -219,6 +272,7 @@ export function AskConversation({
       >
         {turns.length === 0 ? (
           <EmptyState
+            canSay={dictable}
             suggestions={
               transcriptReady
                 ? SUGGESTIONS[jurisdiction === "IAC" ? "IAC" : "other"]
@@ -257,12 +311,20 @@ export function AskConversation({
             id={boxId}
             rows={1}
             value={draft}
-            placeholder="Ask about this hearing"
-            aria-describedby={problem ? `${problemId} ${hintId}` : hintId}
+            placeholder={
+              listening ? "Listening\u2026" : "Ask about this hearing"
+            }
+            aria-describedby={describedBy}
             aria-invalid={problem ? true : undefined}
             onChange={(event) => {
+              // Typing takes over from the microphone.
+              if (listening) {
+                dictation.stop();
+                announce("Stopped dictating");
+              }
               onDraftChange(event.target.value);
               if (problem) setProblem(null);
+              if (voiceProblem) setVoiceProblem(null);
             }}
             onKeyDown={onKeyDown}
             className={cn(
@@ -271,6 +333,24 @@ export function AskConversation({
             )}
             style={{ maxHeight: BOX_MAX_HEIGHT_PX }}
           />
+          {dictable && (
+            <Button
+              type="button"
+              size="icon"
+              variant={listening ? "default" : "outline"}
+              className="shrink-0"
+              aria-pressed={listening}
+              aria-label={listening ? STOP_DICTATING : DICTATE}
+              title={listening ? STOP_DICTATING : DICTATE}
+              onClick={onDictate}
+            >
+              {listening ? (
+                <Square aria-hidden="true" className="size-4" />
+              ) : (
+                <Mic aria-hidden="true" className="size-4" />
+              )}
+            </Button>
+          )}
           {answering ? (
             <Button
               type="button"
@@ -300,6 +380,11 @@ export function AskConversation({
             {problem}
           </p>
         )}
+        {voiceProblem && (
+          <p id={voiceProblemId} className="mt-2 text-sm text-destructive">
+            {voiceProblem}
+          </p>
+        )}
         <p id={hintId} className="mt-2 text-xs text-muted-foreground">
           Enter sends, Shift+Enter adds a line. Answers can be wrong, so check
           the source.
@@ -310,9 +395,11 @@ export function AskConversation({
 }
 
 function EmptyState({
+  canSay,
   suggestions,
   onAsk,
 }: {
+  canSay: boolean;
   suggestions: readonly string[];
   onAsk: (question: string) => void;
 }) {
@@ -321,8 +408,8 @@ function EmptyState({
     <div className="space-y-3 text-sm">
       <h3 className="text-base font-semibold">Find anything in this hearing</h3>
       <p>
-        Ask in your own words. Every answer links to the moment in the
-        recording, so you can listen before you rely on it.
+        Ask in your own words{canSay ? ", or say it" : ""}. Every answer links
+        to the moment in the recording, so you can listen before you rely on it.
       </p>
       {suggestions.length === 0 ? (
         <p>The transcript isn't ready yet. You can ask once it is.</p>
