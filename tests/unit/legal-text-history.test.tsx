@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPage from "@/app/admin/page";
 import type { MeResponse } from "@/lib/access/types";
@@ -210,14 +211,46 @@ describe("the Legal Text Manager's History tab (DIAAT-527)", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the content lists as they were after a look at the history", async () => {
+  it("keeps an item's unsaved edits after a look at the history", async () => {
     serve({
       "/admin/document-content/history": { saves: [LATEST], more: false },
     });
-    const user = await openHistory();
-    await screen.findByText(/by B Manager/);
+    const user = userEvent.setup();
+    render(<AdminPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Hearing types" })
+    );
+    await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
+    const title = within(
+      screen.getByRole("group", { name: "Edit “Video (CVP)”" })
+    ).getByLabelText(/^Title/) as HTMLInputElement;
+    await user.click(title);
+    await user.paste(" hearing");
 
+    await user.click(screen.getByRole("tab", { name: "History" }));
+    await screen.findByText(/by B Manager/);
     await user.click(screen.getByRole("tab", { name: "Content lists" }));
-    expect(screen.getByRole("button", { name: "Hearing types" })).toBeTruthy();
+
+    expect(
+      (
+        within(
+          screen.getByRole("group", { name: "Edit “Video (CVP)”" })
+        ).getByLabelText(/^Title/) as HTMLInputElement
+      ).value
+    ).toBe("Video (CVP) hearing");
+  });
+
+  it("loads in Strict Mode, which runs its effects twice", async () => {
+    serve({
+      "/admin/document-content/history": { saves: [LATEST], more: false },
+    });
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <AdminPage />
+      </StrictMode>
+    );
+    await user.click(await screen.findByRole("tab", { name: "History" }));
+    expect(await screen.findByText(/by B Manager/)).toBeTruthy();
   });
 });

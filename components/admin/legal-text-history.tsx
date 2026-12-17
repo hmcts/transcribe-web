@@ -155,14 +155,15 @@ function SaveEntry({ save }: { save: LegalTextSave }) {
 export function LegalTextHistory({ label }: { label?: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
-  // A load answering after the view has gone must not set its state.
+  // A load answering after the view has gone must not set its state. Set again on
+  // every mount: Strict Mode runs effects twice, cleaning up in between.
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    []
-  );
+    };
+  }, []);
 
   const load = useCallback(async () => {
     setState({ status: "loading" });
