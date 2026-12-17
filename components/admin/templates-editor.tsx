@@ -24,6 +24,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -957,15 +958,8 @@ function TemplateFieldsEditor({
             <Upload className="mr-1 h-4 w-4" aria-hidden />
             Upload a new file
           </Button>
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setConfirmDelete(true)}
-          >
-            <Trash2 className="mr-1 h-4 w-4" aria-hidden />
-            Delete template
-          </Button>
           <DeleteTemplateDialog
+            disabled={busy}
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
             name={template.name}
@@ -1903,6 +1897,7 @@ function AnswerRules({
  * jurisdiction.
  */
 function DeleteTemplateDialog({
+  disabled,
   open,
   onOpenChange,
   name,
@@ -1911,6 +1906,8 @@ function DeleteTemplateDialog({
   chosenStage,
   onConfirm,
 }: {
+  /** A save, a new file or a delete is under way. */
+  disabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   name: string;
@@ -1924,6 +1921,13 @@ function DeleteTemplateDialog({
   const deletable = savedStage === "draft";
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {/* Its trigger: closing the dialog (Cancel, OK, Escape) returns focus to it. */}
+      <AlertDialogTrigger asChild>
+        <Button variant="ghost" disabled={disabled}>
+          <Trash2 className="mr-1 h-4 w-4" aria-hidden />
+          Delete template
+        </Button>
+      </AlertDialogTrigger>
       <AlertDialogContent>
         {deletable ? (
           <>

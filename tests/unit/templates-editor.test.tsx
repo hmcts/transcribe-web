@@ -1669,6 +1669,32 @@ describe("Deleting a template (DIAAT-528)", () => {
     expect(screen.getByRole("button", { name: "ET judgment" })).toBeTruthy();
   });
 
+  it("returns focus to Delete template when the dialog closes", async () => {
+    const user = userEvent.setup();
+    serve([{ ...UPLOADED, stage: "live" }]);
+    render(<TemplatesEditor code="ET" />);
+    await user.click(
+      await screen.findByRole("button", { name: "ET judgment" })
+    );
+    const fields = await screen.findByRole("region", {
+      name: "Fields of ET judgment",
+    });
+    // Found before the dialog opens: it hides the rest of the page meanwhile.
+    const button = within(fields).getByRole("button", {
+      name: "Delete template",
+    });
+
+    await user.click(button);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(document.activeElement).toBe(button));
+
+    await user.click(button);
+    await screen.findByRole("alertdialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
   it("deletes a draft only once Permanently Delete is chosen", async () => {
     const user = userEvent.setup();
     const { dialog } = await openIn(user, UPLOADED);
