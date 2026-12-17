@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COULD_NOT_FINISH } from "@/lib/ask/answer";
 import { useAskConversation } from "@/lib/ask/use-ask-conversation";
-import { answerAsItComes, answerResponse, apiSource } from "../ask-fixtures";
+import {
+  answerAsItComes,
+  answerResponse,
+  apiSource,
+  ndjson,
+} from "../ask-fixtures";
 
 // DIAAT-533: a conversation about one hearing, one question at a time.
 
@@ -74,6 +79,68 @@ describe("a conversation about a hearing", () => {
       "At six, by the port. 2 sources below."
     );
     expect(onAnswered).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what an answer is, and shows the text the API gives in place of it", async () => {
+    fetchGives(
+      new Response(
+        ndjson([
+          { type: "text", text: "The ferry left at dawn." },
+          { type: "tag", tag: "not_found" },
+          { type: "replace", text: "Not here." },
+          { type: "sources", sources: [] },
+          { type: "done" },
+        ])
+      )
+    );
+    const { result, announce, onAnswered } = conversation();
+
+    await act(async () => result.current.ask("When did the ferry leave?"));
+
+    expect(result.current.turns).toEqual([
+      {
+        id: 1,
+        question: "When did the ferry leave?",
+        state: "done",
+        text: "Not here.",
+        sources: [],
+        tag: "not_found",
+      },
+    ]);
+    expect(onAnswered).toHaveBeenCalledWith(result.current.turns[0]);
+    expect(announce).toHaveBeenLastCalledWith("Not here.");
+  });
+
+  it("shows an answer's tag while it's written", async () => {
+    const answer = answerAsItComes();
+    fetchGives(answer.response);
+    const { result } = conversation();
+    act(() => void result.current.ask("Is she credible?"));
+
+    await act(async () => {
+      answer.say({ type: "tag", tag: "for_you_to_decide" });
+      answer.say({ type: "text", text: "That's for you [1]" });
+    });
+
+    await waitFor(() =>
+      expect(result.current.turns[0]).toMatchObject({
+        state: "answering",
+        tag: "for_you_to_decide",
+        text: "That's for you [1]",
+      })
+    );
+  });
+
+  it("says what it's told to after an answer", async () => {
+    fetchGives(answerResponse(["At six [1]."], [apiSource(1)]));
+    const { result, announce, onAnswered } = conversation();
+    onAnswered.mockReturnValue("Playing Ms Ashby at 14:53");
+
+    await act(async () => result.current.ask("Play her arrival"));
+
+    expect(announce).toHaveBeenLastCalledWith(
+      "At six. 1 source below. Playing Ms Ashby at 14:53"
+    );
   });
 
   it("says one source below, or none, as the answer has", async () => {

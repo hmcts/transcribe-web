@@ -1,6 +1,13 @@
 "use client";
 
-import { ArrowUp, ChevronDown, LoaderCircle, Plus, Square } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronDown,
+  LoaderCircle,
+  Plus,
+  Scale,
+  Square,
+} from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -16,7 +23,7 @@ import {
 import { AskSources } from "@/components/ask/ask-sources";
 import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
-import type { AskSource } from "@/lib/ask/answer";
+import type { AskSource, AskTag } from "@/lib/ask/answer";
 import {
   type AnswerBlock,
   type AnswerPart,
@@ -359,6 +366,12 @@ interface TurnViewProps {
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
 
+const TAGGED: Record<AskTag, string> = {
+  for_you_to_decide: "For you to decide",
+  outside_this_hearing: "Outside this hearing",
+  not_found: "Not found",
+};
+
 function TurnView({
   ref,
   turn,
@@ -393,6 +406,14 @@ function TurnView({
           Searching the transcript
         </p>
       )}
+      {turn.tag && blocks.length > 0 && (
+        <p className="mb-2 inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium">
+          {turn.tag === "for_you_to_decide" && (
+            <Scale aria-hidden="true" className="size-3.5" />
+          )}
+          {TAGGED[turn.tag]}
+        </p>
+      )}
       {blocks.length > 0 && (
         <AnswerText
           blocks={blocks}
@@ -413,6 +434,7 @@ function TurnView({
         <AskSources
           sources={turn.sources}
           severalDays={severalDays}
+          noteWordsToCheck={turn.tag !== "for_you_to_decide"}
           shownPlace={shownPlace}
           onShowPassage={onShowPassage}
         />

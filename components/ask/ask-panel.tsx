@@ -7,6 +7,7 @@ import { AskConversation } from "@/components/ask/ask-conversation";
 import { useMatches } from "@/components/ask/use-matches";
 import type { AskSource } from "@/lib/ask/answer";
 import { whenSaid } from "@/lib/ask/citations";
+import { goesTo } from "@/lib/ask/navigation";
 import { useAskConversation } from "@/lib/ask/use-ask-conversation";
 
 /**
@@ -93,8 +94,11 @@ export function AskPanel({
   );
   const conversation = useAskConversation(hearingId, {
     announce,
-    onAnswered: () => {
+    onAnswered: (turn) => {
       if (!openRef.current) setNewAnswer(true);
+      const go = goesTo(turn.question);
+      const first = turn.sources[0];
+      return go && first ? goTo(turn.id, 0, first, go === "play") : undefined;
     },
   });
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -193,24 +197,27 @@ export function AskPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mounted, wide, columnOpen, sheetOpen, minimise, restore]);
 
+  /** Shows a source on the page, playing it if `play`, and gives what to say about it. */
+  const goTo = (
+    turnId: number,
+    place: number,
+    source: AskSource,
+    play: boolean
+  ): string => {
+    const result = onShowPassage(source, play);
+    if (result === null) return NOT_SHOWN;
+    setShown({ turnId, place });
+    // On a narrow window the passage would be under the sheet.
+    if (!wide) setSheetOpen(false);
+    return `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`;
+  };
+
   const showPassage = (
     turnId: number,
     place: number,
     source: AskSource,
     play: boolean
-  ) => {
-    const result = onShowPassage(source, play);
-    if (result === null) {
-      announce(NOT_SHOWN);
-      return;
-    }
-    setShown({ turnId, place });
-    // On a narrow window the passage would be under the sheet.
-    if (!wide) setSheetOpen(false);
-    announce(
-      `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`
-    );
-  };
+  ) => announce(goTo(turnId, place, source, play));
 
   const startAgain = () => {
     conversation.clear();
