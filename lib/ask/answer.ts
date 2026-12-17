@@ -32,7 +32,6 @@ export const COULD_NOT_FINISH = "The answer couldn't be finished. Try again.";
 export const NOT_ASKED = "Your question couldn't be asked. Try again.";
 export const SIGNED_OUT = "You've been signed out. Sign in again to ask.";
 
-/** A question the page's route refused, with the message it gave. */
 export class AskRefusal extends Error {
   readonly status: number;
   readonly code?: string;
@@ -45,7 +44,6 @@ export class AskRefusal extends Error {
   }
 }
 
-/** The answer to `question`, event by event. Aborting `signal` stops it. */
 export async function* askAbout(
   hearingId: string,
   question: string,

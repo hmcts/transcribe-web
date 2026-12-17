@@ -4,7 +4,7 @@ import { ChevronDown, ChevronLeft, History } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { AskPanel } from "@/components/ask/ask-panel";
+import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
 import { JobProgress } from "@/components/recording/job-status/job-progress";
 import { JobStatusBadge } from "@/components/recording/job-status/job-status-badge";
 import { AddAudioPanel } from "@/components/recording/transcript/add-audio-panel";
@@ -485,11 +485,13 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const searchDayIds = useRef(new Set<string>());
   const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
   const jumpToFirstResult = useRef(false);
+  const askJumpPending = useRef(false);
   // A day the judge picks, or a place they seek to, takes over from a result
-  // the search was still to go to.
+  // the search, or a passage Ask, was still to go to.
   const dropSearchJumps = () => {
     pendingHitRef.current = null;
     jumpToFirstResult.current = false;
+    askJumpPending.current = false;
   };
   const seekDay = (dayId: string, time: number) => {
     dropSearchJumps();
@@ -639,17 +641,15 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
   // The passage an answer in Ask cites, shown and marked "From Ask" (DIAAT-534):
   // its day is loaded and drawn as one the judge opened, and the row is
-  // scrolled to once it's drawn. Counted, so the same passage can be gone to again.
+  // scrolled to once it's drawn.
   const [askMark, setAskMark] = useState<{
     dayId: string;
     segmentId: string;
     time: number;
-    count: number;
   } | null>(null);
-  const askMarkScrolled = useRef(0);
-  const showAskPassage = (source: AskSource, play: boolean) => {
+  const showAskPassage = (source: AskSource, play: boolean): ShownPassage => {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
-    if (!day) return;
+    if (!day) return null;
     dropSearchJumps();
     searchDayIds.current.delete(day.id);
     retryTranscript(day.id);
@@ -665,12 +665,19 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       playOnLoadRef.current = false;
       startPlaying(audio);
     }
-    setAskMark((last) => ({
+    askJumpPending.current = true;
+    setAskMark({
       dayId: day.id,
       segmentId: source.segmentId,
       time: source.startTime,
-      count: (last?.count ?? 0) + 1,
-    }));
+    });
+    return play && (day.id !== activeDay.id || audioAvailable)
+      ? "playing"
+      : "showing";
+  };
+  const forgetAskPassage = () => {
+    askJumpPending.current = false;
+    setAskMark(null);
   };
   const askMarkRowId = (() => {
     if (!askMark) return null;
@@ -686,14 +693,13 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     return segment ? rowIdOf(day.segments, segment) : null;
   })();
   useEffect(() => {
-    if (!askMark || !askMarkRowId) return;
-    if (askMarkScrolled.current === askMark.count) return;
+    if (!askMark || !askMarkRowId || !askJumpPending.current) return;
     const list = document.querySelector(`[data-day-id="${askMark.dayId}"]`);
     const row = Array.from(list?.querySelectorAll("[id]") ?? []).find(
       (el) => el.id === askMarkRowId
     );
     if (!row) return;
-    askMarkScrolled.current = askMark.count;
+    askJumpPending.current = false;
     row.scrollIntoView({ behavior: "smooth", block: "center" });
   });
 
@@ -1197,6 +1203,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       transcriptReady={days.some((day) => day.status === "COMPLETED")}
       severalDays={severalDays}
       onShowPassage={showAskPassage}
+      onStartAgain={forgetAskPassage}
     />
   );
 
@@ -1376,10 +1383,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         <TranscriptSegment
           key={segment.id}
           segment={segment}
-          fromAsk={
-            askMark?.dayId === day.id &&
-            askMarkRowId === rowIdOf(day.segments, segment)
-          }
+          fromAsk={askMark?.dayId === day.id && askMarkRowId === segment.id}
           onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
           onCorrect={(text) =>
             segmentAction(

@@ -10,8 +10,8 @@ import { formatTime } from "@/lib/recording/mock-data";
 
 export type AnswerPart =
   | { kind: "text"; text: string }
-  /** Ranges of passage numbers, [3, 3] for [3]. */
-  | { kind: "citation"; ranges: [number, number][] };
+  /** Ranges of passage numbers, [3, 3] for [3], and the citation as the answer wrote it. */
+  | { kind: "citation"; ranges: [number, number][]; written: string };
 
 export type AnswerBlock =
   | { kind: "paragraph"; parts: AnswerPart[] }
@@ -26,7 +26,6 @@ const CITED = new RegExp(
   `(\\d{1,4})(?:\\s*[\\-${DASHES}]\\s*(\\d{1,4}))?`,
   "g"
 );
-// The start of a citation still being written, at the end of an answer so far.
 const CITATION_BEGUN = new RegExp(`\\[[\\d\\s,;\\-${DASHES}]*$`);
 const BULLET = new RegExp(`^(?:[-*${String.fromCodePoint(0x2022)}])\\s+`);
 const NUMBERED = /^\d{1,2}[.)]\s+/;
@@ -82,7 +81,7 @@ function partsOf(text: string): AnswerPart[] {
         Number(last ?? first),
       ]
     );
-    parts.push({ kind: "citation", ranges });
+    parts.push({ kind: "citation", ranges, written: citation[0] });
     from = at + citation[0].length;
   }
   if (from < text.length) parts.push({ kind: "text", text: text.slice(from) });
@@ -138,11 +137,19 @@ export function provisionalNumbers(
   return order;
 }
 
-/** The answer's words without its citations, for a screen reader to read out. */
-export function wordsOf(blocks: readonly AnswerBlock[]): string {
+/** The answer's words, for a screen reader to read out: a citation is left out if it names a source. */
+export function wordsOf(
+  blocks: readonly AnswerBlock[],
+  sources: readonly AskSource[]
+): string {
   const said = (parts: readonly AnswerPart[]) =>
     parts
-      .map((part) => (part.kind === "text" ? part.text : ""))
+      .map((part) => {
+        if (part.kind === "text") return part.text;
+        return sourcesCited(part.ranges, sources).length > 0
+          ? ""
+          : part.written;
+      })
       .join("")
       .replace(/\s+([.,;:!?])/g, "$1")
       .replace(/\s+/g, " ")

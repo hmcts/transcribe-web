@@ -16,7 +16,6 @@ export type TurnState =
   | "stopped"
   | "failed";
 
-/** A question and its answer. */
 export interface Turn {
   id: number;
   question: string;
@@ -30,9 +29,7 @@ export interface Turn {
 }
 
 interface Options {
-  /** Says something to a screen reader. */
   announce: (text: string) => void;
-  /** Called when an answer is complete. */
   onAnswered?: () => void;
 }
 
@@ -103,7 +100,7 @@ export function useAskConversation(hearingId: string, options: Options) {
             sources = event.sources;
           } else if (event.type === "done") {
             change(id, (turn) => ({ ...turn, state: "done", text, sources }));
-            const words = wordsOf(blocksOf(text));
+            const words = wordsOf(blocksOf(text), sources);
             told.current.announce(
               [words, sourcesBelow(sources.length)].filter(Boolean).join(" ")
             );
@@ -123,7 +120,6 @@ export function useAskConversation(hearingId: string, options: Options) {
     [hearingId, change]
   );
 
-  /** Ends the answer being written where it is. */
   const stop = useCallback(() => {
     const now = running.current;
     if (!now) return;
@@ -133,7 +129,6 @@ export function useAskConversation(hearingId: string, options: Options) {
     told.current.announce("Stopped");
   }, [change]);
 
-  /** Starts again, stopping any answer being written. */
   const clear = useCallback(() => {
     running.current?.controller.abort();
     running.current = null;

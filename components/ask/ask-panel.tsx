@@ -33,8 +33,30 @@ export interface AskPanelProps {
   transcriptReady: boolean;
   /** Whether the hearing has more than one day, so a time needs its day. */
   severalDays: boolean;
-  /** Shows a cited passage on the page, and plays from it if `play`. */
-  onShowPassage: (source: AskSource, play: boolean) => void;
+  onShowPassage: (source: AskSource, play: boolean) => ShownPassage;
+  onStartAgain: () => void;
+}
+
+/** Whether a passage was shown, and played: null if its day isn't in the hearing now. */
+export type ShownPassage = "playing" | "showing" | null;
+
+const NOT_SHOWN =
+  "That passage isn't in this hearing now, so it can't be shown.";
+
+/** The height of the cookie banner while it's shown, fixed over the bottom of the window. */
+function useCookieBannerHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const banner = document.querySelector(".cookie-banner");
+    if (!banner || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setHeight(Math.ceil(banner.getBoundingClientRect().height));
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(banner);
+    return () => resized.disconnect();
+  }, []);
+  return height;
 }
 
 /**
@@ -49,6 +71,7 @@ export function AskPanel({
   transcriptReady,
   severalDays,
   onShowPassage,
+  onStartAgain,
 }: AskPanelProps) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -79,11 +102,14 @@ export function AskPanel({
   const savedScroll = useRef(0);
   const focusNext = useRef<"box" | "bar" | null>(null);
   const focusInColumn = useRef(false);
+  const focusOnBar = useRef(false);
+  const bannerHeight = useCookieBannerHeight();
   const titleId = useId();
 
   // Crossing the width (a zoom, a resized window) keeps focus that was in Ask:
-  // a column that goes leaves it on the bar, and a sheet that goes leaves it on
-  // the column, or the bar. A narrower window shows the bar, not the sheet.
+  // a column that goes leaves it on the bar, a sheet that goes leaves it on the
+  // column or the bar, and a bar that goes leaves it on the column. A narrower
+  // window shows the bar, not the sheet.
   const wasWide = useRef(wide);
   useEffect(() => {
     if (wasWide.current === wide) return;
@@ -91,10 +117,13 @@ export function AskPanel({
     if (wide && sheetOpen) {
       setSheetOpen(false);
       focusNext.current = columnOpen ? "box" : "bar";
+    } else if (wide && columnOpen && focusOnBar.current) {
+      focusNext.current = "box";
     } else if (!wide && columnOpen && focusInColumn.current) {
       focusNext.current = "bar";
     }
     focusInColumn.current = false;
+    focusOnBar.current = false;
   }, [wide, sheetOpen, columnOpen]);
 
   useEffect(() => {
@@ -170,17 +199,22 @@ export function AskPanel({
     source: AskSource,
     play: boolean
   ) => {
+    const result = onShowPassage(source, play);
+    if (result === null) {
+      announce(NOT_SHOWN);
+      return;
+    }
     setShown({ turnId, place });
-    onShowPassage(source, play);
     // On a narrow window the passage would be under the sheet.
     if (!wide) setSheetOpen(false);
     announce(
-      `${play ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`
+      `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`
     );
   };
 
   const startAgain = () => {
     conversation.clear();
+    onStartAgain();
     setShown(null);
     setNewAnswer(false);
     savedScroll.current = 0;
@@ -228,8 +262,8 @@ export function AskPanel({
       {column && (
         <aside
           aria-labelledby={titleId}
-          className="fixed bottom-0 right-0 top-[var(--chrome-top)] z-40 flex flex-col border-l border-border bg-background"
-          style={{ width: ASK_COLUMN_WIDTH_PX }}
+          className="fixed right-0 top-[var(--chrome-top)] z-40 flex flex-col border-l border-border bg-background"
+          style={{ width: ASK_COLUMN_WIDTH_PX, bottom: bannerHeight }}
           onFocus={() => {
             focusInColumn.current = true;
           }}
@@ -248,7 +282,14 @@ export function AskPanel({
           type="button"
           aria-keyshortcuts="Alt+A"
           onClick={restore}
-          className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-medium shadow-md hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onFocus={() => {
+            focusOnBar.current = true;
+          }}
+          onBlur={() => {
+            focusOnBar.current = false;
+          }}
+          style={{ bottom: `calc(${bannerHeight}px + 1rem)` }}
+          className="fixed right-4 z-40 flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-medium shadow-md hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <MessageSquareText aria-hidden="true" className="size-4" />
           {TITLE}

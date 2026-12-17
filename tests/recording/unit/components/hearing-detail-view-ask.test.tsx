@@ -302,6 +302,31 @@ describe("Ask on a hearing's page", () => {
     await waitFor(() => expect(scrolledToRow()).toBe(2));
   });
 
+  it("brings the passage into view once, not again as the page changes", async () => {
+    const { container } = render(
+      <HearingDetailView initialHearing={TWO_DAYS()} />
+    );
+    await askAbout("What was opened?");
+    const scrolledToRow = () =>
+      vi
+        .mocked(Element.prototype.scrollIntoView)
+        .mock.contexts.filter((context) => context === rowOf("day-1-s1"))
+        .length;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+    );
+    await waitFor(() => expect(scrolledToRow()).toBe(1));
+
+    const audio = audioOf(container);
+    audio.currentTime = 9;
+    fireEvent(audio, new Event("timeupdate"));
+
+    await waitFor(() =>
+      expect(screen.getAllByText("0:09").length).toBeGreaterThan(0)
+    );
+    expect(scrolledToRow()).toBe(1);
+  });
+
   it("does nothing for a passage of a day the page doesn't have", async () => {
     answer = () =>
       answerResponse(
@@ -319,5 +344,106 @@ describe("Ask on a hearing's page", () => {
 
     expect(audioOf(container).getAttribute("src")).toBe("/api/audio/day-1");
     expect(screen.queryByText("From Ask")).toBeNull();
+    expect(
+      screen.getByText(/^That passage isn't in this hearing now/)
+    ).toBeDefined();
+  });
+
+  it("says it's showing, not playing, a passage of the day whose audio failed", async () => {
+    const { container } = render(
+      <HearingDetailView initialHearing={TWO_DAYS()} />
+    );
+    await askAbout("What was opened?");
+    fireEvent(audioOf(container), new Event("error"));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+    );
+
+    expect(screen.getByText(/^Showing Speaker 1 at 0:03/)).toBeDefined();
+  });
+
+  it("takes the From Ask mark away when a new conversation starts", async () => {
+    render(<HearingDetailView initialHearing={TWO_DAYS()} />);
+    await askAbout("What was opened?");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+    );
+    await waitFor(() =>
+      expect(within(rowOf("day-1-s1")).getByText("From Ask")).toBeDefined()
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start a new conversation" })
+    );
+
+    expect(screen.queryByText("From Ask")).toBeNull();
+  });
+
+  it("doesn't take the judge back to a passage still loading once they've gone somewhere else", async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [4]."],
+        [
+          apiSource(4, {
+            day_id: "day-2",
+            segment_id: "day-2-s2",
+            start_time: 20,
+            speaker: "Appellant",
+          }),
+        ]
+      );
+    let landDay2: () => void = () => undefined;
+    const day2Lands = new Promise<void>((resolve) => {
+      landDay2 = () => resolve();
+    });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/ask")) return answer();
+      if (url === "/api/jobs/day-2") {
+        await day2Lands;
+        return {
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ job: job("day-2") }),
+        };
+      }
+      return { ok: true, status: 200, json: () => Promise.resolve({}) };
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1"),
+          {
+            ...job("day-2"),
+            segments: undefined,
+            accuracy: undefined,
+            lowConfidenceSegments: undefined,
+          },
+        ])}
+      />
+    );
+    await askAbout("What was answered?");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:20 (source 1)" })
+    );
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/jobs/day-2",
+        expect.anything()
+      )
+    );
+
+    fireEvent.click(
+      within(rowOf("day-1-s1")).getByRole("button", { name: "0:03" })
+    );
+    await act(async () => landDay2());
+
+    await waitFor(() =>
+      expect(within(rowOf("day-2-s2")).getByText("From Ask")).toBeDefined()
+    );
+    expect(
+      vi.mocked(Element.prototype.scrollIntoView).mock.contexts
+    ).not.toContain(rowOf("day-2-s2"));
   });
 });

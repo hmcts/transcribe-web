@@ -35,10 +35,10 @@ describe("an answer's blocks", () => {
         kind: "paragraph",
         parts: [
           { kind: "text", text: "It arrived at Dover " },
-          { kind: "citation", ranges: [[1, 1]] },
+          { kind: "citation", ranges: [[1, 1]], written: "[1]" },
           { kind: "text", text: ", at six " },
-          { kind: "citation", ranges: [[2, 2]] },
-          { kind: "citation", ranges: [[3, 3]] },
+          { kind: "citation", ranges: [[2, 2]], written: "[2]" },
+          { kind: "citation", ranges: [[3, 3]], written: "[3]" },
           { kind: "text", text: "." },
         ],
       },
@@ -75,7 +75,7 @@ describe("an answer's blocks", () => {
       kind: "paragraph",
       parts: [
         { kind: "text", text: "Said " },
-        { kind: "citation", ranges },
+        { kind: "citation", ranges, written: citation },
         { kind: "text", text: "." },
       ],
     });
@@ -117,11 +117,11 @@ describe("an answer's blocks", () => {
         items: [
           [
             { kind: "text", text: "the date " },
-            { kind: "citation", ranges: [[1, 1]] },
+            { kind: "citation", ranges: [[1, 1]], written: "[1]" },
           ],
           [
             { kind: "text", text: "the time " },
-            { kind: "citation", ranges: [[2, 2]] },
+            { kind: "citation", ranges: [[2, 2]], written: "[2]" },
           ],
           [{ kind: "text", text: "the place" }],
         ],
@@ -132,7 +132,7 @@ describe("an answer's blocks", () => {
         items: [
           [
             { kind: "text", text: "first " },
-            { kind: "citation", ranges: [[3, 3]] },
+            { kind: "citation", ranges: [[3, 3]], written: "[3]" },
           ],
           [{ kind: "text", text: "second" }],
         ],
@@ -146,7 +146,7 @@ describe("an answer's blocks", () => {
       kind: "paragraph",
       parts: [
         { kind: "text", text: "Yes, at six " },
-        { kind: "citation", ranges: [[1, 1]] },
+        { kind: "citation", ranges: [[1, 1]], written: "[1]" },
       ],
     });
   });
@@ -217,10 +217,19 @@ describe("an answer read out", () => {
     const words = wordsOf(
       blocksOf(
         "Yes [1]. It was raised on day two [2]\n\n- the date [3] ,\n- the time?\n- [4]"
-      )
+      ),
+      [source(1), source(2), source(3), source(4)]
     );
 
     expect(words).toBe("Yes. It was raised on day two. the date,. the time?");
+  });
+
+  it("keeps a number in brackets that names no source, as the answer wrote it", () => {
+    const words = wordsOf(blocksOf("Signed in [2023], at six [1]."), [
+      source(1),
+    ]);
+
+    expect(words).toBe("Signed in [2023], at six.");
   });
 });
 

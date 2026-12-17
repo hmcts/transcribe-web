@@ -72,7 +72,6 @@ export interface AskConversationProps {
   onStartAgain: () => void;
 }
 
-/** What's in the panel, however it's shown: its header, the conversation and the question box. */
 export function AskConversation({
   heading,
   caseReference,
@@ -303,7 +302,6 @@ export function AskConversation({
   );
 }
 
-/** Before the first question: what Ask does, and questions to try once there's a transcript to ask about. */
 function EmptyState({
   suggestions,
   onAsk,
@@ -374,8 +372,8 @@ function TurnView({
   // With reduced motion an answer isn't written out as it comes: it's shown when it's complete.
   const showText =
     turn.text !== "" && (turn.state !== "answering" || !reducedMotion);
-  const blocks = showText ? blocksOf(turn.text, !writing) : [];
   const complete = turn.state === "done";
+  const blocks = showText ? blocksOf(turn.text, complete) : [];
 
   return (
     <section
@@ -451,9 +449,12 @@ function AnswerText({ blocks, sources, severalDays, onCite }: AnswerTextProps) {
           </span>
         );
       }
+      const named = sourcesCited(part.ranges, sources ?? []);
+      // A number in brackets that names no source is the answer's own text: a year, say.
+      if (named.length === 0) return <span key={key}>{part.written}</span>;
       return (
         <span key={key}>
-          {sourcesCited(part.ranges, sources ?? []).map((source) => {
+          {named.map((source) => {
             const place = (sources ?? []).indexOf(source);
             return (
               <button

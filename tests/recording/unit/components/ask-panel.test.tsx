@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AskPanel } from "@/components/ask/ask-panel";
+import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
 import type { AskSource } from "@/lib/ask/answer";
 import {
   answerAsItComes,
@@ -36,7 +36,9 @@ vi.mock("@/providers/jurisdiction", () => ({
 
 let media: ReturnType<typeof fakeMediaQueries>;
 let fetchMock: ReturnType<typeof vi.fn>;
-const onShowPassage = vi.fn();
+const onShowPassage =
+  vi.fn<(source: AskSource, play: boolean) => ShownPassage>();
+const onStartAgain = vi.fn();
 
 function panel(props: Partial<Parameters<typeof AskPanel>[0]> = {}) {
   return render(
@@ -46,6 +48,7 @@ function panel(props: Partial<Parameters<typeof AskPanel>[0]> = {}) {
       transcriptReady
       severalDays={false}
       onShowPassage={onShowPassage}
+      onStartAgain={onStartAgain}
       {...props}
     />
   );
@@ -99,7 +102,10 @@ beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   Element.prototype.scrollIntoView = vi.fn();
-  onShowPassage.mockReset();
+  onShowPassage
+    .mockReset()
+    .mockImplementation((_source, play) => (play ? "playing" : "showing"));
+  onStartAgain.mockReset();
 });
 
 afterEach(() => {
@@ -339,6 +345,75 @@ describe("the Ask panel (DIAAT-532)", () => {
     }
   });
 
+  it("keeps focus that was on the bar in Ask when the window widens to the column", () => {
+    media.set(WIDE, false);
+    panel();
+    bar().focus();
+
+    act(() => media.set(WIDE, true));
+
+    expect(column()).not.toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("leaves focus be when the window widens with focus elsewhere", () => {
+    media.set(WIDE, false);
+    panel();
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+
+    try {
+      bar().focus();
+      elsewhere.focus();
+      act(() => media.set(WIDE, true));
+      expect(document.activeElement).toBe(elsewhere);
+
+      act(() => media.set(WIDE, false));
+      bar().focus();
+      act(() => media.set(WIDE, true));
+      expect(document.activeElement).toBe(box());
+      elsewhere.focus();
+      act(() => media.set(WIDE, false));
+      act(() => media.set(WIDE, true));
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it("stops above the cookie banner while it's shown", () => {
+    let resized = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => undefined) {
+          resized = callback;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      }
+    );
+    let height = 120.4;
+    const banner = document.createElement("div");
+    banner.className = "cookie-banner";
+    banner.getBoundingClientRect = () => ({ height }) as DOMRect;
+    document.body.append(banner);
+
+    try {
+      panel();
+      expect(column()?.style.bottom).toBe("121px");
+      fireEvent.click(screen.getByRole("button", { name: "Minimise Ask" }));
+      expect(bar().style.bottom).toBe("calc(121px + 1rem)");
+
+      height = 0;
+      act(() => resized());
+
+      expect(bar().style.bottom).toBe("calc(0px + 1rem)");
+    } finally {
+      banner.remove();
+    }
+  });
+
   it("says on the bar how many questions were asked, or that a new answer came while it was minimised", async () => {
     const answer = answerAsItComes();
     answers(answer.response);
@@ -372,6 +447,7 @@ describe("the Ask panel (DIAAT-532)", () => {
     expect(column()?.textContent).toContain("Find anything in this hearing");
     expect(document.activeElement).toBe(box());
     expect(said()).toBe("New conversation");
+    expect(onStartAgain).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByRole("button", { name: "Start a new conversation" })
     ).toBeNull();
@@ -579,6 +655,33 @@ describe("asking (DIAAT-533)", () => {
     expect(column()?.textContent).toContain("At six");
   });
 
+  it.each([
+    "stopped",
+    "failed",
+  ])("leaves out a citation still being written from an answer %s part way", async (how) => {
+    const answer = answerAsItComes();
+    answers(answer.response);
+    panel();
+    await ask("When?");
+    await act(async () =>
+      answer.say({ type: "text", text: "At six [4], by the port [9" })
+    );
+
+    await act(async () => {
+      if (how === "stopped") {
+        fireEvent.click(screen.getByRole("button", { name: "Stop answering" }));
+      } else {
+        answer.say({ type: "error", message: "Gone." });
+      }
+    });
+
+    expect(column()?.textContent).toContain(
+      how === "stopped" ? "You stopped this answer." : "Gone."
+    );
+    expect(column()?.textContent).toContain("At six 1, by the port");
+    expect(column()?.textContent).not.toContain("[9");
+  });
+
   it("says why an answer failed", async () => {
     answers(
       new Response(
@@ -677,6 +780,51 @@ describe("an answer's sources (DIAAT-534)", () => {
       null,
       "true",
     ]);
+  });
+
+  it("says a passage can't be shown when its day isn't in the hearing now, and marks no card", async () => {
+    answers(answerResponse(["At six [4], in the dark [2]."], CITED));
+    panel();
+    await ask("When?");
+    onShowPassage.mockReturnValueOnce(null);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 14:53 (source 1)" })
+    );
+
+    expect(said()).toBe(
+      "That passage isn't in this hearing now, so it can't be shown."
+    );
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map((card) => card.getAttribute("aria-current"))
+    ).toEqual([null, null]);
+  });
+
+  it("says it's showing, not playing, a passage whose audio can't play", async () => {
+    answers(answerResponse(["At six [4]."], CITED));
+    panel();
+    await ask("When?");
+    onShowPassage.mockReturnValueOnce("showing");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play from 14:53 (source 1)" })
+    );
+
+    expect(said()).toBe("Showing Ms Ashby at 14:53");
+  });
+
+  it("keeps a number in brackets that names no source as the answer wrote it", async () => {
+    answers(answerResponse(["Signed in [2023], at six [4]."], CITED));
+    panel();
+    await ask("When?");
+
+    expect(column()?.textContent).toContain("Signed in [2023], at six");
+    expect(screen.getAllByRole("button", { name: /^Source \d/ })).toHaveLength(
+      1
+    );
+    expect(said()).toBe("Signed in [2023], at six. 2 sources below.");
   });
 
   it("goes to a citation's passage, as Go to passage does", async () => {
