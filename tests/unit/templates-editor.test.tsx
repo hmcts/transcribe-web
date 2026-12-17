@@ -1618,31 +1618,149 @@ describe("TemplatesEditor", () => {
     expect(leave()).toBe(true);
   });
 
-  it("deletes a template only once confirmed", async () => {
-    serve([UPLOADED]);
-    const user = userEvent.setup();
-    const fields = await open(user);
-
-    await user.click(
-      within(fields).getByRole("button", { name: "Delete template" })
-    );
-    expect(request.mock.calls.some(([, o]) => o?.method === "DELETE")).toBe(
-      false
-    );
-    await user.click(
-      within(fields).getByRole("button", { name: "Confirm delete" })
-    );
-
-    expect(await screen.findByText("No templates yet.")).toBeTruthy();
-    expect(toast.success).toHaveBeenCalledWith("Deleted ET judgment");
-  });
-
   it("says when the API is too old to have templates", async () => {
     request.mockResolvedValue({ error: "Not Found", status: 404 });
     render(<TemplatesEditor code="ET" />);
     expect(
       await screen.findByText("Templates need the latest version of the API.")
     ).toBeTruthy();
+  });
+});
+
+describe("Deleting a template (DIAAT-528)", () => {
+  beforeEach(() => {
+    request.mockReset();
+  });
+
+  const deletes = () =>
+    request.mock.calls.filter(([, o]) => o?.method === "DELETE");
+
+  async function openIn(
+    user: ReturnType<typeof userEvent.setup>,
+    template: AdminTemplate
+  ) {
+    serve([template]);
+    render(
+      <TemplatesEditor code="ET" jurisdictionName="Employment Tribunals" />
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "ET judgment" })
+    );
+    const fields = await screen.findByRole("region", {
+      name: "Fields of ET judgment",
+    });
+    await user.click(
+      within(fields).getByRole("button", { name: "Delete template" })
+    );
+    return { fields, dialog: await screen.findByRole("alertdialog") };
+  }
+
+  it("asks first, naming the template and its jurisdiction, and Cancel keeps it", async () => {
+    const user = userEvent.setup();
+    const { dialog } = await openIn(user, UPLOADED);
+
+    expect(dialog.textContent).toContain(
+      "You’re about to permanently delete ‘ET judgment’ from the Employment Tribunals jurisdiction. Are you sure you want to continue?"
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(deletes()).toEqual([]);
+    expect(screen.getByRole("button", { name: "ET judgment" })).toBeTruthy();
+  });
+
+  it("returns focus to Delete template when the dialog closes", async () => {
+    const user = userEvent.setup();
+    serve([{ ...UPLOADED, stage: "live" }]);
+    render(<TemplatesEditor code="ET" />);
+    await user.click(
+      await screen.findByRole("button", { name: "ET judgment" })
+    );
+    const fields = await screen.findByRole("region", {
+      name: "Fields of ET judgment",
+    });
+    // Found before the dialog opens: it hides the rest of the page meanwhile.
+    const button = within(fields).getByRole("button", {
+      name: "Delete template",
+    });
+
+    await user.click(button);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(document.activeElement).toBe(button));
+
+    await user.click(button);
+    await screen.findByRole("alertdialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it("deletes a draft only once Permanently Delete is chosen", async () => {
+    const user = userEvent.setup();
+    const { dialog } = await openIn(user, UPLOADED);
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Permanently Delete" })
+    );
+
+    expect(await screen.findByText("No templates yet.")).toBeTruthy();
+    expect(deletes().map(([endpoint]) => endpoint)).toEqual([
+      "/admin/jurisdictions/ET/templates/t1",
+    ]);
+    expect(toast.success).toHaveBeenCalledWith("Deleted ET judgment");
+  });
+
+  it("will not delete a live template: it must be moved to Draft first", async () => {
+    const user = userEvent.setup();
+    const { dialog } = await openIn(user, { ...UPLOADED, stage: "live" });
+
+    expect(dialog.textContent).toContain(
+      "This template is currently live and cannot be deleted. Please change its status to Draft before attempting to delete it."
+    );
+    expect(
+      within(dialog).queryByRole("button", { name: "Permanently Delete" })
+    ).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    expect(deletes()).toEqual([]);
+  });
+
+  it("will not delete one in test either", async () => {
+    const user = userEvent.setup();
+    const { dialog } = await openIn(user, { ...UPLOADED, stage: "test" });
+
+    expect(dialog.textContent).toContain(
+      "This template is in test, so its test group can choose it, and cannot be deleted."
+    );
+    expect(
+      within(dialog).queryByRole("button", { name: "Permanently Delete" })
+    ).toBeNull();
+  });
+
+  it("asks for Draft to be saved when it is chosen but not saved yet", async () => {
+    const user = userEvent.setup();
+    serve([{ ...UPLOADED, stage: "live" }]);
+    render(<TemplatesEditor code="ET" />);
+    await user.click(
+      await screen.findByRole("button", { name: "ET judgment" })
+    );
+    const fields = await screen.findByRole("region", {
+      name: "Fields of ET judgment",
+    });
+    await user.click(within(fields).getByLabelText("Who can choose it"));
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Draft: no judge can choose it",
+      })
+    );
+    await user.click(
+      within(fields).getByRole("button", { name: "Delete template" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "You have changed its status to Draft: save it, then delete it."
+    );
+    expect(deletes()).toEqual([]);
   });
 });
 

@@ -199,6 +199,7 @@ function AdminTabs() {
                 tab={tab.value}
                 requestId={requestId}
                 currentCode={resolved ? (current?.code ?? null) : undefined}
+                currentName={current?.name}
               />
             </TabsContent>
           );
@@ -212,11 +213,14 @@ function AdminTabContent({
   tab,
   requestId,
   currentCode,
+  currentName,
 }: {
   tab: string;
   requestId: string | null;
   /** The jurisdiction this tab works in: null, none; undefined, not loaded yet. */
   currentCode: string | null | undefined;
+  /** Its name, as people know it. */
+  currentName?: string;
 }) {
   switch (tab) {
     case "templates":
@@ -224,7 +228,11 @@ function AdminTabContent({
       // the only one the API lets a jurisdiction administrator manage.
       if (currentCode === undefined) return <LoadingState />;
       return currentCode ? (
-        <TemplatesEditor key={`templates:${currentCode}`} code={currentCode} />
+        <TemplatesEditor
+          key={`templates:${currentCode}`}
+          code={currentCode}
+          jurisdictionName={currentName}
+        />
       ) : (
         <AdminPlaceholder
           title="Templates"
