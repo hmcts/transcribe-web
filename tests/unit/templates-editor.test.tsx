@@ -415,6 +415,34 @@ describe("TemplatesEditor", () => {
     );
   });
 
+  it("takes options of up to 400 characters, and says which is longer (DIAAT-525)", async () => {
+    serve([UPLOADED]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+    const longest = "A fee award is made ".padEnd(400, "x");
+    const box = within(fields).getByLabelText("Options for Party1Title");
+
+    await user.clear(box);
+    await user.click(box);
+    await user.paste(`Claimant\n\n${longest}y`);
+    // Numbered as saved, blank lines left out, as the API names it.
+    expect(
+      within(fields).getByText(
+        "Option 2 is 401 characters: an option can be up to 400."
+      )
+    ).toBeTruthy();
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+
+    await user.clear(box);
+    await user.click(box);
+    await user.paste(`Claimant\n\n${longest}`);
+    expect(within(fields).queryByText(/an option can be up to 400/)).toBeNull();
+    expect(box.getAttribute("aria-invalid")).toBeNull();
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[1].options).toEqual(["Claimant", longest]);
+  });
+
   it("groups the types: the questions the judge answers, then what BenchNotes fills in", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
@@ -1445,7 +1473,7 @@ describe("TemplatesEditor", () => {
         ?.split(" ") ?? [];
     expect(ids).toHaveLength(1);
     expect(document.getElementById(ids[0])?.textContent).toBe(
-      "One option per line, in order."
+      "One option per line, in order, each up to 400 characters."
     );
   });
 

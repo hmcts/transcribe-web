@@ -99,6 +99,10 @@ export interface AnswerRule {
 
 export const LIST_TYPES: TemplateFieldType[] = ["dropdown", "multi_select"];
 
+/** The longest option typed on a Choose one or Choose several question (DIAAT-525):
+ * the API refuses a longer one, naming it. */
+export const MAX_OPTION_LENGTH = 400;
+
 const NOT_ASKED: TemplateFieldType[] = [
   "written",
   "from_list",

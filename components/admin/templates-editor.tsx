@@ -60,6 +60,7 @@ import {
   fetchTemplates,
   isAsked,
   LIST_TYPES,
+  MAX_OPTION_LENGTH,
   ownValue,
   PRINT_AS,
   type PrintAs,
@@ -1191,6 +1192,12 @@ function FieldConfiguration({
   const hintId = useId();
   if (LIST_TYPES.includes(field.type)) {
     const list = lists.find((l) => l.id === field.content_list);
+    // DIAAT-525: numbered as saved (blank lines left out), as the API names them.
+    const tooLong = lines(options).flatMap((option, index) =>
+      option.length > MAX_OPTION_LENGTH
+        ? [{ number: index + 1, length: option.length }]
+        : []
+    );
     return (
       <div className="space-y-2">
         <div className="space-y-1">
@@ -1257,14 +1264,31 @@ function FieldConfiguration({
           <>
             <Textarea
               aria-label={`Options for ${name}`}
-              aria-describedby={hintId}
+              aria-describedby={
+                tooLong.length > 0 ? `${hintId} ${hintId}-long` : hintId
+              }
+              aria-invalid={tooLong.length > 0 || undefined}
               rows={Math.min(8, Math.max(3, options.split("\n").length))}
               value={options}
               onChange={(e) => onOptions(e.target.value)}
             />
             <span id={hintId} className="block text-xs text-muted-foreground">
-              One option per line, in order.
+              One option per line, in order, each up to {MAX_OPTION_LENGTH}{" "}
+              characters.
             </span>
+            {tooLong.length > 0 && (
+              <ul
+                id={`${hintId}-long`}
+                className="space-y-0.5 text-xs font-medium text-red-600 dark:text-red-400"
+              >
+                {tooLong.map(({ number, length }) => (
+                  <li key={number}>
+                    Option {number} is {length} characters: an option can be up
+                    to {MAX_OPTION_LENGTH}.
+                  </li>
+                ))}
+              </ul>
+            )}
             {field.type === "multi_select" && (
               <PrintAsSelect name={name} field={field} onChange={onChange} />
             )}
