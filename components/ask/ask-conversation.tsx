@@ -67,6 +67,10 @@ export interface AskConversationProps {
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
   savedScroll: MutableRefObject<number>;
+  /** The turns the judge has seen, kept while the panel is closed: one added then is scrolled to when it opens. */
+  turnsSeen: MutableRefObject<number>;
+  /** Whether the panel is open: while it closes, a new turn waits to be scrolled to. */
+  open: boolean;
   /** The source last shown on the page: which answer's, and its place in that answer's list. */
   shown: { turnId: number; place: number } | null;
   announce: (text: string) => void;
@@ -92,6 +96,8 @@ export function AskConversation({
   onDraftChange,
   boxRef,
   savedScroll,
+  turnsSeen,
+  open,
   shown,
   announce,
   onShowPassage,
@@ -105,7 +111,6 @@ export function AskConversation({
   const reducedMotion = useMatches("(prefers-reduced-motion: reduce)");
   const scrollerRef = useRef<HTMLDivElement>(null);
   const lastTurnRef = useRef<HTMLElement>(null);
-  const turnsSeen = useRef(turns.length);
   const boxId = useId();
   const hintId = useId();
   const problemId = useId();
@@ -117,6 +122,7 @@ export function AskConversation({
   }, [savedScroll]);
 
   useEffect(() => {
+    if (!open) return;
     if (turns.length > turnsSeen.current) {
       lastTurnRef.current?.scrollIntoView({
         block: "start",
@@ -124,7 +130,7 @@ export function AskConversation({
       });
     }
     turnsSeen.current = turns.length;
-  }, [turns.length, reducedMotion]);
+  }, [open, turns.length, reducedMotion, turnsSeen]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draft` is not read here, it only says the box must be measured again
   useLayoutEffect(() => {

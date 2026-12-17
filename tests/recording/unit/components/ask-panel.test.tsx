@@ -40,7 +40,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const onShowPassage =
   vi.fn<(source: AskSource, play: boolean) => ShownPassage>();
 const onStartAgain = vi.fn();
-const findReply = vi.fn<(source: AskSource) => AskSource | null>();
+const findReply = vi.fn<(source: AskSource) => AskSource | "loading" | null>();
 
 function panel(props: Partial<Parameters<typeof AskPanel>[0]> = {}) {
   return render(
@@ -1159,6 +1159,81 @@ describe("following up an answer (DIAAT-535, 4.5.2)", () => {
       "Here is Ms Ashby at 14:53"
     );
     expect(said()).toBe("Here is Ms Ashby at 14:53.");
+  });
+
+  it('goes again to the passage last gone to, as it went, for "again"', async () => {
+    await answered();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 1:01 (source 2)" })
+    );
+
+    await ask("Again, please");
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ speaker: "Mr Hale" }),
+      false
+    );
+    expect(section("You asked: Again, please")?.textContent).toContain(
+      "Here is Mr Hale at 1:01"
+    );
+
+    await ask("Could you play that?");
+    await ask("again");
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ speaker: "Mr Hale" }),
+      true
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the last answer didn't finish rather than going to an older one", async () => {
+    await answered();
+    const answer = answerAsItComes();
+    answers(answer.response);
+    await ask("And then?");
+    await act(async () => answer.say({ type: "text", text: "Then" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop answering" }));
+
+    await ask("play that");
+
+    expect(said()).toBe(
+      "The last answer didn't finish, so there's no source to go to."
+    );
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect((box() as HTMLTextAreaElement).value).toBe("play that");
+  });
+
+  it('says when the day of the passage shown is still loading, for "play his answer"', async () => {
+    await answered();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 14:53 (source 1)" })
+    );
+    findReply.mockReturnValue("loading");
+
+    await ask("play his answer");
+
+    expect(said()).toBe(
+      "That day's transcript is still loading. Try again in a moment."
+    );
+    expect(box().getAttribute("aria-invalid")).toBe("true");
+    expect(onShowPassage).toHaveBeenCalledOnce();
+  });
+
+  it("on a narrow window, brings a follow-up into view when the sheet opens again after showing its passage", async () => {
+    media.set(WIDE, false);
+    answers(answerResponse(["At six [4], in the dark [2]."], CITED));
+    panel();
+    fireEvent.click(bar());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    await ask("When?");
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+
+    await ask("Play that");
+    await waitFor(() => expect(sheet()).toBeNull());
+    scrolled.mockClear();
+    fireEvent.click(bar());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+
+    expect(scrolled.mock.contexts).toEqual([section("You asked: Play that")]);
   });
 
   it('says "Here is" when the passage can be shown but not played', async () => {

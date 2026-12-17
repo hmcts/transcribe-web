@@ -8,13 +8,21 @@ describe("a follow-up", () => {
     ["play that", "play"],
     ["Play that.", "play"],
     ["  PLAY   it  again!", "play"],
-    ["again", "play"],
-    ["Again?", "play"],
+    ["Could you play that again, please?", "play"],
+    ["Can you please play it", "play"],
+    ["play that...", "play"],
+    [`play that${String.fromCodePoint(0x2026)}`, "play"],
+    ["again", "again"],
+    ["Again?", "again"],
+    ["Again, please.", "again"],
+    ["please, again", "again"],
     ["show me it", "show"],
     ["Show me that", "show"],
+    ["Would you show me that again?", "show"],
     ["Play his answer", "reply"],
     ["play her answer.", "reply"],
     ["play their answer", "reply"],
+    ["Please play her answer again", "reply"],
   ])("is %j", (question, kind) => {
     expect(followUpOf(question)).toBe(kind);
   });
@@ -26,7 +34,13 @@ describe("a follow-up", () => {
     "again, what did he say?",
     "play his answer about the lorry",
     "what was said again",
+    "please",
+    "can you",
     "",
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
   ])("isn't %j, which is asked as a question", (question) => {
     expect(followUpOf(question)).toBeNull();
   });

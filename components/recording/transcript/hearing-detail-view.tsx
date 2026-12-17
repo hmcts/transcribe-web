@@ -679,9 +679,13 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   // The answer to a passage (DIAAT-535, 4.5.2): what the next speaker said
   // after it that day, as Ask shows a source, with words to check as the page
   // marks them.
-  const askReplyTo = (source: AskSource): AskSource | null => {
+  const askReplyTo = (source: AskSource): AskSource | "loading" | null => {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
-    const said = (day?.segments ?? []).filter((s) => !isAnnouncement(s));
+    if (!day) return null;
+    if (!hasTranscript(day)) {
+      return loadingDayIds.current.has(day.id) ? "loading" : null;
+    }
+    const said = day.segments.filter((s) => !isAnnouncement(s));
     let at = said.findIndex((s) => s.id === source.segmentId);
     if (at < 0) {
       at = said.findIndex(
@@ -694,10 +698,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       at < 0
         ? undefined
         : said.slice(at + 1).find((s) => s.speaker !== said[at].speaker);
-    if (!day || !reply) return null;
-    const threshold = day.accuracy
-      ? day.accuracy.confidenceThreshold / 100
-      : undefined;
+    if (!reply) return null;
     return {
       n: 1,
       dayId: day.id,
@@ -709,10 +710,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         .map((piece) => piece.text)
         .join(" "),
       checkWords:
-        threshold !== undefined &&
-        reply.correctedText === undefined &&
-        !reply.accepted &&
-        (reply.words?.some((w) => w.confidence < threshold) ?? false),
+        day.lowConfidenceSegments?.some(
+          (item) =>
+            item.startTime === reply.startTime && item.speaker === reply.speaker
+        ) ?? false,
     };
   };
   const forgetAskPassage = () => {

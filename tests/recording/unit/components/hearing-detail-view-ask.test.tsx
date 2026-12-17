@@ -494,23 +494,15 @@ describe("Ask on a hearing's page", () => {
 
   it("says the answer to a passage has words to check as the page marks them", async () => {
     const hearing = TWO_DAYS();
-    hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
-      segment.id === "day-1-s2"
-        ? {
-            ...segment,
-            words: [
-              { text: "Answered", startTime: 20, endTime: 21, confidence: 0.5 },
-              { text: "on", startTime: 21, endTime: 21.5, confidence: 0.99 },
-              {
-                text: "day-1.",
-                startTime: 21.5,
-                endTime: 22,
-                confidence: 0.99,
-              },
-            ],
-          }
-        : segment
-    );
+    hearing.days[0].lowConfidenceSegments = [
+      {
+        speaker: "Appellant",
+        speakerColor: "#111111",
+        confidence: 50,
+        startTime: 20,
+        jobId: "day-1",
+      },
+    ];
     const audio = playAudio();
     try {
       render(<HearingDetailView initialHearing={hearing} />);
@@ -526,6 +518,118 @@ describe("Ask on a hearing's page", () => {
     } finally {
       audio.restore();
     }
+  });
+
+  it("doesn't say an answer has words to check when the page doesn't, as once they're corrected or accepted", async () => {
+    const hearing = TWO_DAYS();
+    hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
+      segment.id === "day-1-s2"
+        ? {
+            ...segment,
+            words: [
+              { text: "Answered", startTime: 20, endTime: 21, confidence: 0.5 },
+            ],
+          }
+        : segment
+    );
+    hearing.days[0].lowConfidenceSegments = [];
+    const audio = playAudio();
+    try {
+      render(<HearingDetailView initialHearing={hearing} />);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+      );
+
+      const followed = await followUp("Play his answer");
+
+      expect(followed.textContent).toContain("Answered on day-1.");
+      expect(followed.textContent).not.toContain("Check words");
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("finds the answer past the same speaker going on and any announcement", async () => {
+    const hearing = TWO_DAYS();
+    const [opened, answered] = hearing.days[0].segments ?? [];
+    hearing.days[0].segments = [
+      opened,
+      {
+        ...opened,
+        id: "day-1-s1b",
+        text: "And went on.",
+        startTime: 9,
+        duration: 3,
+      },
+      {
+        id: "day-1-a1",
+        kind: "announcement",
+        speaker: "Usher",
+        speakerColor: "#222222",
+        text: "All rise.",
+        startTime: 13,
+        duration: 2,
+      },
+      answered,
+    ];
+    const audio = playAudio();
+    try {
+      render(<HearingDetailView initialHearing={hearing} />);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+      );
+
+      const followed = await followUp("Play his answer");
+
+      expect(followed.textContent).toContain("Answered on day-1.");
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("says the answer to a passage can't be found yet while its day's transcript is loading", async () => {
+    const hearing = TWO_DAYS();
+    hearing.days[1].segments = undefined;
+    answer = () =>
+      answerResponse(
+        ["Opened [1]."],
+        [apiSource(1, { day_id: "day-2", segment_id: "day-2-s1" })]
+      );
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/ask")) return answer();
+      if (url.endsWith("/api/jobs/day-2")) return new Promise(() => undefined);
+      return { ok: true, status: 200, json: () => Promise.resolve({}) };
+    });
+    render(<HearingDetailView initialHearing={hearing} />);
+    await askAbout("What was opened?");
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Go to passage at 0:03/ })
+    );
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).endsWith("/api/jobs/day-2")
+        )
+      ).toBe(true)
+    );
+    const box = screen.getByRole("textbox", {
+      name: "Your question about this hearing",
+    });
+
+    fireEvent.change(box, { target: { value: "play his answer" } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+
+    expect(
+      screen.getAllByText(
+        "That day's transcript is still loading. Try again in a moment."
+      )
+    ).not.toHaveLength(0);
+    expect(asked()).toHaveLength(1);
   });
 
   it("finds no answer to the last passage of a day", async () => {
