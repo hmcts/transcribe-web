@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiClient } from "@/lib/api-client";
+import { SIGNED_OUT } from "@/lib/ask/answer";
+import { apiPath } from "@/lib/recording/base-path";
+import { recordingFetch } from "@/lib/recording/browser-fetch";
 
 /**
  * Asking by voice (DIAAT-536): the question box's microphone. It reaches the
@@ -9,7 +11,9 @@ import { apiClient } from "@/lib/api-client";
  * token from the API, the microphone, then a conversation transcriber on the
  * endpoint the token came with, so the microphone's permission and the
  * service's errors are dictation's. What's said is given as it's heard; it
- * ends when the judge stops speaking, or stops it, and never sends.
+ * ends when the judge stops speaking, or stops it, and never sends. Stopped
+ * part way, it still gives Speech's final form of the words being said, as
+ * dictation keeps them; typing or sending drops it.
  */
 
 export type Listening = "off" | "starting" | "on";
@@ -27,13 +31,15 @@ export const NOTHING_HEARD =
 export const NOTHING_HEARD_MS = 10_000;
 /** As dictation's: a pause this long ends what was said. */
 const SEGMENTATION_SILENCE_MS = 1800;
-const TOKEN_PATH = "/v1/ask/speech-token";
+const TOKEN_PATH = "/api/v1/ask/speech-token";
 
 interface Options {
   /** Everything said so far, as it's heard. */
   onHeard: (said: string) => void;
   /** The judge stopped speaking: everything they said. */
   onDone: (said: string) => void;
+  /** The judge stopped listening part way: everything said, as Speech finally made it out. */
+  onFinalAfterStop: (said: string) => void;
   /** Listening couldn't start, or failed: what to tell the judge. */
   onProblem: (message: string) => void;
 }
@@ -53,9 +59,14 @@ interface Attempt {
   /** What's been said and finished with, and what's being said now. */
   said: string;
   saying: string;
+  /** Stopped by the judge while Speech finishes the words being said. */
+  finishing?: boolean;
 }
 
-type Ending = "done" | "stopped" | "quiet" | { problem: string };
+/** "stopped": by the judge; "dropped": typing or sending took over; "quiet": the box went. */
+type Ending = "done" | "stopped" | "dropped" | "quiet" | { problem: string };
+
+type Token = { token: string; endpoint: string };
 
 function joined(...parts: string[]): string {
   return parts
@@ -73,6 +84,25 @@ function problemOf(error: unknown): string {
   return NOT_WORKING;
 }
 
+/** The speech token, as Ask's other calls are made: signed out is said, never a move to sign-in. */
+async function speechToken(): Promise<Token | { problem: string }> {
+  try {
+    const response = await recordingFetch(apiPath(TOKEN_PATH), {
+      method: "GET",
+    });
+    if (response.status === 401) return { problem: SIGNED_OUT };
+    if (!response.ok) return { problem: NOT_WORKING };
+    const body: unknown = await response.json();
+    const { token, endpoint } = (body ?? {}) as Record<string, unknown>;
+    if (typeof token !== "string" || typeof endpoint !== "string") {
+      return { problem: NOT_WORKING };
+    }
+    return { token, endpoint };
+  } catch {
+    return { problem: NOT_WORKING };
+  }
+}
+
 /** Whether this browser can be asked for the microphone at all. */
 export function canDictate(): boolean {
   return (
@@ -86,6 +116,12 @@ export function useAskDictation(options: Options) {
   const told = useRef(options);
   told.current = options;
   const current = useRef<Attempt | null>(null);
+  const stopped = useRef<Attempt | null>(null);
+
+  const dropFinal = useCallback(() => {
+    if (stopped.current) stopped.current.finishing = false;
+    stopped.current = null;
+  }, []);
 
   const end = useCallback((attempt: Attempt, ending: Ending) => {
     if (current.current !== attempt) return;
@@ -93,7 +129,14 @@ export function useAskDictation(options: Options) {
     clearTimeout(attempt.timer);
     const transcriber = attempt.transcriber;
     if (transcriber) {
-      const close = () => transcriber.close();
+      if (ending === "stopped") {
+        attempt.finishing = true;
+        stopped.current = attempt;
+      }
+      const close = () => {
+        attempt.finishing = false;
+        transcriber.close();
+      };
       transcriber.stopTranscribingAsync(close, close);
     }
     for (const track of attempt.stream?.getTracks() ?? []) track.stop();
@@ -107,18 +150,16 @@ export function useAskDictation(options: Options) {
 
   const start = useCallback(async () => {
     if (current.current) return;
+    dropFinal();
     const attempt: Attempt = { said: "", saying: "" };
     current.current = attempt;
     setListening("starting");
     const going = () => current.current === attempt;
 
-    const token = await apiClient.request<{ token: string; endpoint: string }>(
-      TOKEN_PATH,
-      { method: "GET" }
-    );
+    const token = await speechToken();
     if (!going()) return;
-    if (token.error || !token.data) {
-      end(attempt, { problem: NOT_WORKING });
+    if ("problem" in token) {
+      end(attempt, { problem: token.problem });
       return;
     }
 
@@ -146,10 +187,8 @@ export function useAskDictation(options: Options) {
         for (const track of attempt.stream.getTracks()) track.stop();
         return;
       }
-      const config = sdk.SpeechConfig.fromEndpoint(
-        new URL(token.data.endpoint)
-      );
-      config.authorizationToken = token.data.token;
+      const config = sdk.SpeechConfig.fromEndpoint(new URL(token.endpoint));
+      config.authorizationToken = token.token;
       config.speechRecognitionLanguage = "en-GB";
       config.enableDictation();
       config.setProfanity(sdk.ProfanityOption.Raw);
@@ -177,7 +216,8 @@ export function useAskDictation(options: Options) {
         quietFor();
       };
       transcriber.transcribed = (_sender, event) => {
-        if (!going()) return;
+        const finishing = !going() && attempt.finishing === true;
+        if (!going() && !finishing) return;
         const text = event.result.text?.trim() ?? "";
         if (
           event.result.reason !== sdk.ResultReason.RecognizedSpeech ||
@@ -187,6 +227,11 @@ export function useAskDictation(options: Options) {
         }
         attempt.said = joined(attempt.said, text);
         attempt.saying = "";
+        if (finishing) {
+          attempt.finishing = false;
+          told.current.onFinalAfterStop(attempt.said);
+          return;
+        }
         told.current.onHeard(attempt.said);
         end(attempt, "done");
       };
@@ -213,21 +258,29 @@ export function useAskDictation(options: Options) {
     } catch {
       end(attempt, { problem: NOT_WORKING });
     }
-  }, [end]);
+  }, [end, dropFinal]);
 
-  /** The judge stopped listening: what was heard stays in the box. */
+  /** The judge stopped listening: what was heard stays, and Speech's final form of it follows. */
   const stop = useCallback(() => {
     const attempt = current.current;
     if (attempt) end(attempt, "stopped");
   }, [end]);
 
+  /** Typing or sending took over: nothing more is given, not even what Speech is finishing. */
+  const drop = useCallback(() => {
+    dropFinal();
+    const attempt = current.current;
+    if (attempt) end(attempt, "dropped");
+  }, [end, dropFinal]);
+
   useEffect(
     () => () => {
+      dropFinal();
       const attempt = current.current;
       if (attempt) end(attempt, "quiet");
     },
-    [end]
+    [end, dropFinal]
   );
 
-  return { listening, start, stop };
+  return { listening, start, stop, drop };
 }

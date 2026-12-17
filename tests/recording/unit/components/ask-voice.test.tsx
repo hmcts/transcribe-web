@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
-import type { AskSource } from "@/lib/ask/answer";
+import { type AskSource, SIGNED_OUT } from "@/lib/ask/answer";
 import { BLOCKED, NOTHING_HEARD } from "@/lib/ask/use-ask-dictation";
 import { answerResponse, fakeMediaQueries } from "../ask-fixtures";
 
@@ -13,15 +13,23 @@ interface FakeTranscriber {
   transcribing?: Handler;
   transcribed?: Handler;
   canceled?: Handler;
+  startTranscribingAsync: ReturnType<typeof vi.fn>;
   stopTranscribingAsync: ReturnType<typeof vi.fn>;
 }
 
-const speech = vi.hoisted(() => ({ transcribers: [] as FakeTranscriber[] }));
+const speech = vi.hoisted(() => ({
+  transcribers: [] as FakeTranscriber[],
+  stopsLater: false,
+}));
 
 vi.mock("microsoft-cognitiveservices-speech-sdk", () => {
   class ConversationTranscriber {
+    stopped?: () => void;
     startTranscribingAsync = vi.fn((ok: () => void) => ok());
-    stopTranscribingAsync = vi.fn((ok: () => void) => ok());
+    stopTranscribingAsync = vi.fn((ok: () => void) => {
+      if (speech.stopsLater) this.stopped = ok;
+      else ok();
+    });
     close = vi.fn();
     constructor() {
       speech.transcribers.push(this as unknown as FakeTranscriber);
@@ -42,8 +50,29 @@ vi.mock("microsoft-cognitiveservices-speech-sdk", () => {
   };
 });
 
-const request = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api-client", () => ({ apiClient: { request } }));
+// The token comes from here; questions go on to the fetch each test fakes.
+const tokenFetch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/recording/browser-fetch", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/recording/browser-fetch")>();
+  return {
+    ...actual,
+    recordingFetch: (input: string, init?: RequestInit) =>
+      input.endsWith("/ask/speech-token")
+        ? tokenFetch(input, init)
+        : actual.recordingFetch(input, init),
+  };
+});
+
+function tokenResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      token: "speech-token",
+      endpoint: "https://benchnotes.example",
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } }
+  );
+}
 
 vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => ({ current: null }),
@@ -91,9 +120,16 @@ const latest = () => speech.transcribers[speech.transcribers.length - 1];
 const byBox = (text: string) =>
   within(box().closest("form") as HTMLElement).queryByText(text);
 
+async function settled() {
+  for (let turn = 0; turn < 3; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
 async function dictate() {
   await act(async () => {
     fireEvent.click(microphone());
+    await settled();
   });
 }
 
@@ -107,14 +143,12 @@ function finish(text: string) {
 
 beforeEach(() => {
   speech.transcribers.length = 0;
+  speech.stopsLater = false;
   media = fakeMediaQueries({ [WIDE]: true });
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   Element.prototype.scrollIntoView = vi.fn();
-  request.mockReset().mockResolvedValue({
-    data: { token: "speech-token", endpoint: "https://benchnotes.example" },
-    status: 200,
-  });
+  tokenFetch.mockReset().mockImplementation(async () => tokenResponse());
   track = { stop: vi.fn() };
   getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
   Object.defineProperty(navigator, "mediaDevices", {
@@ -138,6 +172,42 @@ describe("asking by voice (DIAAT-536)", () => {
     expect(stopButton().getAttribute("aria-pressed")).toBe("true");
     expect(box().placeholder).toBe(`Listening${ELLIPSIS}`);
     expect(said()).toBe("Listening");
+    expect(latest().startTranscribingAsync).toHaveBeenCalledOnce();
+  });
+
+  it("says it's connecting, as dictation does, and only says it's listening once Speech is", async () => {
+    let give: ((response: Response) => void) | undefined;
+    tokenFetch.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        give = resolve;
+      })
+    );
+    panel();
+
+    await dictate();
+    expect(box().placeholder).toBe(`Connecting${ELLIPSIS}`);
+    expect(stopButton().getAttribute("aria-pressed")).toBe("true");
+    expect(said()).not.toBe("Listening");
+    await act(async () => {
+      give?.(tokenResponse());
+      await settled();
+    });
+
+    expect(box().placeholder).toBe(`Listening${ELLIPSIS}`);
+    expect(said()).toBe("Listening");
+  });
+
+  it("says by the box that the judge is signed out, as a question would, rather than leaving the page", async () => {
+    tokenFetch.mockImplementation(
+      async () => new Response("{}", { status: 401 })
+    );
+    panel();
+
+    await dictate();
+
+    expect(byBox(SIGNED_OUT)).toBeTruthy();
+    expect(said()).toBe(SIGNED_OUT);
+    expect(microphone().getAttribute("aria-pressed")).toBe("false");
   });
 
   it("says it can be asked by voice before the first question", () => {
@@ -152,6 +222,7 @@ describe("asking by voice (DIAAT-536)", () => {
 
     hear("when did the");
     expect(box().value).toBe("when did the");
+    stopButton().focus();
     finish("When did the lorry arrive?");
 
     expect(box().value).toBe("When did the lorry arrive?");
@@ -163,6 +234,40 @@ describe("asking by voice (DIAAT-536)", () => {
     expect(box().placeholder).toBe("Ask about this hearing");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("leaves focus where the judge has gone on the page when speech ends", async () => {
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    panel();
+    await dictate();
+    hear("when did the");
+
+    elsewhere.focus();
+    finish("When did the lorry arrive?");
+
+    expect(document.activeElement).toBe(elsewhere);
+    expect(box().value).toBe("When did the lorry arrive?");
+    expect(said()).toBe(
+      "Dictated: When did the lorry arrive? Press Enter to send."
+    );
+    elsewhere.remove();
+  });
+
+  it("says Enter will send what was dictated once the answer being written has finished", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    panel();
+    fireEvent.change(box(), { target: { value: "When did it start?" } });
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: "Enter" });
+    });
+    await dictate();
+
+    finish("And when did it end?");
+
+    expect(said()).toBe(
+      "Dictated: And when did it end? Press Enter to send it once this answer has finished."
+    );
   });
 
   it("ends what was dictated with a full stop when it has none", async () => {
@@ -214,6 +319,42 @@ describe("asking by voice (DIAAT-536)", () => {
     expect(microphone().getAttribute("aria-pressed")).toBe("false");
     expect(transcriber.stopTranscribingAsync).toHaveBeenCalledOnce();
     expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Speech's final form of the words when stopped part way, as dictation does", async () => {
+    speech.stopsLater = true;
+    panel();
+    await dictate();
+    hear("when did the lorry arrive");
+    const transcriber = latest();
+
+    fireEvent.click(stopButton());
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "When did the lorry arrive?" },
+      })
+    );
+
+    expect(box().value).toBe("When did the lorry arrive?");
+    expect(said()).toBe("Stopped dictating");
+  });
+
+  it("keeps what the judge typed after stopping over Speech's final form", async () => {
+    speech.stopsLater = true;
+    panel();
+    await dictate();
+    hear("when did the lorry arrive");
+    const transcriber = latest();
+    fireEvent.click(stopButton());
+
+    fireEvent.change(box(), { target: { value: "when did the van arrive" } });
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "When did the lorry arrive?" },
+      })
+    );
+
+    expect(box().value).toBe("when did the van arrive");
   });
 
   it("stops listening when the judge types, and says so", async () => {

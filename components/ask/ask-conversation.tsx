@@ -50,9 +50,12 @@ function withSpoken(before: string, said: string): string {
   return before.trim() === "" ? said : `${before.trimEnd()} ${said}`;
 }
 
-function dictated(said: string): string {
+function dictated(said: string, answering: boolean): string {
   const stop = /[.?!]$/.test(said) ? "" : ".";
-  return `Dictated: ${said}${stop} Press Enter to send.`;
+  const then = answering
+    ? "Press Enter to send it once this answer has finished."
+    : "Press Enter to send.";
+  return `Dictated: ${said}${stop} ${then}`;
 }
 
 /** Questions to try before the first, as the Immigration and Asylum Chamber or any other jurisdiction puts them. */
@@ -123,13 +126,30 @@ export function AskConversation({
   const voiceProblemId = useId();
   const dictable = canDictate();
   const typedBefore = useRef("");
+  // What dictation last put in the box: Speech's final form replaces it only while it's still there.
+  const dictatedText = useRef<string | null>(null);
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
   const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
+  const heard = (said: string) => {
+    const text = withSpoken(typedBefore.current, said);
+    dictatedText.current = text;
+    onDraftChange(text);
+  };
   const dictation = useAskDictation({
-    onHeard: (said) => onDraftChange(withSpoken(typedBefore.current, said)),
+    onHeard: heard,
     onDone: (said) => {
-      onDraftChange(withSpoken(typedBefore.current, said));
-      boxRef.current?.focus();
-      announce(dictated(said));
+      heard(said);
+      // Focus comes back to the box only from within Ask, or from nowhere.
+      const focused = document.activeElement;
+      const panel = scrollerRef.current?.parentElement;
+      if (!focused || focused === document.body || panel?.contains(focused)) {
+        boxRef.current?.focus();
+      }
+      announce(dictated(said, answering));
+    },
+    onFinalAfterStop: (said) => {
+      if (draftNow.current === dictatedText.current) heard(said);
     },
     onProblem: (message) => {
       setVoiceProblem(message);
@@ -137,6 +157,13 @@ export function AskConversation({
     },
   });
   const listening = dictation.listening !== "off";
+  const heardBefore = useRef(dictation.listening);
+  useEffect(() => {
+    if (dictation.listening === "on" && heardBefore.current !== "on") {
+      announce("Listening");
+    }
+    heardBefore.current = dictation.listening;
+  });
   const describedBy = [
     problem && problemId,
     voiceProblem && voiceProblemId,
@@ -185,7 +212,7 @@ export function AskConversation({
     }
     setProblem(null);
     setVoiceProblem(null);
-    if (listening) dictation.stop();
+    if (listening) dictation.drop();
     onDraftChange("");
     void ask(question);
   };
@@ -222,7 +249,7 @@ export function AskConversation({
     }
     setVoiceProblem(null);
     typedBefore.current = draft;
-    announce("Listening");
+    dictatedText.current = null;
     void dictation.start();
   };
 
@@ -312,14 +339,18 @@ export function AskConversation({
             rows={1}
             value={draft}
             placeholder={
-              listening ? "Listening\u2026" : "Ask about this hearing"
+              dictation.listening === "on"
+                ? "Listening\u2026"
+                : dictation.listening === "starting"
+                  ? "Connecting\u2026"
+                  : "Ask about this hearing"
             }
             aria-describedby={describedBy}
             aria-invalid={problem ? true : undefined}
             onChange={(event) => {
               // Typing takes over from the microphone.
               if (listening) {
-                dictation.stop();
+                dictation.drop();
                 announce("Stopped dictating");
               }
               onDraftChange(event.target.value);

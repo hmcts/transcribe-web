@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SIGNED_OUT } from "@/lib/ask/answer";
 import {
   BLOCKED,
   canDictate,
@@ -22,21 +23,34 @@ interface FakeTranscriber {
   startTranscribingAsync: ReturnType<typeof vi.fn>;
   stopTranscribingAsync: ReturnType<typeof vi.fn>;
   close: ReturnType<typeof vi.fn>;
+  /** The service saying it has started, or stopped, when that's held back. */
+  started?: () => void;
+  stopped?: () => void;
 }
 
 const speech = vi.hoisted(() => ({
   transcribers: [] as FakeTranscriber[],
   configs: [] as Record<string, unknown>[],
   startFails: false,
+  startsLater: false,
+  stopsLater: false,
 }));
 
 vi.mock("microsoft-cognitiveservices-speech-sdk", () => {
   class ConversationTranscriber {
+    started?: () => void;
+    stopped?: () => void;
     startTranscribingAsync = vi.fn(
-      (ok: () => void, failed: (e: string) => void) =>
-        speech.startFails ? failed("refused") : ok()
+      (ok: () => void, failed: (e: string) => void) => {
+        if (speech.startFails) failed("refused");
+        else if (speech.startsLater) this.started = ok;
+        else ok();
+      }
     );
-    stopTranscribingAsync = vi.fn((ok: () => void) => ok());
+    stopTranscribingAsync = vi.fn((ok: () => void) => {
+      if (speech.stopsLater) this.stopped = ok;
+      else ok();
+    });
     close = vi.fn();
     constructor() {
       speech.transcribers.push(this as unknown as FakeTranscriber);
@@ -70,8 +84,8 @@ vi.mock("microsoft-cognitiveservices-speech-sdk", () => {
   };
 });
 
-const request = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api-client", () => ({ apiClient: { request } }));
+const recordingFetch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/recording/browser-fetch", () => ({ recordingFetch }));
 
 const latest = () => speech.transcribers[speech.transcribers.length - 1];
 
@@ -83,21 +97,32 @@ function microphone() {
 
 let getUserMedia: ReturnType<typeof vi.fn>;
 
-function givesToken() {
-  request.mockResolvedValue({
-    data: { token: "speech-token", endpoint: "https://benchnotes.example" },
-    status: 200,
+function tokenResponse(
+  body: unknown = {
+    token: "speech-token",
+    endpoint: "https://benchnotes.example",
+  },
+  status = 200
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
   });
+}
+
+function givesToken() {
+  recordingFetch.mockImplementation(async () => tokenResponse());
 }
 
 function dictation() {
   const onHeard = vi.fn();
   const onDone = vi.fn();
+  const onFinalAfterStop = vi.fn();
   const onProblem = vi.fn();
   const view = renderHook(() =>
-    useAskDictation({ onHeard, onDone, onProblem })
+    useAskDictation({ onHeard, onDone, onFinalAfterStop, onProblem })
   );
-  return { ...view, onHeard, onDone, onProblem };
+  return { ...view, onHeard, onDone, onFinalAfterStop, onProblem };
 }
 
 async function listening(view: ReturnType<typeof dictation>) {
@@ -106,11 +131,33 @@ async function listening(view: ReturnType<typeof dictation>) {
   });
 }
 
+/** Starts listening with the token held back, for what happens before it comes. */
+function startingWithTokenToCome(view: ReturnType<typeof dictation>) {
+  let give: ((response: Response) => void) | undefined;
+  recordingFetch.mockReturnValue(
+    new Promise<Response>((resolve) => {
+      give = resolve;
+    })
+  );
+  let started: Promise<void> = Promise.resolve();
+  act(() => {
+    started = view.result.current.start();
+  });
+  return async () => {
+    await act(async () => {
+      give?.(tokenResponse());
+      await started;
+    });
+  };
+}
+
 beforeEach(() => {
   speech.transcribers.length = 0;
   speech.configs.length = 0;
   speech.startFails = false;
-  request.mockReset();
+  speech.startsLater = false;
+  speech.stopsLater = false;
+  recordingFetch.mockReset();
   getUserMedia = vi.fn();
   Object.defineProperty(navigator, "mediaDevices", {
     value: { getUserMedia },
@@ -130,7 +177,7 @@ describe("asking by voice", () => {
 
     await listening(view);
 
-    expect(request).toHaveBeenCalledWith("/v1/ask/speech-token", {
+    expect(recordingFetch).toHaveBeenCalledWith("/api/v1/ask/speech-token", {
       method: "GET",
     });
     expect(getUserMedia).toHaveBeenCalledWith({
@@ -151,6 +198,19 @@ describe("asking by voice", () => {
         properties: { Speech_SegmentationSilenceTimeoutMs: "1800" },
       }),
     ]);
+    expect(view.result.current.listening).toBe("on");
+  });
+
+  it("is starting, not listening, until the service has started", async () => {
+    givesToken();
+    speech.startsLater = true;
+    getUserMedia.mockResolvedValue(microphone().stream);
+    const view = dictation();
+
+    await listening(view);
+    expect(view.result.current.listening).toBe("starting");
+    act(() => latest().started?.());
+
     expect(view.result.current.listening).toBe("on");
   });
 
@@ -202,7 +262,7 @@ describe("asking by voice", () => {
     expect(view.result.current.listening).toBe("on");
   });
 
-  it("stops when the judge says so, keeping what was heard and giving nothing more", async () => {
+  it("stops when the judge says so, keeping what was heard and giving nothing once the service has stopped", async () => {
     givesToken();
     const { track, stream } = microphone();
     getUserMedia.mockResolvedValue(stream);
@@ -220,10 +280,106 @@ describe("asking by voice", () => {
 
     expect(view.onHeard).toHaveBeenCalledOnce();
     expect(view.onDone).not.toHaveBeenCalled();
+    expect(view.onFinalAfterStop).not.toHaveBeenCalled();
     expect(view.onProblem).not.toHaveBeenCalled();
     expect(transcriber.stopTranscribingAsync).toHaveBeenCalledOnce();
     expect(track.stop).toHaveBeenCalledOnce();
     expect(view.result.current.listening).toBe("off");
+  });
+
+  it("stopped part way, gives Speech's final form of the words being said, once, as dictation keeps them", async () => {
+    givesToken();
+    speech.stopsLater = true;
+    const { track, stream } = microphone();
+    getUserMedia.mockResolvedValue(stream);
+    const view = dictation();
+    await listening(view);
+    act(() => latest().transcribing?.(null, { result: { text: "what did" } }));
+    const transcriber = latest();
+
+    act(() => view.result.current.stop());
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(view.result.current.listening).toBe("off");
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "What did he say?" },
+      })
+    );
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "And then?" },
+      })
+    );
+    act(() => transcriber.stopped?.());
+
+    expect(view.onFinalAfterStop).toHaveBeenCalledExactlyOnceWith(
+      "What did he say?"
+    );
+    expect(view.onDone).not.toHaveBeenCalled();
+    expect(transcriber.close).toHaveBeenCalledOnce();
+  });
+
+  it("drops what Speech is finishing when typing or sending takes over", async () => {
+    givesToken();
+    speech.stopsLater = true;
+    const { track, stream } = microphone();
+    getUserMedia.mockResolvedValue(stream);
+    const view = dictation();
+    await listening(view);
+    act(() => latest().transcribing?.(null, { result: { text: "what did" } }));
+    const transcriber = latest();
+
+    act(() => view.result.current.drop());
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "What did he say?" },
+      })
+    );
+
+    expect(view.onFinalAfterStop).not.toHaveBeenCalled();
+    expect(view.onDone).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(view.result.current.listening).toBe("off");
+  });
+
+  it("drops what the last one was finishing once listening starts again", async () => {
+    givesToken();
+    speech.stopsLater = true;
+    getUserMedia.mockResolvedValue(microphone().stream);
+    const view = dictation();
+    await listening(view);
+    const first = latest();
+    act(() => view.result.current.stop());
+
+    await listening(view);
+    act(() =>
+      first.transcribed?.(null, {
+        result: { reason: 3, text: "What did he say?" },
+      })
+    );
+
+    expect(view.onFinalAfterStop).not.toHaveBeenCalled();
+    expect(speech.transcribers).toHaveLength(2);
+    expect(view.result.current.listening).toBe("on");
+  });
+
+  it("gives nothing once the box has gone, not even what Speech was finishing", async () => {
+    givesToken();
+    speech.stopsLater = true;
+    getUserMedia.mockResolvedValue(microphone().stream);
+    const view = dictation();
+    await listening(view);
+    const transcriber = latest();
+    act(() => view.result.current.stop());
+
+    view.unmount();
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "What did he say?" },
+      })
+    );
+
+    expect(view.onFinalAfterStop).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -244,16 +400,41 @@ describe("asking by voice", () => {
     expect(view.result.current.listening).toBe("off");
   });
 
-  it("says dictation isn't working when there's no token, without asking for the microphone", async () => {
-    request.mockResolvedValue({
-      error: "Ask about this hearing is switched off.",
-      status: 403,
-    });
+  it.each([
+    ["refused", () => tokenResponse({ error: "Switched off." }, 403)],
+    ["not to be had", () => tokenResponse({ detail: "Failed" }, 500)],
+    ["not a token", () => tokenResponse({ token: 7 })],
+    ["not readable", () => new Response("<html>", { status: 200 })],
+  ])("says dictation isn't working when the token is %s, without asking for the microphone", async (_case, response) => {
+    recordingFetch.mockImplementation(async () => response());
     const view = dictation();
 
     await listening(view);
 
     expect(view.onProblem).toHaveBeenCalledExactlyOnceWith(NOT_WORKING);
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(view.result.current.listening).toBe("off");
+  });
+
+  it("says dictation isn't working when the token can't be asked for", async () => {
+    recordingFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    const view = dictation();
+
+    await listening(view);
+
+    expect(view.onProblem).toHaveBeenCalledExactlyOnceWith(NOT_WORKING);
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("says the judge is signed out when that's why there's no token, as a question would", async () => {
+    recordingFetch.mockImplementation(async () =>
+      tokenResponse({ detail: "Not signed in" }, 401)
+    );
+    const view = dictation();
+
+    await listening(view);
+
+    expect(view.onProblem).toHaveBeenCalledExactlyOnceWith(SIGNED_OUT);
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(view.result.current.listening).toBe("off");
   });
@@ -360,6 +541,30 @@ describe("asking by voice", () => {
     expect(view.onProblem).not.toHaveBeenCalled();
   });
 
+  it("stopped while the token is coming, asks for no microphone once it comes", async () => {
+    const view = dictation();
+    const tokenComes = startingWithTokenToCome(view);
+
+    act(() => view.result.current.stop());
+    await tokenComes();
+
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(speech.transcribers).toEqual([]);
+    expect(view.result.current.listening).toBe("off");
+    expect(view.onProblem).not.toHaveBeenCalled();
+  });
+
+  it("gone while the token is coming, asks for no microphone once it comes", async () => {
+    const view = dictation();
+    const tokenComes = startingWithTokenToCome(view);
+
+    view.unmount();
+    await tokenComes();
+
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(view.onProblem).not.toHaveBeenCalled();
+  });
+
   it("stopped before the microphone comes, lets it go as soon as it does", async () => {
     givesToken();
     const { track, stream } = microphone();
@@ -376,8 +581,9 @@ describe("asking by voice", () => {
       started = view.result.current.start();
     });
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    expect(getUserMedia).toHaveBeenCalledOnce();
     act(() => view.result.current.stop());
     await act(async () => {
       give?.(stream);
@@ -398,7 +604,7 @@ describe("asking by voice", () => {
 
     await listening(view);
 
-    expect(request).toHaveBeenCalledOnce();
+    expect(recordingFetch).toHaveBeenCalledOnce();
     expect(speech.transcribers).toHaveLength(1);
   });
 });
