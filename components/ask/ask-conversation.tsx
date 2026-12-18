@@ -32,6 +32,7 @@ import {
   sourcesCited,
   whenSaid,
 } from "@/lib/ask/citations";
+import type { FollowedUp } from "@/lib/ask/follow-ups";
 import type { Turn, useAskConversation } from "@/lib/ask/use-ask-conversation";
 import { cn } from "@/lib/utils";
 import { useJurisdiction } from "@/providers/jurisdiction";
@@ -66,6 +67,10 @@ export interface AskConversationProps {
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
   savedScroll: MutableRefObject<number>;
+  /** The turns the judge has seen, kept while the panel is closed: one added then is scrolled to when it opens. */
+  turnsSeen: MutableRefObject<number>;
+  /** Whether the panel is open: while it closes, a new turn waits to be scrolled to. */
+  open: boolean;
   /** The source last shown on the page: which answer's, and its place in that answer's list. */
   shown: { turnId: number; place: number } | null;
   announce: (text: string) => void;
@@ -75,6 +80,8 @@ export interface AskConversationProps {
     source: AskSource,
     play: boolean
   ) => void;
+  /** Answers a follow-up here, if the question is one (DIAAT-535). */
+  onFollowUp: (question: string) => FollowedUp;
   onMinimise: () => void;
   onStartAgain: () => void;
 }
@@ -89,9 +96,12 @@ export function AskConversation({
   onDraftChange,
   boxRef,
   savedScroll,
+  turnsSeen,
+  open,
   shown,
   announce,
   onShowPassage,
+  onFollowUp,
   onMinimise,
   onStartAgain,
 }: AskConversationProps) {
@@ -101,18 +111,22 @@ export function AskConversation({
   const reducedMotion = useMatches("(prefers-reduced-motion: reduce)");
   const scrollerRef = useRef<HTMLDivElement>(null);
   const lastTurnRef = useRef<HTMLElement>(null);
-  const turnsSeen = useRef(turns.length);
   const boxId = useId();
   const hintId = useId();
   const problemId = useId();
 
-  // Back where the judge left it, however the panel was shown then.
+  // Back where the judge left it, however the panel was shown then, or at a
+  // turn added while it was closed. Either, however often it's run.
+  const unseen = useRef(turns.length > turnsSeen.current);
   useLayoutEffect(() => {
-    if (scrollerRef.current)
+    if (unseen.current) lastTurnRef.current?.scrollIntoView({ block: "start" });
+    else if (scrollerRef.current) {
       scrollerRef.current.scrollTop = savedScroll.current;
+    }
   }, [savedScroll]);
 
   useEffect(() => {
+    if (!open) return;
     if (turns.length > turnsSeen.current) {
       lastTurnRef.current?.scrollIntoView({
         block: "start",
@@ -120,7 +134,7 @@ export function AskConversation({
       });
     }
     turnsSeen.current = turns.length;
-  }, [turns.length, reducedMotion]);
+  }, [open, turns.length, reducedMotion, turnsSeen]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draft` is not read here, it only says the box must be measured again
   useLayoutEffect(() => {
@@ -144,9 +158,15 @@ export function AskConversation({
       announce(TOO_LONG);
       return;
     }
+    const followed = onFollowUp(question);
+    if (followed?.problem) {
+      setProblem(followed.problem);
+      announce(followed.problem);
+      return;
+    }
     setProblem(null);
     onDraftChange("");
-    void ask(question);
+    if (!followed) void ask(question);
   };
 
   const onSubmit = (event: FormEvent) => {
