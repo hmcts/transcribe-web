@@ -19,11 +19,11 @@ import { recordingFetch } from "@/lib/recording/browser-fetch";
 export type Listening = "off" | "starting" | "on";
 
 export const BLOCKED =
-  "Your browser is blocking the microphone. Allow it for this site, then try again.";
+  "Your browser or computer is blocking the microphone. Allow it, then try again.";
 export const NO_MICROPHONE =
   "No microphone was found. Type your question instead.";
 export const NOT_WORKING =
-  "Dictation isn't working right now. Type your question instead.";
+  "Asking by voice isn't working. Type your question instead.";
 export const NOTHING_HEARD =
   "Nothing was heard. Select the microphone to try again.";
 

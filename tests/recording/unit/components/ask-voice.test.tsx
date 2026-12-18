@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
 import { type AskSource, SIGNED_OUT } from "@/lib/ask/answer";
 import { BLOCKED, NOTHING_HEARD } from "@/lib/ask/use-ask-dictation";
-import { answerResponse, fakeMediaQueries } from "../ask-fixtures";
+import {
+  answerAsItComes,
+  answerResponse,
+  apiSource,
+  fakeMediaQueries,
+} from "../ask-fixtures";
 
 // DIAAT-536: asking by voice, in the question box.
 
@@ -88,6 +93,8 @@ let media: ReturnType<typeof fakeMediaQueries>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let getUserMedia: ReturnType<typeof vi.fn>;
 let track: { stop: ReturnType<typeof vi.fn> };
+const onShowPassage =
+  vi.fn<(source: AskSource, play: boolean) => ShownPassage>();
 
 function panel() {
   return render(
@@ -96,9 +103,7 @@ function panel() {
       caseReference="AB/12345/2026"
       transcriptReady
       severalDays={false}
-      onShowPassage={vi.fn<
-        (source: AskSource, play: boolean) => ShownPassage
-      >()}
+      onShowPassage={onShowPassage}
       onStartAgain={vi.fn()}
     />
   );
@@ -148,6 +153,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   Element.prototype.scrollIntoView = vi.fn();
   tokenFetch.mockReset().mockImplementation(async () => tokenResponse());
+  onShowPassage.mockReset();
   track = { stop: vi.fn() };
   getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
   Object.defineProperty(navigator, "mediaDevices", {
@@ -358,6 +364,39 @@ describe("asking by voice (DIAAT-536)", () => {
     expect(box().value).toBe("when did the van arrive");
   });
 
+  it("keeps Speech's final form of the words when stopped before any were shown", async () => {
+    speech.stopsLater = true;
+    panel();
+    await dictate();
+    const transcriber = latest();
+
+    fireEvent.click(microphone());
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "When did the lorry arrive?" },
+      })
+    );
+
+    expect(box().value).toBe("When did the lorry arrive?");
+  });
+
+  it("puts Speech's final form after what was typed when stopped before any words were shown", async () => {
+    speech.stopsLater = true;
+    panel();
+    fireEvent.change(box(), { target: { value: "On the second day, " } });
+    await dictate();
+    const transcriber = latest();
+
+    fireEvent.click(microphone());
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "who spoke first?" },
+      })
+    );
+
+    expect(box().value).toBe("On the second day, who spoke first?");
+  });
+
   it("stops listening when the judge types, and says so", async () => {
     panel();
     await dictate();
@@ -384,6 +423,71 @@ describe("asking by voice (DIAAT-536)", () => {
 
     expect(track.stop).toHaveBeenCalledOnce();
     expect(box().value).toBe("");
+  });
+
+  it("stops listening when a suggestion is asked, as a sent question does", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    panel();
+    await dictate();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play the break" }));
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(microphone().getAttribute("aria-pressed")).toBe("false");
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("goes nowhere when an answer to play comes while the judge is dictating the next question", async () => {
+    const answer = answerAsItComes();
+    fetchMock.mockResolvedValueOnce(answer.response);
+    panel();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play the break" }));
+    });
+    await dictate();
+
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({
+        type: "sources",
+        sources: [apiSource(4, { speaker: "Ms Ashby", start_time: 893 })],
+      });
+      answer.say({ type: "done" });
+      await settled();
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(microphone().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps the sheet open and listening when an answer to play comes while the judge is dictating, on a narrow window", async () => {
+    media.set(WIDE, false);
+    const answer = answerAsItComes();
+    fetchMock.mockResolvedValueOnce(answer.response);
+    panel();
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Ask about this hearing/ })
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play the break" }));
+    });
+    await dictate();
+
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({
+        type: "sources",
+        sources: [apiSource(4, { speaker: "Ms Ashby", start_time: 893 })],
+      });
+      answer.say({ type: "done" });
+      await settled();
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(track.stop).not.toHaveBeenCalled();
   });
 
   it("stops listening when Ask is minimised", async () => {

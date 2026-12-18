@@ -3,6 +3,7 @@
 import {
   ArrowUp,
   ChevronDown,
+  CircleStop,
   LoaderCircle,
   Mic,
   Plus,
@@ -33,8 +34,8 @@ import {
   sourcesCited,
   whenSaid,
 } from "@/lib/ask/citations";
-import { canDictate, useAskDictation } from "@/lib/ask/use-ask-dictation";
 import type { Turn, useAskConversation } from "@/lib/ask/use-ask-conversation";
+import { canDictate, useAskDictation } from "@/lib/ask/use-ask-dictation";
 import { cn } from "@/lib/utils";
 import { useJurisdiction } from "@/providers/jurisdiction";
 
@@ -83,6 +84,8 @@ export interface AskConversationProps {
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
   savedScroll: MutableRefObject<number>;
+  /** Whether the judge is dictating, for the panel: it then goes nowhere when an answer comes. */
+  dictating: MutableRefObject<boolean>;
   /** The source last shown on the page: which answer's, and its place in that answer's list. */
   shown: { turnId: number; place: number } | null;
   announce: (text: string) => void;
@@ -106,6 +109,7 @@ export function AskConversation({
   onDraftChange,
   boxRef,
   savedScroll,
+  dictating,
   shown,
   announce,
   onShowPassage,
@@ -125,7 +129,8 @@ export function AskConversation({
   const voiceProblemId = useId();
   const dictable = canDictate();
   const typedBefore = useRef("");
-  // What dictation last put in the box: Speech's final form replaces it only while it's still there.
+  // What the box held when listening began, then what dictation last put there: Speech's final
+  // form replaces it only while it's still there.
   const dictatedText = useRef<string | null>(null);
   const draftNow = useRef(draft);
   draftNow.current = draft;
@@ -156,6 +161,13 @@ export function AskConversation({
     },
   });
   const listening = dictation.listening !== "off";
+  dictating.current = listening;
+  useEffect(
+    () => () => {
+      dictating.current = false;
+    },
+    [dictating]
+  );
   const heardBefore = useRef(dictation.listening);
   useEffect(() => {
     if (dictation.listening === "on" && heardBefore.current !== "on") {
@@ -248,7 +260,7 @@ export function AskConversation({
     }
     setVoiceProblem(null);
     typedBefore.current = draft;
-    dictatedText.current = null;
+    dictatedText.current = draft;
     void dictation.start();
   };
 
@@ -306,6 +318,8 @@ export function AskConversation({
             }
             onAsk={(question) => {
               setProblem(null);
+              setVoiceProblem(null);
+              if (listening) dictation.drop();
               void ask(question);
               boxRef.current?.focus();
             }}
@@ -375,7 +389,7 @@ export function AskConversation({
               onClick={onDictate}
             >
               {listening ? (
-                <Square aria-hidden="true" className="size-4" />
+                <CircleStop aria-hidden="true" className="size-4" />
               ) : (
                 <Mic aria-hidden="true" className="size-4" />
               )}
