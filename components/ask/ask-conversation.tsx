@@ -3,7 +3,9 @@
 import {
   ArrowUp,
   ChevronDown,
+  CircleStop,
   LoaderCircle,
+  Mic,
   Plus,
   Scale,
   Square,
@@ -33,12 +35,28 @@ import {
   whenSaid,
 } from "@/lib/ask/citations";
 import type { Turn, useAskConversation } from "@/lib/ask/use-ask-conversation";
+import { canDictate, useAskDictation } from "@/lib/ask/use-ask-dictation";
 import { cn } from "@/lib/utils";
 import { useJurisdiction } from "@/providers/jurisdiction";
 
 const MAX_QUESTION_CHARS = 500;
 const TOO_LONG = "Enter a question of 500 characters or fewer";
 const BOX_MAX_HEIGHT_PX = 140;
+const DICTATE = "Dictate your question";
+
+/** What was in the box before the judge spoke, then what they said. */
+function withSpoken(before: string, said: string): string {
+  if (said === "") return before;
+  return before.trim() === "" ? said : `${before.trimEnd()} ${said}`;
+}
+
+function dictated(said: string, answering: boolean): string {
+  const stop = /[.?!]$/.test(said) ? "" : ".";
+  const then = answering
+    ? "Press Enter to send it once this answer has finished."
+    : "Press Enter to send.";
+  return `Dictated: ${said}${stop} ${then}`;
+}
 
 /** Questions to try before the first, as the Immigration and Asylum Chamber or any other jurisdiction puts them. */
 const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
@@ -66,6 +84,8 @@ export interface AskConversationProps {
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
   savedScroll: MutableRefObject<number>;
+  /** Whether the judge is dictating, for the panel: it then goes nowhere when an answer comes. */
+  dictating: MutableRefObject<boolean>;
   /** The source last shown on the page: which answer's, and its place in that answer's list. */
   shown: { turnId: number; place: number } | null;
   announce: (text: string) => void;
@@ -89,6 +109,7 @@ export function AskConversation({
   onDraftChange,
   boxRef,
   savedScroll,
+  dictating,
   shown,
   announce,
   onShowPassage,
@@ -105,6 +126,62 @@ export function AskConversation({
   const boxId = useId();
   const hintId = useId();
   const problemId = useId();
+  const voiceProblemId = useId();
+  const dictable = canDictate();
+  const typedBefore = useRef("");
+  // What the box held when listening began, then what dictation last put there: Speech's final
+  // form replaces it only while it's still there.
+  const dictatedText = useRef<string | null>(null);
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
+  const heard = (said: string) => {
+    const text = withSpoken(typedBefore.current, said);
+    dictatedText.current = text;
+    onDraftChange(text);
+  };
+  const dictation = useAskDictation({
+    onHeard: heard,
+    onDone: (said) => {
+      heard(said);
+      // Focus comes back to the box only from within Ask, or from nowhere.
+      const focused = document.activeElement;
+      const panel = scrollerRef.current?.parentElement;
+      if (!focused || focused === document.body || panel?.contains(focused)) {
+        boxRef.current?.focus();
+      }
+      announce(dictated(said, answering));
+    },
+    onFinalAfterStop: (said) => {
+      if (draftNow.current === dictatedText.current) heard(said);
+    },
+    onProblem: (message) => {
+      setVoiceProblem(message);
+      announce(message);
+    },
+  });
+  const listening = dictation.listening !== "off";
+  dictating.current = listening;
+  useEffect(
+    () => () => {
+      dictating.current = false;
+    },
+    [dictating]
+  );
+  const heardBefore = useRef(dictation.listening);
+  useEffect(() => {
+    if (dictation.listening === "on" && heardBefore.current !== "on") {
+      announce("Listening");
+    }
+    heardBefore.current = dictation.listening;
+  });
+  const describedBy = [
+    problem && problemId,
+    voiceProblem && voiceProblemId,
+    hintId,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   // Back where the judge left it, however the panel was shown then.
   useLayoutEffect(() => {
@@ -145,6 +222,8 @@ export function AskConversation({
       return;
     }
     setProblem(null);
+    setVoiceProblem(null);
+    if (listening) dictation.drop();
     onDraftChange("");
     void ask(question);
   };
@@ -171,6 +250,18 @@ export function AskConversation({
   const onStop = () => {
     stop();
     boxRef.current?.focus();
+  };
+
+  const onDictate = () => {
+    if (listening) {
+      dictation.stop();
+      announce("Stopped dictating");
+      return;
+    }
+    setVoiceProblem(null);
+    typedBefore.current = draft;
+    dictatedText.current = draft;
+    void dictation.start();
   };
 
   return (
@@ -219,6 +310,7 @@ export function AskConversation({
       >
         {turns.length === 0 ? (
           <EmptyState
+            canSay={dictable}
             suggestions={
               transcriptReady
                 ? SUGGESTIONS[jurisdiction === "IAC" ? "IAC" : "other"]
@@ -226,6 +318,8 @@ export function AskConversation({
             }
             onAsk={(question) => {
               setProblem(null);
+              setVoiceProblem(null);
+              if (listening) dictation.drop();
               void ask(question);
               boxRef.current?.focus();
             }}
@@ -257,12 +351,24 @@ export function AskConversation({
             id={boxId}
             rows={1}
             value={draft}
-            placeholder="Ask about this hearing"
-            aria-describedby={problem ? `${problemId} ${hintId}` : hintId}
+            placeholder={
+              dictation.listening === "on"
+                ? "Listening\u2026"
+                : dictation.listening === "starting"
+                  ? "Connecting\u2026"
+                  : "Ask about this hearing"
+            }
+            aria-describedby={describedBy}
             aria-invalid={problem ? true : undefined}
             onChange={(event) => {
+              // Typing takes over from the microphone.
+              if (listening) {
+                dictation.drop();
+                announce("Stopped dictating");
+              }
               onDraftChange(event.target.value);
               if (problem) setProblem(null);
+              if (voiceProblem) setVoiceProblem(null);
             }}
             onKeyDown={onKeyDown}
             className={cn(
@@ -271,6 +377,24 @@ export function AskConversation({
             )}
             style={{ maxHeight: BOX_MAX_HEIGHT_PX }}
           />
+          {dictable && (
+            <Button
+              type="button"
+              size="icon"
+              variant={listening ? "default" : "outline"}
+              className="shrink-0"
+              aria-pressed={listening}
+              aria-label={DICTATE}
+              title={DICTATE}
+              onClick={onDictate}
+            >
+              {listening ? (
+                <CircleStop aria-hidden="true" className="size-4" />
+              ) : (
+                <Mic aria-hidden="true" className="size-4" />
+              )}
+            </Button>
+          )}
           {answering ? (
             <Button
               type="button"
@@ -300,6 +424,11 @@ export function AskConversation({
             {problem}
           </p>
         )}
+        {voiceProblem && (
+          <p id={voiceProblemId} className="mt-2 text-sm text-destructive">
+            {voiceProblem}
+          </p>
+        )}
         <p id={hintId} className="mt-2 text-xs text-muted-foreground">
           Enter sends, Shift+Enter adds a line. Answers can be wrong, so check
           the source.
@@ -310,9 +439,11 @@ export function AskConversation({
 }
 
 function EmptyState({
+  canSay,
   suggestions,
   onAsk,
 }: {
+  canSay: boolean;
   suggestions: readonly string[];
   onAsk: (question: string) => void;
 }) {
@@ -321,8 +452,8 @@ function EmptyState({
     <div className="space-y-3 text-sm">
       <h3 className="text-base font-semibold">Find anything in this hearing</h3>
       <p>
-        Ask in your own words. Every answer links to the moment in the
-        recording, so you can listen before you rely on it.
+        Ask in your own words{canSay ? ", or say it" : ""}. Every answer links
+        to the moment in the recording, so you can listen before you rely on it.
       </p>
       {suggestions.length === 0 ? (
         <p>The transcript isn't ready yet. You can ask once it is.</p>

@@ -86,6 +86,7 @@ export function AskPanel({
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const dictatingRef = useRef(false);
   const wentDuringTurn = useRef(0);
   const [shown, setShown] = useState<{ turnId: number; place: number } | null>(
     null
@@ -102,10 +103,12 @@ export function AskPanel({
       const go = goesTo(turn.question);
       const first = turn.sources[0];
       // Not once the judge has turned to something else: Ask minimised, another
-      // question begun, or a passage gone to while this one was answered.
+      // question begun (typed or dictated), or a passage gone to while this one
+      // was answered.
       const waiting =
         openRef.current &&
         draftRef.current.trim() === "" &&
+        !dictatingRef.current &&
         wentDuringTurn.current < turn.id;
       return go && first && waiting
         ? goTo(turn.id, 0, first, go === "play")
@@ -269,6 +272,7 @@ export function AskPanel({
       onDraftChange={setDraft}
       boxRef={boxRef}
       savedScroll={savedScroll}
+      dictating={dictatingRef}
       shown={shown}
       announce={announce}
       onShowPassage={showPassage}
