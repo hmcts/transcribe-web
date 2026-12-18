@@ -10,6 +10,7 @@ describe("a follow-up", () => {
     ["  PLAY   it  again!", "play"],
     ["Could you play that again, please?", "play"],
     ["Can you please play it", "play"],
+    ["Please can you play that again?", "play"],
     ["play that...", "play"],
     [`play that${String.fromCodePoint(0x2026)}`, "play"],
     ["again", "again"],
@@ -23,6 +24,7 @@ describe("a follow-up", () => {
     ["play her answer.", "reply"],
     ["play their answer", "reply"],
     ["Please play her answer again", "reply"],
+    ["Please could you play his answer?", "reply"],
   ])("is %j", (question, kind) => {
     expect(followUpOf(question)).toBe(kind);
   });

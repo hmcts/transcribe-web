@@ -31,7 +31,7 @@ export function followUpOf(question: string): FollowUp | null {
     .replace(/[.,!?]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^(?:(?:can|could|would|will) you )?(?:please )?/, "")
+    .replace(/^(?:please )?(?:(?:can|could|would|will) you )?(?:please )?/, "")
     .replace(/ please$/, "")
     .replace(/^(.+) again$/, "$1");
   return FOLLOW_UPS.get(asked) ?? null;

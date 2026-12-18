@@ -681,7 +681,10 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
     if (!day) return null;
     if (!hasTranscript(day)) {
-      return loadingDayIds.current.has(day.id) ? "loading" : null;
+      return loadingDayIds.current.has(day.id) ||
+        search.searchingDayId === day.id
+        ? "loading"
+        : null;
     }
     const said = day.segments.filter((s) => !isAnnouncement(s));
     let at = said.findIndex((s) => s.id === source.segmentId);

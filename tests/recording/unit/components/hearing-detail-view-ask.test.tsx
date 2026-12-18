@@ -531,6 +531,84 @@ describe("Ask on a hearing's page", () => {
     }
   });
 
+  it('says that day is still loading for "play his answer" while the transcript search loads it', async () => {
+    answer = () =>
+      answerResponse(
+        ["Opened [4]."],
+        [
+          apiSource(4, {
+            day_id: "day-2",
+            segment_id: "day-2-s1",
+            start_time: 3,
+            speaker: "Judge",
+          }),
+        ]
+      );
+    let landDay2: () => void = () => undefined;
+    const day2Lands = new Promise<void>((resolve) => {
+      landDay2 = () => resolve();
+    });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/ask")) return answer();
+      if (url === "/api/jobs/day-2") {
+        await day2Lands;
+        return {
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ job: job("day-2") }),
+        };
+      }
+      return { ok: true, status: 200, json: () => Promise.resolve({}) };
+    });
+    render(
+      <HearingDetailView
+        initialHearing={hearingOf([
+          job("day-1"),
+          {
+            ...job("day-2"),
+            segments: undefined,
+            accuracy: undefined,
+            lowConfidenceSegments: undefined,
+          },
+        ])}
+      />
+    );
+    await askAbout("What was opened?");
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search the transcript" }),
+      { target: { value: "Answered" } }
+    );
+    fireEvent.submit(screen.getByRole("search", { name: "Transcript" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/jobs/day-2",
+        expect.anything()
+      )
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+    );
+    const box = screen.getByRole("textbox", {
+      name: "Your question about this hearing",
+    });
+
+    fireEvent.change(box, { target: { value: "Play his answer" } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+
+    const describedBy = (box.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "");
+    expect(
+      describedBy.some((text) =>
+        text.includes("That day's transcript is still loading.")
+      )
+    ).toBe(true);
+    await act(async () => landDay2());
+  });
+
   it("gives the answer to a passage as the page shows it, corrected", async () => {
     const hearing = TWO_DAYS();
     hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
