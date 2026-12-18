@@ -114,7 +114,6 @@ const box = () =>
     name: "Your question about this hearing",
   }) as HTMLTextAreaElement;
 const microphone = () => screen.getByRole("button", { name: DICTATE });
-const stopButton = () => screen.getByRole("button", { name: STOP_DICTATING });
 const latest = () => speech.transcribers[speech.transcribers.length - 1];
 /** A line under the question box, not what's said to a screen reader. */
 const byBox = (text: string) =>
@@ -162,14 +161,16 @@ afterEach(() => {
 });
 
 describe("asking by voice (DIAAT-536)", () => {
-  it("has a microphone in the question box that starts listening: the box says so, it becomes a Stop button, and it says it's listening", async () => {
+  it("has a microphone in the question box that starts listening: the box says so, the button shows as pressed under the same name, and it says it's listening", async () => {
     panel();
     expect(microphone().getAttribute("aria-pressed")).toBe("false");
     expect(box().placeholder).toBe("Ask about this hearing");
 
     await dictate();
 
-    expect(stopButton().getAttribute("aria-pressed")).toBe("true");
+    expect(microphone().getAttribute("aria-pressed")).toBe("true");
+    expect(microphone().getAttribute("title")).toBe(DICTATE);
+    expect(screen.queryByRole("button", { name: STOP_DICTATING })).toBeNull();
     expect(box().placeholder).toBe(`Listening${ELLIPSIS}`);
     expect(said()).toBe("Listening");
     expect(latest().startTranscribingAsync).toHaveBeenCalledOnce();
@@ -186,7 +187,7 @@ describe("asking by voice (DIAAT-536)", () => {
 
     await dictate();
     expect(box().placeholder).toBe(`Connecting${ELLIPSIS}`);
-    expect(stopButton().getAttribute("aria-pressed")).toBe("true");
+    expect(microphone().getAttribute("aria-pressed")).toBe("true");
     expect(said()).not.toBe("Listening");
     await act(async () => {
       give?.(tokenResponse());
@@ -222,7 +223,7 @@ describe("asking by voice (DIAAT-536)", () => {
 
     hear("when did the");
     expect(box().value).toBe("when did the");
-    stopButton().focus();
+    microphone().focus();
     finish("When did the lorry arrive?");
 
     expect(box().value).toBe("When did the lorry arrive?");
@@ -312,7 +313,7 @@ describe("asking by voice (DIAAT-536)", () => {
     hear("when did the");
     const transcriber = latest();
 
-    fireEvent.click(stopButton());
+    fireEvent.click(microphone());
 
     expect(said()).toBe("Stopped dictating");
     expect(box().value).toBe("when did the");
@@ -328,7 +329,7 @@ describe("asking by voice (DIAAT-536)", () => {
     hear("when did the lorry arrive");
     const transcriber = latest();
 
-    fireEvent.click(stopButton());
+    fireEvent.click(microphone());
     act(() =>
       transcriber.transcribed?.(null, {
         result: { reason: 3, text: "When did the lorry arrive?" },
@@ -345,7 +346,7 @@ describe("asking by voice (DIAAT-536)", () => {
     await dictate();
     hear("when did the lorry arrive");
     const transcriber = latest();
-    fireEvent.click(stopButton());
+    fireEvent.click(microphone());
 
     fireEvent.change(box(), { target: { value: "when did the van arrive" } });
     act(() =>
@@ -448,7 +449,7 @@ describe("asking by voice (DIAAT-536)", () => {
     await dictate();
 
     expect(byBox(BLOCKED)).toBeNull();
-    expect(stopButton()).toBeTruthy();
+    expect(microphone().getAttribute("aria-pressed")).toBe("true");
   });
 
   it("has no microphone in a browser that can't give one", () => {

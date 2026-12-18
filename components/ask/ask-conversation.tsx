@@ -42,7 +42,6 @@ const MAX_QUESTION_CHARS = 500;
 const TOO_LONG = "Enter a question of 500 characters or fewer";
 const BOX_MAX_HEIGHT_PX = 140;
 const DICTATE = "Dictate your question";
-const STOP_DICTATING = "Stop dictating your question";
 
 /** What was in the box before the judge spoke, then what they said. */
 function withSpoken(before: string, said: string): string {
@@ -371,8 +370,8 @@ export function AskConversation({
               variant={listening ? "default" : "outline"}
               className="shrink-0"
               aria-pressed={listening}
-              aria-label={listening ? STOP_DICTATING : DICTATE}
-              title={listening ? STOP_DICTATING : DICTATE}
+              aria-label={DICTATE}
+              title={DICTATE}
               onClick={onDictate}
             >
               {listening ? (
