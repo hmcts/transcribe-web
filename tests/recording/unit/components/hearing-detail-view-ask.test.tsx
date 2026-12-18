@@ -492,6 +492,32 @@ describe("Ask on a hearing's page", () => {
     }
   });
 
+  it("gives the answer to a passage as the page shows it, corrected", async () => {
+    const hearing = TWO_DAYS();
+    hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
+      segment.id === "day-1-s2"
+        ? { ...segment, correctedText: "Answered, as corrected, on day-1." }
+        : segment
+    );
+    const audio = playAudio();
+    try {
+      render(<HearingDetailView initialHearing={hearing} />);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+      );
+
+      const followed = await followUp("Play his answer");
+
+      expect(followed.textContent).toContain(
+        "Answered, as corrected, on day-1."
+      );
+      expect(followed.textContent).not.toContain("Answered on day-1.");
+    } finally {
+      audio.restore();
+    }
+  });
+
   it("says the answer to a passage has words to check as the page marks them", async () => {
     const hearing = TWO_DAYS();
     hearing.days[0].lowConfidenceSegments = [
