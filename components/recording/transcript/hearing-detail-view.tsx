@@ -672,9 +672,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       segmentId: source.segmentId,
       time: source.startTime,
     });
-    return play && (day.id !== activeDay.id || audioAvailable)
-      ? "playing"
-      : "showing";
+    return play && day.id !== audioFailedDayId ? "playing" : "showing";
   };
   // The answer to a passage (DIAAT-535, 4.5.2): what the next speaker said
   // after it that day, as Ask shows a source, with words to check as the page

@@ -492,6 +492,45 @@ describe("Ask on a hearing's page", () => {
     }
   });
 
+  it('says it\'s showing, not playing, for "play that" on a day whose audio failed while another is in the player', async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [4]."],
+        [
+          apiSource(4, {
+            day_id: "day-2",
+            segment_id: "day-2-s2",
+            start_time: 20,
+            speaker: "Appellant",
+          }),
+        ]
+      );
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      const day = (n: number) =>
+        screen.getByRole("region", { name: new RegExp(`^Day ${n},`) });
+      fireEvent.click(
+        within(day(2)).getByRole("button", { name: "Listen to this day" })
+      );
+      fireEvent(audioOf(container), new Event("error"));
+      fireEvent.click(
+        within(day(1)).getByRole("button", { name: "Listen to this day" })
+      );
+      await askAbout("What was answered?");
+
+      const followed = await followUp("play that");
+
+      expect(followed.textContent).toContain("Here is Appellant at 0:20");
+      expect(followed.textContent).not.toContain("Playing");
+      expect(audio.playing(audioOf(container))).toBe(false);
+    } finally {
+      audio.restore();
+    }
+  });
+
   it("gives the answer to a passage as the page shows it, corrected", async () => {
     const hearing = TWO_DAYS();
     hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
