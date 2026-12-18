@@ -1218,22 +1218,49 @@ describe("following up an answer (DIAAT-535, 4.5.2)", () => {
     expect(onShowPassage).toHaveBeenCalledOnce();
   });
 
-  it("on a narrow window, brings a follow-up into view when the sheet opens again after showing its passage", async () => {
+  it("on a narrow window, brings a follow-up into view when the sheet opens again after showing its passage, and leaves it there", async () => {
     media.set(WIDE, false);
     answers(answerResponse(["At six [4], in the dark [2]."], CITED));
-    panel();
+    // React's strict mode runs what's done on opening twice, as it does in development.
+    render(
+      <AskPanel
+        hearingId="3f1d2c4b-0000-4000-8000-000000000001"
+        caseReference="AB/12345/2026"
+        transcriptReady
+        severalDays={false}
+        onShowPassage={onShowPassage}
+        findReply={findReply}
+        onStartAgain={onStartAgain}
+      />,
+      { reactStrictMode: true }
+    );
     fireEvent.click(bar());
     await waitFor(() => expect(sheet()).not.toBeNull());
     await ask("When?");
-    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
-
     await ask("Play that");
     await waitFor(() => expect(sheet()).toBeNull());
-    scrolled.mockClear();
-    fireEvent.click(bar());
-    await waitFor(() => expect(sheet()).not.toBeNull());
+    const scrolls: unknown[] = [];
+    vi.mocked(Element.prototype.scrollIntoView).mockImplementation(function (
+      this: Element
+    ) {
+      scrolls.push(this);
+    });
+    const scrollTop = vi
+      .spyOn(HTMLElement.prototype, "scrollTop", "set")
+      .mockImplementation(() => {
+        scrolls.push("back where it was left");
+      });
 
-    expect(scrolled.mock.contexts).toEqual([section("You asked: Play that")]);
+    try {
+      fireEvent.click(bar());
+      await waitFor(() => expect(sheet()).not.toBeNull());
+
+      expect(scrolls.length).toBeGreaterThan(0);
+      expect(scrolls.at(-1)).toBe(section("You asked: Play that"));
+      expect(scrolls).not.toContain("back where it was left");
+    } finally {
+      scrollTop.mockRestore();
+    }
   });
 
   it('says "Here is" when the passage can be shown but not played', async () => {

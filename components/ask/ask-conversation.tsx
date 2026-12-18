@@ -115,10 +115,14 @@ export function AskConversation({
   const hintId = useId();
   const problemId = useId();
 
-  // Back where the judge left it, however the panel was shown then.
+  // Back where the judge left it, however the panel was shown then, or at a
+  // turn added while it was closed. Either, however often it's run.
+  const unseen = useRef(turns.length > turnsSeen.current);
   useLayoutEffect(() => {
-    if (scrollerRef.current)
+    if (unseen.current) lastTurnRef.current?.scrollIntoView({ block: "start" });
+    else if (scrollerRef.current) {
       scrollerRef.current.scrollTop = savedScroll.current;
+    }
   }, [savedScroll]);
 
   useEffect(() => {
