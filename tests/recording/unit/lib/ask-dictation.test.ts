@@ -342,6 +342,25 @@ describe("asking by voice", () => {
     expect(view.result.current.listening).toBe("off");
   });
 
+  it("drops what Speech is finishing when typing takes over after the judge stopped", async () => {
+    givesToken();
+    speech.stopsLater = true;
+    getUserMedia.mockResolvedValue(microphone().stream);
+    const view = dictation();
+    await listening(view);
+    const transcriber = latest();
+    act(() => view.result.current.stop());
+
+    act(() => view.result.current.drop());
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "What did he say?" },
+      })
+    );
+
+    expect(view.onFinalAfterStop).not.toHaveBeenCalled();
+  });
+
   it("drops what the last one was finishing once listening starts again", async () => {
     givesToken();
     speech.stopsLater = true;
