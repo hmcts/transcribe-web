@@ -98,6 +98,8 @@ const CITED = [
 let media: ReturnType<typeof fakeMediaQueries>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let writeText: ReturnType<typeof vi.fn>;
+const onShowPassage =
+  vi.fn<(source: AskSource, play: boolean) => ShownPassage>();
 
 function panel() {
   return render(
@@ -106,9 +108,7 @@ function panel() {
       caseReference="AB/12345/2026"
       transcriptReady
       severalDays={false}
-      onShowPassage={vi.fn<
-        (source: AskSource, play: boolean) => ShownPassage
-      >()}
+      onShowPassage={onShowPassage}
       onStartAgain={vi.fn()}
     />
   );
@@ -199,6 +199,7 @@ beforeEach(() => {
     status: 201,
   });
   writeText = vi.fn().mockResolvedValue(undefined);
+  onShowPassage.mockReset();
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
     configurable: true,
@@ -404,8 +405,8 @@ describe("Report a problem (DIAAT-537)", () => {
     expect(body).not.toContain("Ashby");
     expect(body).not.toContain("six");
     await waitFor(() => expect(dialog()).toBeNull());
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
     expect(document.activeElement).toBe(reportButton());
-    expect(said()).toBe(REPORT_SENT);
     expect(within(turn()).getByText(REPORT_SENT)).toBeTruthy();
   });
 
@@ -421,6 +422,7 @@ describe("Report a problem (DIAAT-537)", () => {
       await sendReport();
 
       expect(sentReport().technical).toEqual(opened);
+      await waitFor(() => expect(said()).toBe(REPORT_SENT));
     } finally {
       feedback.details = opened;
     }
@@ -440,6 +442,7 @@ describe("Report a problem (DIAAT-537)", () => {
     await answered({ data: { id: "report-1", ticket: null }, status: 201 });
 
     await expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined();
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
   });
 
   it("says why a report wasn't sent, and stays open to try again", async () => {
@@ -458,6 +461,7 @@ describe("Report a problem (DIAAT-537)", () => {
     await sendReport();
     await waitFor(() => expect(dialog()).toBeNull());
     expect(request).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
   });
 
   it("says to reload and ask again when the role or jurisdiction changed in another tab", async () => {
@@ -500,7 +504,8 @@ describe("Report a problem (DIAAT-537)", () => {
 
     expect(request).toHaveBeenCalledOnce();
     await waitFor(() => expect(dialog()).toBeNull());
-    expect(said()).toBe(REPORT_SENT);
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
+    expect(document.activeElement).toBe(reportButton());
   });
 
   it("can be closed while sending, and then says the report was sent", async () => {
@@ -561,7 +566,95 @@ describe("Report a problem (DIAAT-537)", () => {
 
     await waitFor(() => expect(dialog()).toBeNull());
     expect(request).toHaveBeenCalledOnce();
-    expect(said()).toBe(REPORT_SENT);
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
+  });
+
+  it("minimised while sending, shows that report on its way once Ask is open again, and sends it once", async () => {
+    const answered = sendingUntilAnswered();
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+    await sendReport();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    await waitFor(() => expect(dialog()).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimise Ask" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Ask about this hearing/ })
+    );
+    await openReport();
+    expect(sendButton().textContent).toBe("Sending...");
+    await act(async () => {
+      fireEvent.click(sendButton());
+    });
+    await answered({ data: { id: "report-1", ticket: null }, status: 201 });
+
+    expect(request).toHaveBeenCalledOnce();
+    await waitFor(() => expect(dialog()).toBeNull());
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
+    expect(within(turn()).getByText(REPORT_SENT)).toBeTruthy();
+  });
+
+  it("no longer says an earlier report was sent once another is started", async () => {
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+    await sendReport();
+    await waitFor(() => expect(said()).toBe(REPORT_SENT));
+    request.mockRejectedValueOnce(new Error("offline"));
+
+    await openReport();
+    choose("The source is the wrong passage");
+    await sendReport();
+    expect(within(dialog() as HTMLElement).getByRole("alert").textContent).toBe(
+      NOT_SENT.failed
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    await waitFor(() => expect(dialog()).toBeNull());
+
+    expect(within(turn()).queryByText(REPORT_SENT)).toBeNull();
+  });
+
+  it("scrolls when it's taller than the window, as at high zoom", async () => {
+    panel();
+    await asked();
+    await openReport();
+
+    expect(dialog()?.className).toContain("max-h-[90dvh]");
+    expect(dialog()?.className).toContain("overflow-y-auto");
+  });
+
+  it("isn't left for a passage when an answer to play comes while it's open", async () => {
+    panel();
+    await asked();
+    const answer = answerAsItComes();
+    fetchMock.mockResolvedValueOnce(answer.response);
+    fireEvent.change(box(), { target: { value: "Play the break" } });
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: "Enter" });
+    });
+    await openReport();
+
+    await act(async () => {
+      answer.say({ type: "text", text: "At six [4]." });
+      answer.say({
+        type: "sources",
+        sources: [apiSource(4, { speaker: "Ms Ashby", start_time: 893 })],
+      });
+      answer.say({ type: "done" });
+      for (let turn = 0; turn < 3; turn++) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    });
+
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect(dialog()).toBeTruthy();
   });
 
   it("stays open when reports are switched off part way, says why it can't be sent, then gives focus to Copy", async () => {

@@ -20,7 +20,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { AnswerActions } from "@/components/ask/answer-actions";
+import {
+  AnswerActions,
+  type AnswerReports,
+} from "@/components/ask/answer-actions";
 import { AskSources } from "@/components/ask/ask-sources";
 import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
@@ -64,6 +67,7 @@ export interface AskConversationProps {
   transcriptReady: boolean;
   severalDays: boolean;
   conversation: ReturnType<typeof useAskConversation>;
+  reports: AnswerReports;
   draft: string;
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
@@ -88,6 +92,7 @@ export function AskConversation({
   transcriptReady,
   severalDays,
   conversation,
+  reports,
   draft,
   onDraftChange,
   boxRef,
@@ -243,6 +248,7 @@ export function AskConversation({
               severalDays={severalDays}
               reducedMotion={reducedMotion}
               shownPlace={shown?.turnId === turn.id ? shown.place : null}
+              reports={reports}
               announce={announce}
               onShowPassage={(place, source, play) =>
                 onShowPassage(turn.id, place, source, play)
@@ -369,6 +375,7 @@ interface TurnViewProps {
   severalDays: boolean;
   reducedMotion: boolean;
   shownPlace: number | null;
+  reports: AnswerReports;
   announce: (text: string) => void;
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
@@ -380,6 +387,7 @@ function TurnView({
   severalDays,
   reducedMotion,
   shownPlace,
+  reports,
   announce,
   onShowPassage,
 }: TurnViewProps) {
@@ -445,10 +453,12 @@ function TurnView({
       {complete && (
         <AnswerActions
           hearingId={hearingId}
+          turnId={turn.id}
           text={turn.text}
           tag={turn.tag}
           sources={turn.sources}
           severalDays={severalDays}
+          reports={reports}
           announce={announce}
         />
       )}

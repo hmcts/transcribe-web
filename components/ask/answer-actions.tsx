@@ -1,7 +1,14 @@
 "use client";
 
 import { Copy, Flag } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -67,76 +74,151 @@ export const NOT_SENT: Record<
   failed: "Your report couldn't be sent. Try again.",
 };
 
+type Outcome = (result: SendResult) => void;
+
+/**
+ * Each answer's report being sent, and what was last said by its Copy, kept
+ * by the panel so that they outlast the view: Ask minimised, or moved between
+ * column and sheet, while a report is sent. An answer's open Report dialog
+ * takes how its report went; with none open, it's said by Copy.
+ */
+export function useAnswerReports(announce: (text: string) => void) {
+  const [sending, setSending] = useState<ReadonlySet<number>>(() => new Set());
+  const [said, setSaid] = useState<ReadonlyMap<number, string>>(
+    () => new Map()
+  );
+  const inFlight = useRef(new Set<number>());
+  const dialogs = useRef(new Map<number, Outcome>());
+
+  const show = useCallback((turnId: number, words: string | null) => {
+    setSaid((now) => {
+      const next = new Map(now);
+      if (words === null) next.delete(turnId);
+      else next.set(turnId, words);
+      return next;
+    });
+  }, []);
+
+  const say = useCallback(
+    (turnId: number, words: string) => {
+      show(turnId, words);
+      announce(words);
+    },
+    [announce, show]
+  );
+
+  const send = useCallback(
+    async (turnId: number, report: FeedbackReport) => {
+      if (inFlight.current.has(turnId)) return;
+      inFlight.current.add(turnId);
+      setSending((now) => new Set(now).add(turnId));
+      let result: SendResult;
+      try {
+        result = await holdJurisdictionSwitch(sendFeedback(report));
+      } catch {
+        result = { sent: false, reason: "failed" };
+      } finally {
+        inFlight.current.delete(turnId);
+        setSending((now) => {
+          const next = new Set(now);
+          next.delete(turnId);
+          return next;
+        });
+      }
+      const dialog = dialogs.current.get(turnId);
+      if (dialog) dialog(result);
+      else say(turnId, result.sent ? REPORT_SENT : NOT_SENT[result.reason]);
+    },
+    [say]
+  );
+
+  const takeOutcome = useCallback((turnId: number, take: Outcome) => {
+    dialogs.current.set(turnId, take);
+    return () => {
+      if (dialogs.current.get(turnId) === take) dialogs.current.delete(turnId);
+    };
+  }, []);
+
+  return { sending, said, show, say, send, takeOutcome };
+}
+
+export type AnswerReports = ReturnType<typeof useAnswerReports>;
+
 interface AnswerActionsProps {
   hearingId: string;
+  turnId: number;
   text: string;
   tag?: AskTag;
   sources: readonly AskSource[];
   severalDays: boolean;
+  reports: AnswerReports;
   announce: (text: string) => void;
 }
 
 export function AnswerActions({
   hearingId,
+  turnId,
   text,
   tag,
   sources,
   severalDays,
+  reports,
   announce,
 }: AnswerActionsProps) {
   const { enabled, pageDetails } = useFeedback();
-  const [status, setStatus] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState<Reason | "">("");
   const [problem, setProblem] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  // Refs, not state: a send that ends reads them as they are then.
-  const open = useRef(false);
-  const inFlight = useRef(false);
+  const status = reports.said.get(turnId) ?? null;
+  const sending = reports.sending.has(turnId);
   const details = useRef<TechnicalDetails | null>(null);
+  // Said once focus is back on Report a problem, so that moving it there doesn't cut this short.
+  const sentFromDialog = useRef(false);
   const copyButton = useRef<HTMLButtonElement>(null);
   const firstReason = useRef<HTMLButtonElement>(null);
   const reasonsId = useId();
   const problemId = useId();
+  const { show, say, takeOutcome } = reports;
 
-  useEffect(
-    () => () => {
-      open.current = false;
-    },
-    []
-  );
-
-  const say = (words: string) => {
-    setStatus(words);
-    announce(words);
-  };
+  useEffect(() => {
+    if (!reporting) return;
+    return takeOutcome(turnId, (result) => {
+      if (result.sent) {
+        sentFromDialog.current = true;
+        show(turnId, REPORT_SENT);
+        setReporting(false);
+      } else {
+        setFailure(NOT_SENT[result.reason]);
+      }
+    });
+  }, [reporting, show, takeOutcome, turnId]);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(
         answerToCopy(text, sources, severalDays, tag)
       );
-      say(sources.length > 0 ? COPIED : COPIED_ALONE);
+      say(turnId, sources.length > 0 ? COPIED : COPIED_ALONE);
     } catch {
-      say(NOT_COPIED);
+      say(turnId, NOT_COPIED);
     }
   };
 
   const openReport = (opening: boolean) => {
-    if (opening && !inFlight.current) {
+    if (opening && !sending) {
       details.current = pageDetails();
       setReason("");
       setProblem(null);
       setFailure(null);
+      show(turnId, null);
     }
-    open.current = opening;
     setReporting(opening);
   };
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (sending) return;
     const chosen = REASONS.find((option) => option.value === reason);
     if (!chosen) {
       setProblem(SAY_WHATS_WRONG);
@@ -152,26 +234,7 @@ export function AnswerActions({
       technical: details.current ?? pageDetails(),
       hearing: { hearing_id: hearingId },
     };
-    inFlight.current = true;
-    setSending(true);
-    let result: SendResult;
-    try {
-      result = await holdJurisdictionSwitch(sendFeedback(report));
-    } catch {
-      result = { sent: false, reason: "failed" };
-    } finally {
-      inFlight.current = false;
-      setSending(false);
-    }
-    if (result.sent) {
-      open.current = false;
-      setReporting(false);
-      say(REPORT_SENT);
-    } else if (open.current) {
-      setFailure(NOT_SENT[result.reason]);
-    } else {
-      say(NOT_SENT[result.reason]);
-    }
+    await reports.send(turnId, report);
   };
 
   return (
@@ -204,10 +267,16 @@ export function AnswerActions({
               </DialogTrigger>
             )}
             <DialogContent
+              className="max-h-[90dvh] overflow-y-auto"
               onCloseAutoFocus={(event) => {
-                if (enabled) return;
-                event.preventDefault();
-                copyButton.current?.focus();
+                if (!enabled) {
+                  event.preventDefault();
+                  copyButton.current?.focus();
+                }
+                if (sentFromDialog.current) {
+                  sentFromDialog.current = false;
+                  announce(REPORT_SENT);
+                }
               }}
             >
               <form onSubmit={send} className="grid gap-4">
