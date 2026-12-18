@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
 import type { TranscriptionJob } from "@/lib/recording/types";
+import { FeedbackProvider } from "@/providers/feedback";
 import { answerResponse, apiSource, fakeMediaQueries } from "../ask-fixtures";
 import { hearingOf } from "../hearing-fixtures";
 
@@ -16,9 +17,11 @@ import { hearingOf } from "../hearing-fixtures";
 // the passages its answers cite, gone to and played on the page.
 
 let ask = true;
+let reports = false;
 vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/providers/runtime-flags")>()),
   useHearingAssistant: () => ask,
+  useFeedbackReports: () => reports,
 }));
 
 vi.mock("sonner", () => ({
@@ -127,6 +130,7 @@ async function askAbout(question: string) {
 }
 
 beforeEach(() => {
+  reports = false;
   ask = true;
   fakeMediaQueries({ "(min-width: 1280px)": true });
   answer = () => answerResponse(["Opened [1]."], [apiSource(1)]);
@@ -445,5 +449,42 @@ describe("Ask on a hearing's page", () => {
     expect(
       vi.mocked(Element.prototype.scrollIntoView).mock.contexts
     ).not.toContain(rowOf("day-2-s2"));
+  });
+});
+
+describe("Report a problem under an answer, behind feedback_reports (DIAAT-537)", () => {
+  const answered = () =>
+    screen
+      .getByRole("heading", { name: "You asked: What was opened?" })
+      .closest("section") as HTMLElement;
+
+  it("is offered while feedback_reports is on", async () => {
+    reports = true;
+    render(
+      <FeedbackProvider webVersion={null}>
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      </FeedbackProvider>
+    );
+    await askAbout("What was opened?");
+
+    expect(
+      within(answered()).getByRole("button", { name: "Report a problem" })
+    ).toBeTruthy();
+  });
+
+  it("isn't offered while feedback_reports is off, and Copy still is", async () => {
+    render(
+      <FeedbackProvider webVersion={null}>
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      </FeedbackProvider>
+    );
+    await askAbout("What was opened?");
+
+    expect(
+      within(answered()).getByRole("button", { name: "Copy" })
+    ).toBeTruthy();
+    expect(
+      within(answered()).queryByRole("button", { name: "Report a problem" })
+    ).toBeNull();
   });
 });

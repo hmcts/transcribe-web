@@ -20,10 +20,14 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  AnswerActions,
+  type AnswerReports,
+} from "@/components/ask/answer-actions";
 import { AskSources } from "@/components/ask/ask-sources";
 import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
-import type { AskSource, AskTag } from "@/lib/ask/answer";
+import { type AskSource, TAG_LABELS } from "@/lib/ask/answer";
 import {
   type AnswerBlock,
   type AnswerPart,
@@ -58,10 +62,12 @@ const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
 
 export interface AskConversationProps {
   heading: ReactNode;
+  hearingId: string;
   caseReference: string;
   transcriptReady: boolean;
   severalDays: boolean;
   conversation: ReturnType<typeof useAskConversation>;
+  reports: AnswerReports;
   draft: string;
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
@@ -81,10 +87,12 @@ export interface AskConversationProps {
 
 export function AskConversation({
   heading,
+  hearingId,
   caseReference,
   transcriptReady,
   severalDays,
   conversation,
+  reports,
   draft,
   onDraftChange,
   boxRef,
@@ -235,10 +243,13 @@ export function AskConversation({
             <TurnView
               key={turn.id}
               ref={index === turns.length - 1 ? lastTurnRef : undefined}
+              hearingId={hearingId}
               turn={turn}
               severalDays={severalDays}
               reducedMotion={reducedMotion}
               shownPlace={shown?.turnId === turn.id ? shown.place : null}
+              reports={reports}
+              announce={announce}
               onShowPassage={(place, source, play) =>
                 onShowPassage(turn.id, place, source, play)
               }
@@ -359,25 +370,25 @@ function EmptyState({
 
 interface TurnViewProps {
   ref?: RefObject<HTMLElement | null>;
+  hearingId: string;
   turn: Turn;
   severalDays: boolean;
   reducedMotion: boolean;
   shownPlace: number | null;
+  reports: AnswerReports;
+  announce: (text: string) => void;
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
 
-const TAGGED: Record<AskTag, string> = {
-  for_you_to_decide: "For you to decide",
-  outside_this_hearing: "Outside this hearing",
-  not_found: "Not found",
-};
-
 function TurnView({
   ref,
+  hearingId,
   turn,
   severalDays,
   reducedMotion,
   shownPlace,
+  reports,
+  announce,
   onShowPassage,
 }: TurnViewProps) {
   const headingId = useId();
@@ -411,7 +422,7 @@ function TurnView({
           {turn.tag === "for_you_to_decide" && (
             <Scale aria-hidden="true" className="size-3.5" />
           )}
-          {TAGGED[turn.tag]}
+          {TAG_LABELS[turn.tag]}
         </p>
       )}
       {blocks.length > 0 && (
@@ -437,6 +448,18 @@ function TurnView({
           noteWordsToCheck={turn.tag !== "for_you_to_decide"}
           shownPlace={shownPlace}
           onShowPassage={onShowPassage}
+        />
+      )}
+      {complete && (
+        <AnswerActions
+          hearingId={hearingId}
+          turnId={turn.id}
+          text={turn.text}
+          tag={turn.tag}
+          sources={turn.sources}
+          severalDays={severalDays}
+          reports={reports}
+          announce={announce}
         />
       )}
     </section>

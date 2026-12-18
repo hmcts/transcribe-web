@@ -26,6 +26,13 @@ export interface AskSource {
 /** What an answer is (DIAAT-535): for the judge to decide, outside this hearing, or not found in it. */
 export type AskTag = "for_you_to_decide" | "outside_this_hearing" | "not_found";
 
+/** How the panel names each, above the answer. */
+export const TAG_LABELS: Record<AskTag, string> = {
+  for_you_to_decide: "For you to decide",
+  outside_this_hearing: "Outside this hearing",
+  not_found: "Not found",
+};
+
 const TAGS: readonly string[] = [
   "for_you_to_decide",
   "outside_this_hearing",

@@ -3,6 +3,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { MessageSquareText } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useAnswerReports } from "@/components/ask/answer-actions";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { useMatches } from "@/components/ask/use-matches";
 import type { AskSource } from "@/lib/ask/answer";
@@ -102,16 +103,19 @@ export function AskPanel({
       const go = goesTo(turn.question);
       const first = turn.sources[0];
       // Not once the judge has turned to something else: Ask minimised, another
-      // question begun, or a passage gone to while this one was answered.
+      // question begun, another dialog open over the page (Report a problem's
+      // included), or a passage gone to while this one was answered.
       const waiting =
         openRef.current &&
         draftRef.current.trim() === "" &&
+        !document.querySelector(ANOTHER_DIALOG) &&
         wentDuringTurn.current < turn.id;
       return go && first && waiting
         ? goTo(turn.id, 0, first, go === "play")
         : undefined;
     },
   });
+  const reports = useAnswerReports(announce);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLButtonElement>(null);
   const savedScroll = useRef(0);
@@ -261,10 +265,12 @@ export function AskPanel({
           </h2>
         )
       }
+      hearingId={hearingId}
       caseReference={caseReference}
       transcriptReady={transcriptReady}
       severalDays={severalDays}
       conversation={conversation}
+      reports={reports}
       draft={draft}
       onDraftChange={setDraft}
       boxRef={boxRef}
