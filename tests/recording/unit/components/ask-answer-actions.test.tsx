@@ -21,6 +21,7 @@ import {
   FEEDBACK_REPORTS_DISABLED,
 } from "@/lib/access/refusals";
 import type { AskSource } from "@/lib/ask/answer";
+import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
   answerAsItComes,
   answerResponse,
@@ -406,6 +407,39 @@ describe("Report a problem (DIAAT-537)", () => {
     expect(document.activeElement).toBe(reportButton());
     expect(said()).toBe(REPORT_SENT);
     expect(within(turn()).getByText(REPORT_SENT)).toBeTruthy();
+  });
+
+  it("sends the page's details as they were when it opened", async () => {
+    const opened = feedback.details;
+    panel();
+    await asked();
+    await openReport();
+    feedback.details = { ...opened, window_width: 800, window_height: 600 };
+
+    try {
+      choose("Something else");
+      await sendReport();
+
+      expect(sentReport().technical).toEqual(opened);
+    } finally {
+      feedback.details = opened;
+    }
+  });
+
+  it("holds a switch of jurisdiction or role while a report is sent", async () => {
+    const answered = sendingUntilAnswered();
+    panel();
+    await asked();
+    await openReport();
+    choose("Something else");
+
+    await sendReport();
+    await expect(prepareForJurisdictionSwitch()).rejects.toMatchObject({
+      step: "busy",
+    });
+    await answered({ data: { id: "report-1", ticket: null }, status: 201 });
+
+    await expect(prepareForJurisdictionSwitch()).resolves.toBeUndefined();
   });
 
   it("says why a report wasn't sent, and stays open to try again", async () => {
