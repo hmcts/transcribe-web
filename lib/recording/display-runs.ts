@@ -173,6 +173,25 @@ export function drawsWords<
   return segment.correctedText === undefined && !!segment.words;
 }
 
+// transcribe-api's domain/unsure_words.py has the same rule, for Ask: change
+// them together.
+export function hasUnsureWords(
+  segment: Pick<
+    TranscriptSegment,
+    "text" | "correctedText" | "words" | "wordCorrections" | "accepted"
+  >,
+  threshold: number
+): boolean {
+  if (!drawsWords(segment)) return false;
+  const tokens = alignWordsToDisplayTokens(segment.text, segment.words);
+  return buildRuns(
+    tokens,
+    segment.wordCorrections,
+    threshold,
+    segment.accepted
+  ).some((run) => run.kind === "original" && run.lowConfidence);
+}
+
 export interface ShownPiece {
   text: string;
   // Undefined for a paragraph, which has no word times.
