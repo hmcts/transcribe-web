@@ -2,7 +2,14 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { MessageSquareText } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useAnswerReports } from "@/components/ask/answer-actions";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { useMatches } from "@/components/ask/use-matches";
@@ -28,6 +35,7 @@ export interface AskPanelProps {
   caseReference: string;
   transcriptReady: boolean;
   severalDays: boolean;
+  judgeMoveCount: RefObject<number>;
   onShowPassage: (source: AskSource, play: boolean) => ShownPassage;
   findReply: (source: AskSource) => AskSource | "loading" | null;
   onStartAgain: () => void;
@@ -68,6 +76,7 @@ export function AskPanel({
   caseReference,
   transcriptReady,
   severalDays,
+  judgeMoveCount,
   onShowPassage,
   findReply,
   onStartAgain,
@@ -85,7 +94,7 @@ export function AskPanel({
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const dictatingRef = useRef(false);
-  const wentDuringTurn = useRef(0);
+  const moveCountWhenAsked = useRef(0);
   const [shown, setShown] = useState<{ turnId: number; place: number } | null>(
     null
   );
@@ -96,6 +105,9 @@ export function AskPanel({
   );
   const conversation = useAskConversation(hearingId, {
     announce,
+    onAsked: () => {
+      moveCountWhenAsked.current = judgeMoveCount.current;
+    },
     onAnswered: (turn) => {
       if (!openRef.current) setNewAnswer(true);
       const go = goesTo(turn.question);
@@ -106,7 +118,7 @@ export function AskPanel({
         draftRef.current.trim() === "" &&
         !dictatingRef.current &&
         !document.querySelector(ANOTHER_DIALOG) &&
-        wentDuringTurn.current < turn.id;
+        judgeMoveCount.current === moveCountWhenAsked.current;
       return go && first && waiting
         ? goTo(turn.id, 0, first, go === "play")
         : undefined;
@@ -281,10 +293,7 @@ export function AskPanel({
     place: number,
     source: AskSource,
     play: boolean
-  ) => {
-    wentDuringTurn.current = conversation.turns.at(-1)?.id ?? 0;
-    announce(goTo(turnId, place, source, play));
-  };
+  ) => announce(goTo(turnId, place, source, play));
 
   const startAgain = () => {
     conversation.clear();

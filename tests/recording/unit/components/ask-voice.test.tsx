@@ -101,6 +101,7 @@ function panel() {
       caseReference="AB/12345/2026"
       transcriptReady
       severalDays={false}
+      judgeMoveCount={{ current: 0 }}
       onShowPassage={onShowPassage}
       findReply={() => null}
       onStartAgain={vi.fn()}

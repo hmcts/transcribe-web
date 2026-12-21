@@ -36,6 +36,7 @@ let media: ReturnType<typeof fakeMediaQueries>;
 let fetchMock: ReturnType<typeof vi.fn>;
 const onShowPassage =
   vi.fn<(source: AskSource, play: boolean) => ShownPassage>();
+const judgeMoveCount = { current: 0 };
 const onStartAgain = vi.fn();
 const findReply = vi.fn<(source: AskSource) => AskSource | "loading" | null>();
 
@@ -46,6 +47,7 @@ function panel(props: Partial<Parameters<typeof AskPanel>[0]> = {}) {
       caseReference="AB/12345/2026"
       transcriptReady
       severalDays={false}
+      judgeMoveCount={judgeMoveCount}
       onShowPassage={onShowPassage}
       findReply={findReply}
       onStartAgain={onStartAgain}
@@ -101,9 +103,11 @@ beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   Element.prototype.scrollIntoView = vi.fn();
-  onShowPassage
-    .mockReset()
-    .mockImplementation((_source, play) => (play ? "playing" : "showing"));
+  judgeMoveCount.current = 0;
+  onShowPassage.mockReset().mockImplementation((_source, play) => {
+    judgeMoveCount.current += 1;
+    return play ? "playing" : "showing";
+  });
   onStartAgain.mockReset();
   findReply.mockReset().mockReturnValue(null);
 });
@@ -1224,6 +1228,7 @@ describe("following up an answer (DIAAT-535, 4.5.2)", () => {
         caseReference="AB/12345/2026"
         transcriptReady
         severalDays={false}
+        judgeMoveCount={judgeMoveCount}
         onShowPassage={onShowPassage}
         findReply={findReply}
         onStartAgain={onStartAgain}

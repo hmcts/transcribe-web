@@ -487,12 +487,14 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
   const jumpToFirstResult = useRef(false);
   const askJumpPending = useRef(false);
+  const judgeMoveCount = useRef(0);
   // A day the judge picks, or a place they seek to, takes over from a result
   // the search, or a passage Ask, was still to go to.
   const dropSearchJumps = () => {
     pendingHitRef.current = null;
     jumpToFirstResult.current = false;
     askJumpPending.current = false;
+    judgeMoveCount.current += 1;
   };
   const seekDay = (dayId: string, time: number) => {
     dropSearchJumps();
@@ -1239,6 +1241,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       caseReference={hearing.caseReference}
       transcriptReady={days.some((day) => day.status === "COMPLETED")}
       severalDays={severalDays}
+      judgeMoveCount={judgeMoveCount}
       onShowPassage={showAskPassage}
       findReply={askReplyTo}
       onStartAgain={forgetAskPassage}

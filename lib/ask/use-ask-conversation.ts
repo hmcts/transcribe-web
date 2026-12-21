@@ -29,6 +29,7 @@ export interface Turn {
 
 interface Options {
   announce: (text: string) => void;
+  onAsked?: () => void;
   /** What it returns is said after the answer. */
   onAnswered?: (turn: Turn) => string | undefined;
 }
@@ -65,6 +66,7 @@ export function useAskConversation(hearingId: string, options: Options) {
       const id = ++lastId.current;
       const controller = new AbortController();
       running.current = { id, controller };
+      told.current.onAsked?.();
       setTurns((all) => [
         ...all,
         { id, question, state: "searching", text: "", sources: [] },

@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
 import type { TranscriptionJob } from "@/lib/recording/types";
 import { FeedbackProvider } from "@/providers/feedback";
-import { answerResponse, apiSource, fakeMediaQueries } from "../ask-fixtures";
+import {
+  answerAsItComes,
+  answerResponse,
+  apiSource,
+  fakeMediaQueries,
+} from "../ask-fixtures";
 import { hearingOf } from "../hearing-fixtures";
 
 let ask = true;
@@ -365,6 +370,52 @@ describe("Ask on a hearing's page", () => {
     loadAudio(container);
 
     expect(audioOf(container).currentTime).toBe(20);
+  });
+
+  it.each([
+    ["plays the break it was asked to when the judge has stayed", null, 3],
+    [
+      "stays at the place the judge has gone to since asking to play the break",
+      () =>
+        fireEvent.click(
+          within(rowOf("day-1-s2")).getByRole("button", { name: "0:20" })
+        ),
+      20,
+    ],
+    [
+      "stays on the day the judge has chosen since asking to play the break",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+          target: { value: "day-2" },
+        }),
+      0,
+    ],
+  ])("%s", async (_, go, time) => {
+    const coming = answerAsItComes();
+    answer = () => coming.response;
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await followUp("Play the break");
+
+      go?.();
+      await act(async () => {
+        coming.say({ type: "text", text: "Opened [1]." });
+        coming.say({ type: "sources", sources: [apiSource(1)] });
+        coming.say({ type: "done" });
+      });
+      await screen.findByRole("heading", { name: "1 source" });
+      loadAudio(container);
+
+      expect(audioOf(container).currentTime).toBe(time);
+      expect(audio.playing(audioOf(container))).toBe(go === null);
+      expect(screen.queryAllByText("From Ask")).toHaveLength(go ? 0 : 1);
+    } finally {
+      audio.restore();
+    }
   });
 
   it("marks the passage that holds a cited time when the cited one has since been combined into another", async () => {
