@@ -1,6 +1,7 @@
 /**
- * DIAAT-438: a question whose title the admin hid is still on the Hearing Details form
- * (and the admin's sample of it), still editable, with its title for screen readers only.
+ * Every question on the Hearing Details form (and the admin's sample of it) shows its
+ * title. Titles could once be hidden (DIAAT-438); that was removed, so a field an older
+ * API still sends with `hide_label` shows its title too.
  */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -50,12 +51,12 @@ const FIELDS: TemplateFormField[] = [
   },
 ];
 
-function form(hidden: boolean) {
+function form(fields: TemplateFormField[]) {
   const template: AvailableTemplate = {
     id: "t1",
     name: "Judgment",
     service: null,
-    fields: FIELDS.map((f) => ({ ...f, hide_label: hidden || undefined })),
+    fields,
   };
   const onValuesChange = vi.fn();
   render(
@@ -78,12 +79,12 @@ function shown(title: string): boolean {
   return !element.closest(".sr-only");
 }
 
-describe("a question whose title is hidden (DIAAT-438)", () => {
-  it("is still asked and editable, with its title only for screen readers", async () => {
-    const onValuesChange = form(true);
+describe("a question's title", () => {
+  it("is shown, and the question is asked and editable", async () => {
+    const onValuesChange = form(FIELDS);
 
     for (const title of FIELDS.map((f) => f.label)) {
-      expect(shown(title)).toBe(false);
+      expect(shown(title)).toBe(true);
     }
     const reference = screen.getByRole("textbox", { name: /Case number/ });
     screen.getByRole("combobox", { name: /First party is the/ });
@@ -93,8 +94,8 @@ describe("a question whose title is hidden (DIAAT-438)", () => {
     expect(onValuesChange).toHaveBeenLastCalledWith({ Reference: "1" });
   });
 
-  it("shows its title again once the admin no longer hides it", () => {
-    form(false);
+  it("is shown even when an older API still sends hide_label", () => {
+    form(FIELDS.map((f) => ({ ...f, hide_label: true }) as TemplateFormField));
     for (const title of FIELDS.map((f) => f.label)) {
       expect(shown(title)).toBe(true);
     }

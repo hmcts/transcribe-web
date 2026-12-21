@@ -815,26 +815,15 @@ describe("TemplatesEditor", () => {
     expect(puts()[0].fields[1]).not.toHaveProperty("prefill");
   });
 
-  it("hides a question's title on Hearing Details, and sends it only when hidden (DIAAT-438)", async () => {
+  it("offers no way to hide a question's title", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();
     const fields = await open(user);
 
-    await user.click(
-      within(fields).getByRole("checkbox", {
-        name: "Hide title on Hearing Details for Reference",
-      })
-    );
-    await user.click(within(fields).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0].fields[0]).toMatchObject({ hide_label: true });
-    expect(puts()[0].fields[1]).not.toHaveProperty("hide_label");
-    // The judge is not asked for the dictated text: there is no title to hide.
     expect(
-      within(fields).queryByRole("checkbox", {
-        name: "Hide title on Hearing Details for Judgment text",
-      })
+      within(fields).queryByRole("checkbox", { name: /Hide title/ })
     ).toBeNull();
+    expect(within(fields).queryByText(/Hide title/)).toBeNull();
   });
 
   it("offers Other on a choice, and sends it only when set (DIAAT-526)", async () => {
@@ -860,29 +849,6 @@ describe("TemplatesEditor", () => {
     expect(saved.find((f: { tag: string }) => f.tag === "Reference")).not.toHaveProperty(
       "other"
     );
-  });
-
-  it("shows a hidden title again when the box is unticked (DIAAT-438)", async () => {
-    serve([
-      {
-        ...UPLOADED,
-        fields: [
-          field("Reference", { hide_label: true }),
-          ...UPLOADED.fields.slice(1),
-        ],
-      },
-    ]);
-    const user = userEvent.setup();
-    const fields = await open(user);
-
-    const hide = within(fields).getByRole("checkbox", {
-      name: "Hide title on Hearing Details for Reference",
-    });
-    expect(hide.getAttribute("aria-checked")).toBe("true");
-    await user.click(hide);
-    await user.click(within(fields).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0].fields[0]).not.toHaveProperty("hide_label");
   });
 
   it("shows a short text saved with the judge's name ticked, and drops it once unticked (DIAAT-438)", async () => {

@@ -157,9 +157,6 @@ export interface TemplateField {
   /** Same as another box: the tag of the box whose content it prints. Sent only for
    * that type, so other fields are saved as before. */
   same_as?: string | null;
-  /** DIAAT-438: the judge's form shows the question without its title. Sent only
-   * when set, so a field without it is saved as before. */
-  hide_label?: boolean;
   /** DIAAT-526: Choose one or Choose several also offers "Other", for the judge to
    * type their own answer. Sent only when set, so a field without it is saved as
    * before. */
@@ -385,9 +382,6 @@ export interface TemplateFormField {
   options: TemplateOption[];
   /** DIAAT-340: the form starts with the signed-in judge's name; they can change it. */
   prefill?: TemplatePrefill | null;
-  /** DIAAT-438: shown without its title (screen readers still read it). Absent from
-   * an API from before it. */
-  hide_label?: boolean;
   /** A Same as another box box repeating a question: that question's tag. It starts
    * with the answer given there, and follows it until the judge changes it; left
    * empty, the document prints that question's answer. Absent from an API from

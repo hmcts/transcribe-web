@@ -794,15 +794,6 @@ function TemplateFieldsEditor({
                       Box {f.tag}
                       {box && box.count > 1 ? `, ${box.count} places` : ""}
                     </span>
-                    {asked && (
-                      <HideTitle
-                        name={f.label || f.tag}
-                        hidden={f.hide_label === true}
-                        onHidden={(hidden) =>
-                          update(f.tag, { hide_label: hidden || undefined })
-                        }
-                      />
-                    )}
                   </TableCell>
                   <TableCell className="align-top">
                     <Select
@@ -1145,7 +1136,6 @@ function fieldToSave(
     // BenchNotes fills it: the judge is never asked.
     required: isAsked(f.type) ? f.required : false,
     prefill: f.type === "text" && f.prefill ? f.prefill : undefined,
-    hide_label: isAsked(f.type) && f.hide_label ? true : undefined,
     other: choice && f.other ? true : undefined,
     rules: f.type === "written" ? (f.rules ?? []) : undefined,
     content_list: listed ? f.content_list : undefined,
@@ -1659,32 +1649,6 @@ function PrintAsSelect({
           ))}
         </SelectContent>
       </Select>
-    </div>
-  );
-}
-
-/** DIAAT-438: the question stays on the judge's form, without its title. */
-function HideTitle({
-  name,
-  hidden,
-  onHidden,
-}: {
-  name: string;
-  hidden: boolean;
-  onHidden: (hidden: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="mt-2 flex items-center gap-2">
-      <Checkbox
-        id={id}
-        checked={hidden}
-        aria-label={`Hide title on Hearing Details for ${name}`}
-        onCheckedChange={(value) => onHidden(value === true)}
-      />
-      <Label htmlFor={id} className="text-xs font-normal">
-        Hide title on Hearing Details
-      </Label>
     </div>
   );
 }
