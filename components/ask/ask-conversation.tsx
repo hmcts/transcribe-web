@@ -242,7 +242,7 @@ export function AskConversation({
     }
     setProblem(null);
     setVoiceProblem(null);
-    if (listening) dictation.drop();
+    dictation.drop();
     onDraftChange("");
     if (!followed) void ask(question);
   };
@@ -338,7 +338,7 @@ export function AskConversation({
             onAsk={(question) => {
               setProblem(null);
               setVoiceProblem(null);
-              if (listening) dictation.drop();
+              dictation.drop();
               void ask(question);
               boxRef.current?.focus();
             }}

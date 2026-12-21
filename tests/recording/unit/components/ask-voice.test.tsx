@@ -437,6 +437,45 @@ describe("asking by voice (DIAAT-536)", () => {
     expect(track.stop).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    [
+      "a typed question is sent",
+      async () => {
+        fireEvent.change(box(), { target: { value: "Who was there?" } });
+        await act(async () => {
+          fireEvent.keyDown(box(), { key: "Enter" });
+        });
+      },
+    ],
+    [
+      "a suggestion is asked",
+      async () => {
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Play the break" })
+          );
+        });
+      },
+    ],
+  ])("leaves the box empty when Speech's final form comes after %s", async (_, askInstead) => {
+    speech.stopsLater = true;
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    panel();
+    await dictate();
+    const transcriber = latest();
+    fireEvent.click(microphone());
+
+    await askInstead();
+    act(() =>
+      transcriber.transcribed?.(null, {
+        result: { reason: 3, text: "When did the lorry arrive?" },
+      })
+    );
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(box().value).toBe("");
+  });
+
   it("goes nowhere when an answer to play comes while the judge is dictating the next question", async () => {
     const answer = answerAsItComes();
     fetchMock.mockResolvedValueOnce(answer.response);
