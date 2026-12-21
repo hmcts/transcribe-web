@@ -40,6 +40,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const onShowPassage =
   vi.fn<(source: AskSource, play: boolean) => ShownPassage>();
 const onStartAgain = vi.fn();
+const findReply = vi.fn<(source: AskSource) => AskSource | "loading" | null>();
 
 function panel(props: Partial<Parameters<typeof AskPanel>[0]> = {}) {
   return render(
@@ -49,6 +50,7 @@ function panel(props: Partial<Parameters<typeof AskPanel>[0]> = {}) {
       transcriptReady
       severalDays={false}
       onShowPassage={onShowPassage}
+      findReply={findReply}
       onStartAgain={onStartAgain}
       {...props}
     />
@@ -107,6 +109,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation((_source, play) => (play ? "playing" : "showing"));
   onStartAgain.mockReset();
+  findReply.mockReset().mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -1086,5 +1089,298 @@ describe("what an answer is, and going where a question asks (DIAAT-535)", () =>
       true
     );
     expect(said()).toBe("At six. 1 source below. Playing Ms Ashby at 14:53");
+  });
+});
+
+describe("following up an answer (DIAAT-535, 4.5.2)", () => {
+  const CITED = [
+    apiSource(4, {
+      speaker: "Ms Ashby",
+      start_time: 893,
+      text: "I got there at six.",
+      segment_id: "seg-41",
+    }),
+    apiSource(2, { speaker: "Mr Hale", start_time: 61, text: "It was dark." }),
+  ];
+  const REPLY: AskSource = {
+    n: 1,
+    dayId: "day-1",
+    day: "",
+    segmentId: "seg-42",
+    startTime: 900,
+    speaker: "Mr Hale",
+    text: "And then?",
+    checkWords: false,
+  };
+
+  async function answered() {
+    answers(answerResponse(["At six [4], in the dark [2]."], CITED));
+    panel();
+    await ask("When?");
+  }
+
+  it('plays the last answer\'s first source for "play that", saying so as a line with it as its one source, without asking the API', async () => {
+    await answered();
+
+    await ask("Play that");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({
+        n: 1,
+        segmentId: "seg-41",
+        speaker: "Ms Ashby",
+      }),
+      true
+    );
+    const followed = section("You asked: Play that") as HTMLElement;
+    expect(followed.textContent).toContain("Playing Ms Ashby at 14:53");
+    expect(
+      within(followed).getByRole("button", {
+        name: "Source 1: Ms Ashby at 14:53",
+      })
+    ).toBeTruthy();
+    expect(
+      within(followed).getByRole("heading", { name: "1 source" })
+    ).toBeTruthy();
+    expect(said()).toBe("Playing Ms Ashby at 14:53.");
+    expect((box() as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it('plays it for "again", and shows it for "show me it" with "Here is"', async () => {
+    await answered();
+
+    await ask("again");
+    expect(onShowPassage).toHaveBeenLastCalledWith(expect.anything(), true);
+
+    await ask("Show me it");
+    expect(onShowPassage).toHaveBeenLastCalledWith(expect.anything(), false);
+    expect(section("You asked: Show me it")?.textContent).toContain(
+      "Here is Ms Ashby at 14:53"
+    );
+    expect(said()).toBe("Here is Ms Ashby at 14:53.");
+  });
+
+  it('goes again to the passage last gone to, as it went, for "again"', async () => {
+    await answered();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 1:01 (source 2)" })
+    );
+
+    await ask("Again, please");
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ speaker: "Mr Hale" }),
+      false
+    );
+    expect(section("You asked: Again, please")?.textContent).toContain(
+      "Here is Mr Hale at 1:01"
+    );
+
+    await ask("Could you play that?");
+    await ask("again");
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ speaker: "Mr Hale" }),
+      true
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the last answer didn't finish rather than going to an older one", async () => {
+    await answered();
+    const answer = answerAsItComes();
+    answers(answer.response);
+    await ask("And then?");
+    await act(async () => answer.say({ type: "text", text: "Then" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop answering" }));
+
+    await ask("play that");
+
+    expect(said()).toBe(
+      "The last answer didn't finish, so there's no source to go to."
+    );
+    expect(onShowPassage).not.toHaveBeenCalled();
+    expect((box() as HTMLTextAreaElement).value).toBe("play that");
+  });
+
+  it('says when the day of the passage shown is still loading, for "play his answer"', async () => {
+    await answered();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 14:53 (source 1)" })
+    );
+    findReply.mockReturnValue("loading");
+
+    await ask("play his answer");
+
+    expect(said()).toBe(
+      "That day's transcript is still loading. Try again in a moment."
+    );
+    expect(box().getAttribute("aria-invalid")).toBe("true");
+    expect(onShowPassage).toHaveBeenCalledOnce();
+  });
+
+  it("on a narrow window, brings a follow-up into view when the sheet opens again after showing its passage, and leaves it there", async () => {
+    media.set(WIDE, false);
+    answers(answerResponse(["At six [4], in the dark [2]."], CITED));
+    // React's strict mode runs what's done on opening twice, as it does in development.
+    render(
+      <AskPanel
+        hearingId="3f1d2c4b-0000-4000-8000-000000000001"
+        caseReference="AB/12345/2026"
+        transcriptReady
+        severalDays={false}
+        onShowPassage={onShowPassage}
+        findReply={findReply}
+        onStartAgain={onStartAgain}
+      />,
+      { reactStrictMode: true }
+    );
+    fireEvent.click(bar());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    await ask("When?");
+    await ask("Play that");
+    await waitFor(() => expect(sheet()).toBeNull());
+    const scrolls: unknown[] = [];
+    vi.mocked(Element.prototype.scrollIntoView).mockImplementation(function (
+      this: Element
+    ) {
+      scrolls.push(this);
+    });
+    const scrollTop = vi
+      .spyOn(HTMLElement.prototype, "scrollTop", "set")
+      .mockImplementation(() => {
+        scrolls.push("back where it was left");
+      });
+
+    try {
+      fireEvent.click(bar());
+      await waitFor(() => expect(sheet()).not.toBeNull());
+
+      expect(scrolls.length).toBeGreaterThan(0);
+      expect(scrolls.at(-1)).toBe(section("You asked: Play that"));
+      expect(scrolls).not.toContain("back where it was left");
+    } finally {
+      scrollTop.mockRestore();
+    }
+  });
+
+  it('says "Here is" when the passage can be shown but not played', async () => {
+    await answered();
+    onShowPassage.mockReturnValue("showing");
+
+    await ask("play that");
+
+    expect(section("You asked: play that")?.textContent).toContain(
+      "Here is Ms Ashby at 14:53"
+    );
+  });
+
+  it("says a passage that isn't in the hearing now can't be shown", async () => {
+    await answered();
+    onShowPassage.mockReturnValue(null);
+
+    await ask("play that");
+
+    const followed = section("You asked: play that") as HTMLElement;
+    expect(followed.textContent).toContain(
+      "That passage isn't in this hearing now, so it can't be shown."
+    );
+    expect(
+      within(followed).queryByRole("heading", { name: /source/ })
+    ).toBeNull();
+  });
+
+  it("says why it can't follow up before there's an answer, keeping the question in the box", async () => {
+    panel();
+
+    await ask("play that");
+
+    expect(said()).toBe(
+      "There's no answer to go to yet. Ask a question first."
+    );
+    expect(box().getAttribute("aria-invalid")).toBe("true");
+    expect((box() as HTMLTextAreaElement).value).toBe("play that");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: /^You asked/ })).toBeNull();
+  });
+
+  it("says when the last answer has no source to go to", async () => {
+    answers(answerResponse(["Nobody said."]));
+    panel();
+    await ask("Who?");
+
+    await ask("show me it");
+
+    expect(said()).toBe("The last answer has no source to go to.");
+    expect(onShowPassage).not.toHaveBeenCalled();
+  });
+
+  it('plays the answer to the passage just shown for "play his answer"', async () => {
+    await answered();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play from 14:53 (source 1)" })
+    );
+    findReply.mockReturnValue(REPLY);
+
+    await ask("Play his answer");
+
+    expect(findReply).toHaveBeenCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ segmentId: "seg-41" })
+    );
+    expect(onShowPassage).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ segmentId: "seg-42" }),
+      true
+    );
+    expect(section("You asked: Play his answer")?.textContent).toContain(
+      "Playing Mr Hale at 15:00"
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the answer it played with the answer to that, for "play his answer" again', async () => {
+    await answered();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play from 14:53 (source 1)" })
+    );
+    findReply.mockReturnValueOnce(REPLY).mockReturnValueOnce({
+      ...REPLY,
+      segmentId: "seg-43",
+      speaker: "Ms Ashby",
+      startTime: 910,
+    });
+    await ask("Play his answer");
+
+    await ask("Play her answer");
+
+    expect(findReply).toHaveBeenLastCalledWith(
+      expect.objectContaining<Partial<AskSource>>({ segmentId: "seg-42" })
+    );
+    expect(section("You asked: Play her answer")?.textContent).toContain(
+      "Playing Ms Ashby at 15:10"
+    );
+  });
+
+  it("asks for a passage first when none has been shown, and says when the page has no answer to it", async () => {
+    await answered();
+
+    await ask("play his answer");
+    expect(said()).toBe(
+      "Go to a passage first, then ask for the answer to it."
+    );
+
+    fireEvent.change(box(), { target: { value: "" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 14:53 (source 1)" })
+    );
+    await ask("play his answer");
+    expect(said()).toBe("The answer to that passage can't be found.");
+  });
+
+  it("asks anything else that starts as a follow-up does", async () => {
+    await answered();
+    answers(answerResponse(["At six [4]."], [CITED[0]]));
+
+    await ask("Play that clip from the morning");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -4,6 +4,7 @@ import { ArrowRight, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AskSource } from "@/lib/ask/answer";
 import { whenSaid } from "@/lib/ask/citations";
+import { CHECK_WORDS, WORDS_TO_CHECK } from "@/lib/ask/copy";
 import { colorForSpeaker } from "@/lib/recording/speaker-color";
 import { cn } from "@/lib/utils";
 
@@ -35,10 +36,7 @@ export function AskSources({
         {count} {count === 1 ? "source" : "sources"}
       </h4>
       {noteWordsToCheck && sources.some((source) => source.checkWords) && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Some sources have words we weren't sure about. Listen before you rely
-          on them.
-        </p>
+        <p className="mt-1 text-xs text-muted-foreground">{WORDS_TO_CHECK}</p>
       )}
       <ol className="mt-2 space-y-2">
         {sources.map((source, place) => {
@@ -68,7 +66,7 @@ export function AskSources({
                 <span className="text-muted-foreground">{when}</span>
                 {source.checkWords && (
                   <span className="rounded bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-800 dark:bg-orange-400/15 dark:text-orange-300">
-                    Check words
+                    {CHECK_WORDS}
                   </span>
                 )}
               </div>

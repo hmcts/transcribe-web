@@ -3,7 +3,9 @@
 import {
   ArrowUp,
   ChevronDown,
+  CircleStop,
   LoaderCircle,
+  Mic,
   Plus,
   Scale,
   Square,
@@ -20,10 +22,14 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  AnswerActions,
+  type AnswerReports,
+} from "@/components/ask/answer-actions";
 import { AskSources } from "@/components/ask/ask-sources";
 import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
-import type { AskSource, AskTag } from "@/lib/ask/answer";
+import { type AskSource, TAG_LABELS } from "@/lib/ask/answer";
 import {
   type AnswerBlock,
   type AnswerPart,
@@ -32,13 +38,30 @@ import {
   sourcesCited,
   whenSaid,
 } from "@/lib/ask/citations";
+import type { FollowedUp } from "@/lib/ask/follow-ups";
 import type { Turn, useAskConversation } from "@/lib/ask/use-ask-conversation";
+import { canDictate, useAskDictation } from "@/lib/ask/use-ask-dictation";
 import { cn } from "@/lib/utils";
 import { useJurisdiction } from "@/providers/jurisdiction";
 
 const MAX_QUESTION_CHARS = 500;
 const TOO_LONG = "Enter a question of 500 characters or fewer";
 const BOX_MAX_HEIGHT_PX = 140;
+const DICTATE = "Dictate your question";
+
+/** What was in the box before the judge spoke, then what they said. */
+function withSpoken(before: string, said: string): string {
+  if (said === "") return before;
+  return before.trim() === "" ? said : `${before.trimEnd()} ${said}`;
+}
+
+function dictated(said: string, answering: boolean): string {
+  const stop = /[.?!]$/.test(said) ? "" : ".";
+  const then = answering
+    ? "Press Enter to send it once this answer has finished."
+    : "Press Enter to send.";
+  return `Dictated: ${said}${stop} ${then}`;
+}
 
 /** Questions to try before the first, as the Immigration and Asylum Chamber or any other jurisdiction puts them. */
 const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
@@ -58,14 +81,22 @@ const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
 
 export interface AskConversationProps {
   heading: ReactNode;
+  hearingId: string;
   caseReference: string;
   transcriptReady: boolean;
   severalDays: boolean;
   conversation: ReturnType<typeof useAskConversation>;
+  reports: AnswerReports;
   draft: string;
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
   savedScroll: MutableRefObject<number>;
+  /** The turns the judge has seen, kept while the panel is closed: one added then is scrolled to when it opens. */
+  turnsSeen: MutableRefObject<number>;
+  /** Whether the panel is open: while it closes, a new turn waits to be scrolled to. */
+  open: boolean;
+  /** Whether the judge is dictating, for the panel: it then goes nowhere when an answer comes. */
+  dictating: MutableRefObject<boolean>;
   /** The source last shown on the page: which answer's, and its place in that answer's list. */
   shown: { turnId: number; place: number } | null;
   announce: (text: string) => void;
@@ -75,23 +106,31 @@ export interface AskConversationProps {
     source: AskSource,
     play: boolean
   ) => void;
+  /** Answers a follow-up here, if the question is one (DIAAT-535). */
+  onFollowUp: (question: string) => FollowedUp;
   onMinimise: () => void;
   onStartAgain: () => void;
 }
 
 export function AskConversation({
   heading,
+  hearingId,
   caseReference,
   transcriptReady,
   severalDays,
   conversation,
+  reports,
   draft,
   onDraftChange,
   boxRef,
   savedScroll,
+  turnsSeen,
+  open,
+  dictating,
   shown,
   announce,
   onShowPassage,
+  onFollowUp,
   onMinimise,
   onStartAgain,
 }: AskConversationProps) {
@@ -101,18 +140,78 @@ export function AskConversation({
   const reducedMotion = useMatches("(prefers-reduced-motion: reduce)");
   const scrollerRef = useRef<HTMLDivElement>(null);
   const lastTurnRef = useRef<HTMLElement>(null);
-  const turnsSeen = useRef(turns.length);
   const boxId = useId();
   const hintId = useId();
   const problemId = useId();
+  const voiceProblemId = useId();
+  const dictable = canDictate();
+  const typedBefore = useRef("");
+  // What the box held when listening began, then what dictation last put there: Speech's final
+  // form replaces it only while it's still there.
+  const dictatedText = useRef<string | null>(null);
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
+  const heard = (said: string) => {
+    const text = withSpoken(typedBefore.current, said);
+    dictatedText.current = text;
+    onDraftChange(text);
+  };
+  const dictation = useAskDictation({
+    onHeard: heard,
+    onDone: (said) => {
+      heard(said);
+      // Focus comes back to the box only from within Ask, or from nowhere.
+      const focused = document.activeElement;
+      const panel = scrollerRef.current?.parentElement;
+      if (!focused || focused === document.body || panel?.contains(focused)) {
+        boxRef.current?.focus();
+      }
+      announce(dictated(said, answering));
+    },
+    onFinalAfterStop: (said) => {
+      if (draftNow.current === dictatedText.current) heard(said);
+    },
+    onProblem: (message) => {
+      setVoiceProblem(message);
+      announce(message);
+    },
+  });
+  const listening = dictation.listening !== "off";
+  dictating.current = listening;
+  useEffect(
+    () => () => {
+      dictating.current = false;
+    },
+    [dictating]
+  );
+  const heardBefore = useRef(dictation.listening);
+  useEffect(() => {
+    if (dictation.listening === "on" && heardBefore.current !== "on") {
+      announce("Listening");
+    }
+    heardBefore.current = dictation.listening;
+  });
+  const describedBy = [
+    problem && problemId,
+    voiceProblem && voiceProblemId,
+    hintId,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
-  // Back where the judge left it, however the panel was shown then.
+  // Back where the judge left it, however the panel was shown then, or at a
+  // turn added while it was closed. Either, however often it's run.
+  const unseen = useRef(turns.length > turnsSeen.current);
   useLayoutEffect(() => {
-    if (scrollerRef.current)
+    if (unseen.current) lastTurnRef.current?.scrollIntoView({ block: "start" });
+    else if (scrollerRef.current) {
       scrollerRef.current.scrollTop = savedScroll.current;
+    }
   }, [savedScroll]);
 
   useEffect(() => {
+    if (!open) return;
     if (turns.length > turnsSeen.current) {
       lastTurnRef.current?.scrollIntoView({
         block: "start",
@@ -120,7 +219,7 @@ export function AskConversation({
       });
     }
     turnsSeen.current = turns.length;
-  }, [turns.length, reducedMotion]);
+  }, [open, turns.length, reducedMotion, turnsSeen]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draft` is not read here, it only says the box must be measured again
   useLayoutEffect(() => {
@@ -144,9 +243,17 @@ export function AskConversation({
       announce(TOO_LONG);
       return;
     }
+    const followed = onFollowUp(question);
+    if (followed?.problem) {
+      setProblem(followed.problem);
+      announce(followed.problem);
+      return;
+    }
     setProblem(null);
+    setVoiceProblem(null);
+    if (listening) dictation.drop();
     onDraftChange("");
-    void ask(question);
+    if (!followed) void ask(question);
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -171,6 +278,18 @@ export function AskConversation({
   const onStop = () => {
     stop();
     boxRef.current?.focus();
+  };
+
+  const onDictate = () => {
+    if (listening) {
+      dictation.stop();
+      announce("Stopped dictating");
+      return;
+    }
+    setVoiceProblem(null);
+    typedBefore.current = draft;
+    dictatedText.current = draft;
+    void dictation.start();
   };
 
   return (
@@ -219,6 +338,7 @@ export function AskConversation({
       >
         {turns.length === 0 ? (
           <EmptyState
+            canSay={dictable}
             suggestions={
               transcriptReady
                 ? SUGGESTIONS[jurisdiction === "IAC" ? "IAC" : "other"]
@@ -226,6 +346,8 @@ export function AskConversation({
             }
             onAsk={(question) => {
               setProblem(null);
+              setVoiceProblem(null);
+              if (listening) dictation.drop();
               void ask(question);
               boxRef.current?.focus();
             }}
@@ -235,10 +357,13 @@ export function AskConversation({
             <TurnView
               key={turn.id}
               ref={index === turns.length - 1 ? lastTurnRef : undefined}
+              hearingId={hearingId}
               turn={turn}
               severalDays={severalDays}
               reducedMotion={reducedMotion}
               shownPlace={shown?.turnId === turn.id ? shown.place : null}
+              reports={reports}
+              announce={announce}
               onShowPassage={(place, source, play) =>
                 onShowPassage(turn.id, place, source, play)
               }
@@ -257,12 +382,24 @@ export function AskConversation({
             id={boxId}
             rows={1}
             value={draft}
-            placeholder="Ask about this hearing"
-            aria-describedby={problem ? `${problemId} ${hintId}` : hintId}
+            placeholder={
+              dictation.listening === "on"
+                ? "Listening\u2026"
+                : dictation.listening === "starting"
+                  ? "Connecting\u2026"
+                  : "Ask about this hearing"
+            }
+            aria-describedby={describedBy}
             aria-invalid={problem ? true : undefined}
             onChange={(event) => {
+              // Typing takes over from the microphone.
+              if (listening) {
+                dictation.drop();
+                announce("Stopped dictating");
+              }
               onDraftChange(event.target.value);
               if (problem) setProblem(null);
+              if (voiceProblem) setVoiceProblem(null);
             }}
             onKeyDown={onKeyDown}
             className={cn(
@@ -271,6 +408,24 @@ export function AskConversation({
             )}
             style={{ maxHeight: BOX_MAX_HEIGHT_PX }}
           />
+          {dictable && (
+            <Button
+              type="button"
+              size="icon"
+              variant={listening ? "default" : "outline"}
+              className="shrink-0"
+              aria-pressed={listening}
+              aria-label={DICTATE}
+              title={DICTATE}
+              onClick={onDictate}
+            >
+              {listening ? (
+                <CircleStop aria-hidden="true" className="size-4" />
+              ) : (
+                <Mic aria-hidden="true" className="size-4" />
+              )}
+            </Button>
+          )}
           {answering ? (
             <Button
               type="button"
@@ -300,6 +455,11 @@ export function AskConversation({
             {problem}
           </p>
         )}
+        {voiceProblem && (
+          <p id={voiceProblemId} className="mt-2 text-sm text-destructive">
+            {voiceProblem}
+          </p>
+        )}
         <p id={hintId} className="mt-2 text-xs text-muted-foreground">
           Enter sends, Shift+Enter adds a line. Answers can be wrong, so check
           the source.
@@ -310,9 +470,11 @@ export function AskConversation({
 }
 
 function EmptyState({
+  canSay,
   suggestions,
   onAsk,
 }: {
+  canSay: boolean;
   suggestions: readonly string[];
   onAsk: (question: string) => void;
 }) {
@@ -321,8 +483,8 @@ function EmptyState({
     <div className="space-y-3 text-sm">
       <h3 className="text-base font-semibold">Find anything in this hearing</h3>
       <p>
-        Ask in your own words. Every answer links to the moment in the
-        recording, so you can listen before you rely on it.
+        Ask in your own words{canSay ? ", or say it" : ""}. Every answer links
+        to the moment in the recording, so you can listen before you rely on it.
       </p>
       {suggestions.length === 0 ? (
         <p>The transcript isn't ready yet. You can ask once it is.</p>
@@ -359,25 +521,25 @@ function EmptyState({
 
 interface TurnViewProps {
   ref?: RefObject<HTMLElement | null>;
+  hearingId: string;
   turn: Turn;
   severalDays: boolean;
   reducedMotion: boolean;
   shownPlace: number | null;
+  reports: AnswerReports;
+  announce: (text: string) => void;
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
 
-const TAGGED: Record<AskTag, string> = {
-  for_you_to_decide: "For you to decide",
-  outside_this_hearing: "Outside this hearing",
-  not_found: "Not found",
-};
-
 function TurnView({
   ref,
+  hearingId,
   turn,
   severalDays,
   reducedMotion,
   shownPlace,
+  reports,
+  announce,
   onShowPassage,
 }: TurnViewProps) {
   const headingId = useId();
@@ -411,7 +573,7 @@ function TurnView({
           {turn.tag === "for_you_to_decide" && (
             <Scale aria-hidden="true" className="size-3.5" />
           )}
-          {TAGGED[turn.tag]}
+          {TAG_LABELS[turn.tag]}
         </p>
       )}
       {blocks.length > 0 && (
@@ -437,6 +599,18 @@ function TurnView({
           noteWordsToCheck={turn.tag !== "for_you_to_decide"}
           shownPlace={shownPlace}
           onShowPassage={onShowPassage}
+        />
+      )}
+      {complete && (
+        <AnswerActions
+          hearingId={hearingId}
+          turnId={turn.id}
+          text={turn.text}
+          tag={turn.tag}
+          sources={turn.sources}
+          severalDays={severalDays}
+          reports={reports}
+          announce={announce}
         />
       )}
     </section>

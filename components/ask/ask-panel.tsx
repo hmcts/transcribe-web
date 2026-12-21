@@ -3,10 +3,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { MessageSquareText } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useAnswerReports } from "@/components/ask/answer-actions";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { useMatches } from "@/components/ask/use-matches";
 import type { AskSource } from "@/lib/ask/answer";
 import { whenSaid } from "@/lib/ask/citations";
+import { type FollowedUp, followUpOf } from "@/lib/ask/follow-ups";
 import { goesTo } from "@/lib/ask/navigation";
 import { useAskConversation } from "@/lib/ask/use-ask-conversation";
 
@@ -35,6 +37,8 @@ export interface AskPanelProps {
   /** Whether the hearing has more than one day, so a time needs its day. */
   severalDays: boolean;
   onShowPassage: (source: AskSource, play: boolean) => ShownPassage;
+  /** The answer to a passage: what the next speaker said after it, if the page has it, or "loading" while its day is. */
+  findReply: (source: AskSource) => AskSource | "loading" | null;
   onStartAgain: () => void;
 }
 
@@ -43,6 +47,14 @@ export type ShownPassage = "playing" | "showing" | null;
 
 const NOT_SHOWN =
   "That passage isn't in this hearing now, so it can't be shown.";
+const NOTHING_ASKED = "There's no answer to go to yet. Ask a question first.";
+const NOT_FINISHED =
+  "The last answer didn't finish, so there's no source to go to.";
+const NO_SOURCE = "The last answer has no source to go to.";
+const NOTHING_SHOWN = "Go to a passage first, then ask for the answer to it.";
+const NO_REPLY = "The answer to that passage can't be found.";
+const STILL_LOADING =
+  "That day's transcript is still loading. Try again in a moment.";
 
 /** The height of the cookie banner while it's shown, fixed over the bottom of the window. */
 function useCookieBannerHeight(): number {
@@ -72,6 +84,7 @@ export function AskPanel({
   transcriptReady,
   severalDays,
   onShowPassage,
+  findReply,
   onStartAgain,
 }: AskPanelProps) {
   const [mounted, setMounted] = useState(false);
@@ -86,6 +99,7 @@ export function AskPanel({
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const dictatingRef = useRef(false);
   const wentDuringTurn = useRef(0);
   const [shown, setShown] = useState<{ turnId: number; place: number } | null>(
     null
@@ -102,19 +116,27 @@ export function AskPanel({
       const go = goesTo(turn.question);
       const first = turn.sources[0];
       // Not once the judge has turned to something else: Ask minimised, another
-      // question begun, or a passage gone to while this one was answered.
+      // question begun (typed or dictated), another dialog open over the page
+      // (Report a problem's included), or a passage gone to while this one was
+      // answered.
       const waiting =
         openRef.current &&
         draftRef.current.trim() === "" &&
+        !dictatingRef.current &&
+        !document.querySelector(ANOTHER_DIALOG) &&
         wentDuringTurn.current < turn.id;
       return go && first && waiting
         ? goTo(turn.id, 0, first, go === "play")
         : undefined;
     },
   });
+  const reports = useAnswerReports(announce);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLButtonElement>(null);
   const savedScroll = useRef(0);
+  const turnsSeen = useRef(0);
+  // How the passage last gone to went: "again" goes the same way.
+  const wentPlaying = useRef(true);
   const focusNext = useRef<"box" | "bar" | null>(null);
   const focusInColumn = useRef(false);
   const focusOnBar = useRef(false);
@@ -208,18 +230,73 @@ export function AskPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mounted, wide, columnOpen, sheetOpen, minimise, restore]);
 
+  const showOnPage = (
+    turnId: number,
+    place: number,
+    source: AskSource,
+    play: boolean
+  ): ShownPassage => {
+    const result = onShowPassage(source, play);
+    if (result === null) return null;
+    wentPlaying.current = play;
+    setShown({ turnId, place });
+    // On a narrow window the passage would be under the sheet.
+    if (!wide) setSheetOpen(false);
+    return result;
+  };
+
   const goTo = (
     turnId: number,
     place: number,
     source: AskSource,
     play: boolean
   ): string => {
-    const result = onShowPassage(source, play);
+    const result = showOnPage(turnId, place, source, play);
     if (result === null) return NOT_SHOWN;
-    setShown({ turnId, place });
-    // On a narrow window the passage would be under the sheet.
-    if (!wide) setSheetOpen(false);
     return `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`;
+  };
+
+  // "Play that" and the like (DIAAT-535, 4.5.2), answered here: a line that says
+  // where the page went, with the passage as its one source.
+  const followUp = (question: string): FollowedUp => {
+    const kind = followUpOf(question);
+    if (!kind) return null;
+    const point = shown
+      ? conversation.turns.find((turn) => turn.id === shown.turnId)?.sources[
+          shown.place
+        ]
+      : undefined;
+    let source: AskSource;
+    let play = kind !== "show";
+    if (kind === "reply") {
+      if (!point) return { problem: NOTHING_SHOWN };
+      const reply = findReply(point);
+      if (reply === "loading") return { problem: STILL_LOADING };
+      if (!reply) return { problem: NO_REPLY };
+      source = reply;
+    } else if (kind === "again" && point) {
+      source = point;
+      play = wentPlaying.current;
+    } else {
+      const last = conversation.turns.at(-1);
+      if (!last) return { problem: NOTHING_ASKED };
+      if (last.state !== "done") return { problem: NOT_FINISHED };
+      const first = last.sources[0];
+      if (!first) return { problem: NO_SOURCE };
+      source = first;
+    }
+    const passage: AskSource = { ...source, n: 1 };
+    conversation.answerHere(question, (turnId) => {
+      const result = showOnPage(turnId, 0, passage, play);
+      if (result === null) {
+        announce(NOT_SHOWN);
+        return { text: NOT_SHOWN, sources: [] };
+      }
+      const said = `${result === "playing" ? "Playing" : "Here is"} ${passage.speaker} at ${whenSaid(passage, severalDays)}`;
+      announce(`${said}.`);
+      return { text: `${said} [1].`, sources: [passage] };
+    });
+    return { problem: null };
   };
 
   const showPassage = (
@@ -261,17 +338,23 @@ export function AskPanel({
           </h2>
         )
       }
+      hearingId={hearingId}
       caseReference={caseReference}
       transcriptReady={transcriptReady}
       severalDays={severalDays}
       conversation={conversation}
+      reports={reports}
       draft={draft}
       onDraftChange={setDraft}
       boxRef={boxRef}
       savedScroll={savedScroll}
+      turnsSeen={turnsSeen}
+      open={inSheet ? sheetOpen : columnOpen}
+      dictating={dictatingRef}
       shown={shown}
       announce={announce}
       onShowPassage={showPassage}
+      onFollowUp={followUp}
       onMinimise={minimise}
       onStartAgain={startAgain}
     />
