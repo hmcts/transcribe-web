@@ -5,17 +5,10 @@ import { formatTime } from "@/lib/recording/mock-data";
 const OPEN_QUOTE = String.fromCodePoint(0x201c);
 const CLOSE_QUOTE = String.fromCodePoint(0x201d);
 
-/** As the panel marks a source with a word the transcription wasn't sure of, and says why. */
 export const CHECK_WORDS = "Check words";
 export const WORDS_TO_CHECK =
   "Some sources have words we weren't sure about. Listen before you rely on them.";
 
-/**
- * An answer to copy (DIAAT-537), as the panel shows it: what it is, if the
- * panel says, its text with each citation numbered, then its sources by the
- * same numbers, each with its speaker, how far into the recording it was said,
- * its words and any to check.
- */
 export function answerToCopy(
   text: string,
   sources: readonly AskSource[],

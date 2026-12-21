@@ -890,12 +890,7 @@ export async function setCaseReference(
   return toHearingSummary(body);
 }
 
-/**
- * `POST /api/v1/hearings/{id}/ask` (DIAAT-531): the answer, streaming as
- * newline-delimited JSON, with its body unread. The question goes as JSON sent
- * as application/octet-stream, as the API takes it. Aborting `signal` stops
- * the answer at the API, and the model with it.
- */
+/** Its body is unread, as the answer streams. Aborting `signal` stops the model too. */
 export async function askAboutHearing(
   hearingId: string,
   question: string,

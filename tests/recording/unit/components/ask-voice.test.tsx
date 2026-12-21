@@ -10,8 +10,6 @@ import {
   fakeMediaQueries,
 } from "../ask-fixtures";
 
-// DIAAT-536: asking by voice, in the question box.
-
 type Handler = (sender: unknown, event: unknown) => void;
 
 interface FakeTranscriber {
@@ -121,7 +119,6 @@ const box = () =>
   }) as HTMLTextAreaElement;
 const microphone = () => screen.getByRole("button", { name: DICTATE });
 const latest = () => speech.transcribers[speech.transcribers.length - 1];
-/** A line under the question box, not what's said to a screen reader. */
 const byBox = (text: string) =>
   within(box().closest("form") as HTMLElement).queryByText(text);
 

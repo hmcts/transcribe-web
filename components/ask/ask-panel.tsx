@@ -12,17 +12,11 @@ import { type FollowedUp, followUpOf } from "@/lib/ask/follow-ups";
 import { goesTo } from "@/lib/ask/navigation";
 import { useAskConversation } from "@/lib/ask/use-ask-conversation";
 
-/**
- * As wide as the window must be for Ask to sit beside today's hearing page as
- * a column; narrower, it's a sheet over the page. Today's page keeps its own
- * side column, so this is wider than the 1,100 px of the redesign (DIAAT-532),
- * which drops it.
- */
+// Wider than the design's 1,100 px (DIAAT-532): today's hearing page keeps its own side column.
 export const ASK_COLUMN_MIN_WIDTH_PX = 1280;
 export const ASK_COLUMN_WIDTH_PX = 380;
 
 const MINIMISED = "Ask minimised. Your conversation is kept.";
-// Alt+A is left to any other dialog that's open, the Feedback form's included.
 const ANOTHER_DIALOG =
   '[role="dialog"]:not([data-ask]), [role="alertdialog"], dialog[open]';
 const SAID_AGAIN = String.fromCodePoint(0xa0);
@@ -32,17 +26,14 @@ const TITLE_CLASS = "text-base font-semibold";
 export interface AskPanelProps {
   hearingId: string;
   caseReference: string;
-  /** Whether any day of the hearing has its transcript. */
   transcriptReady: boolean;
-  /** Whether the hearing has more than one day, so a time needs its day. */
   severalDays: boolean;
   onShowPassage: (source: AskSource, play: boolean) => ShownPassage;
-  /** The answer to a passage: what the next speaker said after it, if the page has it, or "loading" while its day is. */
   findReply: (source: AskSource) => AskSource | "loading" | null;
   onStartAgain: () => void;
 }
 
-/** Whether a passage was shown, and played: null if its day isn't in the hearing now. */
+/** null: the passage's day isn't in the hearing now. */
 export type ShownPassage = "playing" | "showing" | null;
 
 const NOT_SHOWN =
@@ -56,7 +47,6 @@ const NO_REPLY = "The answer to that passage can't be found.";
 const STILL_LOADING =
   "That day's transcript is still loading. Try again in a moment.";
 
-/** The height of the cookie banner while it's shown, fixed over the bottom of the window. */
 function useCookieBannerHeight(): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
@@ -72,12 +62,7 @@ function useCookieBannerHeight(): number {
   return height;
 }
 
-/**
- * Ask about this hearing (DIAAT-532): a column beside the hearing on a wide
- * window, which can be minimised to a bar in the corner; on a narrower one
- * (or zoomed in), the bar, which opens a sheet over the page. Alt+A opens it.
- * The conversation is kept however it's shown.
- */
+/** A column on a wide window; on a narrower one, a bar that opens a sheet (DIAAT-532). */
 export function AskPanel({
   hearingId,
   caseReference,
@@ -115,10 +100,7 @@ export function AskPanel({
       if (!openRef.current) setNewAnswer(true);
       const go = goesTo(turn.question);
       const first = turn.sources[0];
-      // Not once the judge has turned to something else: Ask minimised, another
-      // question begun (typed or dictated), another dialog open over the page
-      // (Report a problem's included), or a passage gone to while this one was
-      // answered.
+      // Not once the judge has turned to something else.
       const waiting =
         openRef.current &&
         draftRef.current.trim() === "" &&
@@ -135,7 +117,7 @@ export function AskPanel({
   const barRef = useRef<HTMLButtonElement>(null);
   const savedScroll = useRef(0);
   const turnsSeen = useRef(0);
-  // How the passage last gone to went: "again" goes the same way.
+  // "Again" goes the same way.
   const wentPlaying = useRef(true);
   const focusNext = useRef<"box" | "bar" | null>(null);
   const focusInColumn = useRef(false);
@@ -143,10 +125,7 @@ export function AskPanel({
   const bannerHeight = useCookieBannerHeight();
   const titleId = useId();
 
-  // Crossing the width (a zoom, a resized window) keeps focus that was in Ask:
-  // a column that goes leaves it on the bar, a sheet that goes leaves it on the
-  // column or the bar, and a bar that goes leaves it on the column. A narrower
-  // window shows the bar, not the sheet.
+  // A zoom or a resize can take away what had focus: it goes to what replaces it.
   const wasWide = useRef(wide);
   useEffect(() => {
     if (wasWide.current === wide) return;
@@ -256,8 +235,6 @@ export function AskPanel({
     return `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`;
   };
 
-  // "Play that" and the like (DIAAT-535, 4.5.2), answered here: a line that says
-  // where the page went, with the passage as its one source.
   const followUp = (question: string): FollowedUp => {
     const kind = followUpOf(question);
     if (!kind) return null;

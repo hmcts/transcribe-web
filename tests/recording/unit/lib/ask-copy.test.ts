@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { AskSource } from "@/lib/ask/answer";
 import { answerToCopy, WORDS_TO_CHECK } from "@/lib/ask/copy";
 
-// DIAAT-537: an answer copied with its sources.
-
 const OPEN_QUOTE = String.fromCodePoint(0x201c);
 const CLOSE_QUOTE = String.fromCodePoint(0x201d);
 

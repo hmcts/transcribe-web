@@ -17,9 +17,6 @@ import {
   ndjson,
 } from "../ask-fixtures";
 
-// DIAAT-532 to 534: the panel beside the hearing, asking in it, and the
-// sources of an answer.
-
 const WIDE = "(min-width: 1280px)";
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const TITLE = "Ask about this hearing";
@@ -65,7 +62,6 @@ async function bodyOf(init: RequestInit): Promise<string> {
   return new Response(init.body).text();
 }
 
-/** What the panel last said to a screen reader. */
 function said(): string {
   const region = document.querySelector('[aria-live="polite"]');
   return (region?.textContent ?? "").replace(new RegExp(`${NBSP}$`), "");

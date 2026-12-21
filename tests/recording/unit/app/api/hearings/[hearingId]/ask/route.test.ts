@@ -1,8 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// DIAAT-531: Ask about this hearing, streamed through from the API.
-
 const { mockAskAboutHearing, MockBackendApiError } = vi.hoisted(() => {
   class MockBackendApiError extends Error {
     status: number;

@@ -10,9 +10,6 @@ import {
 import { setTabContext } from "@/lib/jurisdiction-session";
 import { answerResponse, apiSource, ndjson } from "../ask-fixtures";
 
-// DIAAT-533: the browser asks the page's own route, and reads the answer it
-// streams back event by event.
-
 const HEARING = "3f1d2c4b-0000-4000-8000-000000000001";
 
 async function eventsFrom(body: ReadableStream<Uint8Array>) {
@@ -21,7 +18,6 @@ async function eventsFrom(body: ReadableStream<Uint8Array>) {
   return events;
 }
 
-/** A body of these chunks: ended, or else left open, as a stream that goes on. */
 function bodyOf(
   chunks: readonly (string | Uint8Array)[],
   { cancel = vi.fn(), ended = true } = {}

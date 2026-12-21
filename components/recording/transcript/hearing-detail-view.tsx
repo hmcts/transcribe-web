@@ -640,9 +640,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     setMarkToShow((count) => count + 1);
   };
 
-  // The passage an answer in Ask cites, shown and marked "From Ask" (DIAAT-534):
-  // its day is loaded and drawn as one the judge opened, and the row is
-  // scrolled to once it's drawn.
   const [askMark, setAskMark] = useState<{
     dayId: string;
     segmentId: string;
@@ -674,9 +671,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     });
     return play && day.id !== audioFailedDayId ? "playing" : "showing";
   };
-  // The answer to a passage (DIAAT-535, 4.5.2): what the next speaker said
-  // after it that day, as Ask shows a source, with words to check as the page
-  // marks them.
   const askReplyTo = (source: AskSource): AskSource | "loading" | null => {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
     if (!day) return null;
@@ -725,7 +719,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     if (!askMark) return null;
     const day = days.find((d) => d.id === askMark.dayId);
     if (!day || !hasTranscript(day)) return null;
-    // A passage combined into another since is in the section that holds its time.
+    // Combined into another section since, it's in the one that holds its time.
     const segment =
       day.segments.find((s) => s.id === askMark.segmentId) ??
       day.segments.find(
@@ -1235,8 +1229,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     </div>
   );
 
-  // Ask about this hearing (DIAAT-531): first in either layout, and keyed, so
-  // the conversation is kept when the layout switches.
+  // Keyed, so the conversation is kept when the layout switches.
   const askPanel = hearingAssistant && (
     <AskPanel
       key="ask"

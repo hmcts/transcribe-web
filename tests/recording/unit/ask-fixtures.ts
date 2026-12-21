@@ -1,6 +1,5 @@
 import { vi } from "vitest";
 
-/** A cited passage as the API sends it. */
 export function apiSource(
   n: number,
   overrides: Record<string, unknown> = {}
@@ -21,7 +20,6 @@ export function ndjson(events: readonly object[]): string {
   return events.map((event) => `${JSON.stringify(event)}\n`).join("");
 }
 
-/** A whole answer: its text in pieces, then its sources, then done. */
 export function answerResponse(
   text: readonly string[],
   sources: readonly object[] = []
@@ -36,7 +34,6 @@ export function answerResponse(
   );
 }
 
-/** An answer that comes as the test says it, a line at a time, as the API streams one. */
 export function answerAsItComes() {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -59,10 +56,7 @@ export function answerAsItComes() {
   };
 }
 
-/**
- * window.matchMedia, which jsdom lacks, answering each query as the test sets
- * it, and telling the page when that changes.
- */
+/** jsdom has no matchMedia. */
 export function fakeMediaQueries(initial: Record<string, boolean> = {}) {
   const matches = new Map(Object.entries(initial));
   const listeners = new Map<string, Set<() => void>>();

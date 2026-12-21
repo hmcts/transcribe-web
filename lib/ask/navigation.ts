@@ -1,8 +1,3 @@
-/**
- * A question that asks to be taken somewhere in the hearing (DIAAT-535): it's
- * answered as any other, then the page goes to the answer's first source,
- * playing it for "play" and "listen to".
- */
 const PLAY = ["play", "listen to"];
 const SHOW = ["go to", "take me to", "jump to", "skip to", "show me"];
 

@@ -6,14 +6,8 @@ import { apiPath } from "@/lib/recording/base-path";
 import { recordingFetch } from "@/lib/recording/browser-fetch";
 
 /**
- * Asking by voice (DIAAT-536): the question box's microphone. It reaches the
- * speech service as dictation does (hooks/use-realtime-transcription.ts): a
- * token from the API, the microphone, then a conversation transcriber on the
- * endpoint the token came with, so the microphone's permission and the
- * service's errors are dictation's. What's said is given as it's heard; it
- * ends when the judge stops speaking, or stops it, and never sends. Stopped
- * part way, it still gives Speech's final form of the words being said, as
- * dictation keeps them; typing or sending drops it.
+ * Reaches Speech as dictation does (hooks/use-realtime-transcription.ts), so the
+ * microphone's permission and the service's errors are the same (DIAAT-536).
  */
 
 export type Listening = "off" | "starting" | "on";
@@ -27,20 +21,15 @@ export const NOT_WORKING =
 export const NOTHING_HEARD =
   "Nothing was heard. Select the microphone to try again.";
 
-/** Listening stops when nothing has been heard for this long. */
 export const NOTHING_HEARD_MS = 10_000;
-/** As dictation's: a pause this long ends what was said. */
+// The same as dictation's.
 const SEGMENTATION_SILENCE_MS = 1800;
 const TOKEN_PATH = "/api/v1/ask/speech-token";
 
 interface Options {
-  /** Everything said so far, as it's heard. */
   onHeard: (said: string) => void;
-  /** The judge stopped speaking: everything they said. */
   onDone: (said: string) => void;
-  /** The judge stopped listening part way: everything said, as Speech finally made it out. */
   onFinalAfterStop: (said: string) => void;
-  /** Listening couldn't start, or failed: what to tell the judge. */
   onProblem: (message: string) => void;
 }
 
@@ -56,14 +45,12 @@ interface Attempt {
   stream?: MediaStream;
   transcriber?: Transcriber;
   timer?: ReturnType<typeof setTimeout>;
-  /** What's been said and finished with, and what's being said now. */
   said: string;
   saying: string;
-  /** Stopped by the judge while Speech finishes the words being said. */
   finishing?: boolean;
 }
 
-/** "stopped": by the judge; "dropped": typing or sending took over; "quiet": the box went. */
+/** "dropped": typing or sending took over. "quiet": the question box has gone. */
 type Ending = "done" | "stopped" | "dropped" | "quiet" | { problem: string };
 
 type Token = { token: string; endpoint: string };
@@ -84,7 +71,7 @@ function problemOf(error: unknown): string {
   return NOT_WORKING;
 }
 
-/** The speech token, as Ask's other calls are made: signed out is said, never a move to sign-in. */
+/** Signed out is said, never a move to sign-in, which would lose the conversation. */
 async function speechToken(): Promise<Token | { problem: string }> {
   try {
     const response = await recordingFetch(apiPath(TOKEN_PATH), {
@@ -103,7 +90,6 @@ async function speechToken(): Promise<Token | { problem: string }> {
   }
 }
 
-/** Whether this browser can be asked for the microphone at all. */
 export function canDictate(): boolean {
   return (
     typeof navigator !== "undefined" &&
@@ -260,13 +246,11 @@ export function useAskDictation(options: Options) {
     }
   }, [end, dropFinal]);
 
-  /** The judge stopped listening: what was heard stays, and Speech's final form of it follows. */
   const stop = useCallback(() => {
     const attempt = current.current;
     if (attempt) end(attempt, "stopped");
   }, [end]);
 
-  /** Typing or sending took over: nothing more is given, not even what Speech is finishing. */
   const drop = useCallback(() => {
     dropFinal();
     const attempt = current.current;

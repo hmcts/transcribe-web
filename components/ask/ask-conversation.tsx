@@ -49,7 +49,6 @@ const TOO_LONG = "Enter a question of 500 characters or fewer";
 const BOX_MAX_HEIGHT_PX = 140;
 const DICTATE = "Dictate your question";
 
-/** What was in the box before the judge spoke, then what they said. */
 function withSpoken(before: string, said: string): string {
   if (said === "") return before;
   return before.trim() === "" ? said : `${before.trimEnd()} ${said}`;
@@ -63,7 +62,6 @@ function dictated(said: string, answering: boolean): string {
   return `Dictated: ${said}${stop} ${then}`;
 }
 
-/** Questions to try before the first, as the Immigration and Asylum Chamber or any other jurisdiction puts them. */
 const SUGGESTIONS: Record<"IAC" | "other", readonly string[]> = {
   IAC: [
     "Summarise the appellant's evidence",
@@ -91,13 +89,9 @@ export interface AskConversationProps {
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
   savedScroll: MutableRefObject<number>;
-  /** The turns the judge has seen, kept while the panel is closed: one added then is scrolled to when it opens. */
   turnsSeen: MutableRefObject<number>;
-  /** Whether the panel is open: while it closes, a new turn waits to be scrolled to. */
   open: boolean;
-  /** Whether the judge is dictating, for the panel: it then goes nowhere when an answer comes. */
   dictating: MutableRefObject<boolean>;
-  /** The source last shown on the page: which answer's, and its place in that answer's list. */
   shown: { turnId: number; place: number } | null;
   announce: (text: string) => void;
   onShowPassage: (
@@ -106,7 +100,6 @@ export interface AskConversationProps {
     source: AskSource,
     play: boolean
   ) => void;
-  /** Answers a follow-up here, if the question is one (DIAAT-535). */
   onFollowUp: (question: string) => FollowedUp;
   onMinimise: () => void;
   onStartAgain: () => void;
@@ -146,8 +139,7 @@ export function AskConversation({
   const voiceProblemId = useId();
   const dictable = canDictate();
   const typedBefore = useRef("");
-  // What the box held when listening began, then what dictation last put there: Speech's final
-  // form replaces it only while it's still there.
+  // Speech's final form replaces the box's text only while it's still what dictation put there.
   const dictatedText = useRef<string | null>(null);
   const draftNow = useRef(draft);
   draftNow.current = draft;
@@ -161,7 +153,7 @@ export function AskConversation({
     onHeard: heard,
     onDone: (said) => {
       heard(said);
-      // Focus comes back to the box only from within Ask, or from nowhere.
+      // Focus is never taken from the rest of the page.
       const focused = document.activeElement;
       const panel = scrollerRef.current?.parentElement;
       if (!focused || focused === document.body || panel?.contains(focused)) {
@@ -200,8 +192,7 @@ export function AskConversation({
     .filter(Boolean)
     .join(" ");
 
-  // Back where the judge left it, however the panel was shown then, or at a
-  // turn added while it was closed. Either, however often it's run.
+  // Read once: React runs effects twice in development, and the first run marks the turns as seen.
   const unseen = useRef(turns.length > turnsSeen.current);
   useLayoutEffect(() => {
     if (unseen.current) lastTurnRef.current?.scrollIntoView({ block: "start" });
@@ -262,7 +253,7 @@ export function AskConversation({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // An Enter that ends a composition (Japanese, Chinese, Korean input) isn't a send.
+    // Enter also ends a composition (Japanese, Chinese, Korean input).
     if (
       event.key !== "Enter" ||
       event.shiftKey ||
@@ -392,7 +383,6 @@ export function AskConversation({
             aria-describedby={describedBy}
             aria-invalid={problem ? true : undefined}
             onChange={(event) => {
-              // Typing takes over from the microphone.
               if (listening) {
                 dictation.drop();
                 announce("Stopped dictating");
@@ -544,7 +534,6 @@ function TurnView({
 }: TurnViewProps) {
   const headingId = useId();
   const writing = turn.state === "searching" || turn.state === "answering";
-  // With reduced motion an answer isn't written out as it comes: it's shown when it's complete.
   const showText =
     turn.text !== "" && (turn.state !== "answering" || !reducedMotion);
   const complete = turn.state === "done";
@@ -619,7 +608,7 @@ function TurnView({
 
 interface AnswerTextProps {
   blocks: AnswerBlock[];
-  /** The answer's sources once it's complete; null while it's being written. */
+  /** null while the answer is being written. */
   sources: AskSource[] | null;
   severalDays: boolean;
   onCite: (place: number, source: AskSource) => void;

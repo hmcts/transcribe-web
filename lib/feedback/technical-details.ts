@@ -107,7 +107,6 @@ export function systemOf(userAgent: string, touchPoints = 0): SystemName {
   return "Other";
 }
 
-/** The page's details as they are now, as a report takes them. */
 export function pageDetailsNow(webVersion: string | null): TechnicalDetails {
   return buildTechnicalDetails({
     pathname: window.location.pathname,

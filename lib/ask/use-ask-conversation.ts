@@ -21,18 +21,15 @@ export interface Turn {
   id: number;
   question: string;
   state: TurnState;
-  /** As much of the answer as has come. */
   text: string;
-  /** The passages a complete answer cites, in the order it first cites them. */
   sources: AskSource[];
-  /** Why there's no answer, when it failed. */
   problem?: string;
   tag?: AskTag;
 }
 
 interface Options {
   announce: (text: string) => void;
-  /** Called with an answer when it's complete: what it returns is said after the answer. */
+  /** What it returns is said after the answer. */
   onAnswered?: (turn: Turn) => string | undefined;
 }
 
@@ -43,11 +40,6 @@ export function sourcesBelow(count: number): string {
   return count === 1 ? "1 source below." : `${count} sources below.`;
 }
 
-/**
- * A conversation about one hearing (DIAAT-531): it lasts as long as the page,
- * and leaving the page stops an answer still being written. One question is
- * answered at a time.
- */
 export function useAskConversation(hearingId: string, options: Options) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const running = useRef<{ id: number; controller: AbortController } | null>(
@@ -149,7 +141,6 @@ export function useAskConversation(hearingId: string, options: Options) {
     told.current.announce("Stopped");
   }, [change]);
 
-  /** A follow-up answered here and at once, without asking the API (DIAAT-535). */
   const answerHere = useCallback(
     (
       question: string,

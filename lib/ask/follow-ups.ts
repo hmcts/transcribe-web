@@ -1,14 +1,7 @@
-/**
- * A follow-up answered in the panel, from what it already has (DIAAT-535,
- * 4.5.2): "play that" and "show me it" go to the last answer's first source,
- * "again" goes again to the passage last gone to, as it went, and "play his
- * answer" plays the answer to the passage just shown. Said with "please",
- * "can you" or a closing "again", it's the same follow-up. Nothing is asked of
- * the API, so nothing is counted towards its limit.
- */
+/** Answered in the panel, so none is counted towards the API's limit (DIAAT-535). */
 export type FollowUp = "play" | "show" | "again" | "reply";
 
-/** What became of a question: null if it isn't a follow-up, else why it couldn't be followed, or null if it was. */
+/** null: not a follow-up. A null problem: it was followed. */
 export type FollowedUp = { problem: string | null } | null;
 
 const FOLLOW_UPS = new Map<string, FollowUp>([

@@ -32,14 +32,6 @@ import type { TechnicalDetails } from "@/lib/feedback/technical-details";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import { useFeedback } from "@/providers/feedback";
 
-/**
- * Copy and Report a problem, under a complete answer (DIAAT-537). Copy takes
- * the answer with its sources. A report goes to the Feedback reports store
- * (DIAAT-461) as a problem: what's wrong, the hearing, who sent it and the
- * page's details, never the question or the answer. It can be started only
- * while reports can be sent; one started, or being sent, is seen through.
- */
-
 export const COPIED = "Answer copied, with its sources";
 export const COPIED_ALONE = "Answer copied";
 export const NOT_COPIED =
@@ -76,12 +68,7 @@ export const NOT_SENT: Record<
 
 type Outcome = (result: SendResult) => void;
 
-/**
- * Each answer's report being sent, and what was last said by its Copy, kept
- * by the panel so that they outlast the view: Ask minimised, or moved between
- * column and sheet, while a report is sent. An answer's open Report dialog
- * takes how its report went; with none open, it's said by Copy.
- */
+/** Held by the panel, so that a report being sent outlasts a view that's minimised or switched. */
 export function useAnswerReports(announce: (text: string) => void) {
   const [sending, setSending] = useState<ReadonlySet<number>>(() => new Set());
   const [said, setSaid] = useState<ReadonlyMap<number, string>>(
@@ -173,7 +160,7 @@ export function AnswerActions({
   const status = reports.said.get(turnId) ?? null;
   const sending = reports.sending.has(turnId);
   const details = useRef<TechnicalDetails | null>(null);
-  // Said once focus is back on Report a problem, so that moving it there doesn't cut this short.
+  // Said once focus is back on the button, as moving focus cuts an announcement short.
   const sentFromDialog = useRef(false);
   const copyButton = useRef<HTMLButtonElement>(null);
   const firstReason = useRef<HTMLButtonElement>(null);
@@ -227,6 +214,7 @@ export function AnswerActions({
     }
     setProblem(null);
     setFailure(null);
+    // Never the question or the answer, which can quote the hearing.
     const report: FeedbackReport = {
       kind: "problem",
       description: `Ask about this hearing: ${chosen.label}.`,

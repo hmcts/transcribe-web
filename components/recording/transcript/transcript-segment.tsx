@@ -875,7 +875,6 @@ interface TranscriptSegmentProps {
   // backend-derived value so highlights match the "needs review" list.
   lowConfidenceThreshold?: number;
   searchMarks?: SectionMarks;
-  // The passage an answer in Ask last went to (DIAAT-534).
   fromAsk?: boolean;
 }
 

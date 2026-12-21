@@ -30,8 +30,6 @@ import {
   ndjson,
 } from "../ask-fixtures";
 
-// DIAAT-537: Copy and Report a problem, under a complete answer.
-
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api-client", () => ({ apiClient: { request } }));
 
@@ -51,7 +49,7 @@ const feedback = vi.hoisted(() => ({
     failed_calls: [],
   },
 }));
-// Whether reports can be sent is the provider's, and can change while the page is open.
+// A store, as this can change while the page is open.
 vi.mock("@/providers/feedback", async () => {
   const { useSyncExternalStore } = await import("react");
   const listen = (listener: () => void) => {
@@ -155,7 +153,6 @@ async function sendReport() {
   });
 }
 
-/** A report on its way until the test says how it went. */
 function sendingUntilAnswered() {
   let answer: ((response: object) => void) | undefined;
   request.mockReturnValueOnce(

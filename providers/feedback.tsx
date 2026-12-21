@@ -37,7 +37,6 @@ interface FeedbackValue {
   /** Open the form. Focus goes back to `returnTo`, or to what had it, when it closes. */
   openFeedback: (returnTo?: HTMLElement | null) => void;
   setAbout: (about: FeedbackAbout | null) => void;
-  /** The page's details now, as the form takes them, for a report sent from elsewhere (DIAAT-537). */
   pageDetails: () => TechnicalDetails;
 }
 

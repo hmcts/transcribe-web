@@ -9,8 +9,6 @@ import {
   ndjson,
 } from "../ask-fixtures";
 
-// DIAAT-533: a conversation about one hearing, one question at a time.
-
 const HEARING = "3f1d2c4b-0000-4000-8000-000000000001";
 
 function conversation() {

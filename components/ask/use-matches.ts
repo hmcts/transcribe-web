@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-/** Whether the media query matches now, and again whenever that changes; false on the server. */
 export function useMatches(query: string): boolean {
   return useSyncExternalStore(
     (changed) => {

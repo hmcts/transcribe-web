@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { goesTo } from "@/lib/ask/navigation";
 
-// DIAAT-535: a question that asks to be taken somewhere in the hearing.
-
 describe("a question that asks to go somewhere in the hearing", () => {
   it.each([
     ["Play the break", "play"],

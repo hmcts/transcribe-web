@@ -11,8 +11,6 @@ import {
   useAskDictation,
 } from "@/lib/ask/use-ask-dictation";
 
-// DIAAT-536: asking by voice, through the speech service dictation uses.
-
 type Handler = (sender: unknown, event: unknown) => void;
 
 interface FakeTranscriber {
@@ -23,7 +21,6 @@ interface FakeTranscriber {
   startTranscribingAsync: ReturnType<typeof vi.fn>;
   stopTranscribingAsync: ReturnType<typeof vi.fn>;
   close: ReturnType<typeof vi.fn>;
-  /** The service saying it has started, or stopped, when that's held back. */
   started?: () => void;
   stopped?: () => void;
 }
@@ -131,7 +128,6 @@ async function listening(view: ReturnType<typeof dictation>) {
   });
 }
 
-/** Starts listening with the token held back, for what happens before it comes. */
 function startingWithTokenToCome(view: ReturnType<typeof dictation>) {
   let give: ((response: Response) => void) | undefined;
   recordingFetch.mockReturnValue(

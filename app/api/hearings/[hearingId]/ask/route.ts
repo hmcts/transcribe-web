@@ -21,14 +21,9 @@ const NOT_ASKED = "Your question couldn't be asked. Try again.";
 const CANT_ASK = "You can't ask about this hearing.";
 
 /**
- * Asks about a hearing (DIAAT-531) and streams the API's answer through as it
- * comes: newline-delimited JSON, never cached. Body: `{"question": "..."}`,
- * sent as application/octet-stream: Front Door's WAF reads a JSON body and
- * blocks free text that looks like code. A browser that stops reading stops
- * the answer at the API. Nothing the API says about a refusal reaches the
- * browser, and the question is never logged. The proxy doesn't run here
- * (proxy.ts), so that Next doesn't buffer the body: the session is checked
- * first, before any of it is read.
+ * Sent as application/octet-stream, as Front Door's WAF reads a JSON body and
+ * blocks free text that looks like code. The proxy doesn't run here (proxy.ts):
+ * Next would buffer the body for it. So the session is checked here.
  */
 export async function POST(request: NextRequest, { params }: RouteContext) {
   let auth: BackendAuthContext;
@@ -111,10 +106,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   }
 }
 
-/**
- * Any other method, refused without reading its body. The proxy, which would
- * have read it, doesn't run here.
- */
 function notAllowed(): NextResponse {
   return closed(
     NextResponse.json(
@@ -132,20 +123,13 @@ export {
   notAllowed as PUT,
 };
 
-/**
- * A response sent before the body is read in full, closing the connection:
- * the rest of the body would otherwise hold up the next request on it.
- */
+/** Unread, the rest of the body would hold up the next request on the connection. */
 function closed(response: NextResponse): NextResponse {
   response.headers.set("Connection", "close");
   return response;
 }
 
-/**
- * The body as text, read no further than MAX_BODY_BYTES: null for a body over
- * it, whether or not its Content-Length says so, and "" for one that couldn't
- * be read.
- */
+/** null for a body over the limit, "" for one that couldn't be read. */
 async function bodyWithinTheLimit(
   request: NextRequest
 ): Promise<string | null> {

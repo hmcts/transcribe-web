@@ -13,9 +13,6 @@ import { FeedbackProvider } from "@/providers/feedback";
 import { answerResponse, apiSource, fakeMediaQueries } from "../ask-fixtures";
 import { hearingOf } from "../hearing-fixtures";
 
-// DIAAT-531 to 534: Ask beside a hearing's page, behind hearing_assistant, and
-// the passages its answers cite, gone to and played on the page.
-
 let ask = true;
 let reports = false;
 vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
@@ -129,7 +126,6 @@ async function askAbout(question: string) {
   await screen.findByRole("heading", { name: /^\d+ sources?$/ });
 }
 
-/** A follow-up, answered on the page (DIAAT-535, 4.5.2). */
 async function followUp(question: string) {
   const box = screen.getByRole("textbox", {
     name: "Your question about this hearing",

@@ -46,7 +46,6 @@ interface RuntimeFlagsValue {
   transcriptAnnouncements: boolean;
   /** DIAAT-461: whether a report of a problem, or feedback, can be sent from inside BenchNotes (off until read). */
   feedbackReports: boolean;
-  /** DIAAT-531: whether a Judge can ask about a hearing from its page (off until read). */
   hearingAssistant: boolean;
   /** Read the flags again now (after an administrator changes one). */
   reload: () => Promise<void>;
@@ -175,7 +174,6 @@ export function useFeedbackReports(): boolean {
   return useRuntimeFlags().feedbackReports;
 }
 
-/** Whether a Judge can ask about a hearing from its page (DIAAT-531). */
 export function useHearingAssistant(): boolean {
   return useRuntimeFlags().hearingAssistant;
 }

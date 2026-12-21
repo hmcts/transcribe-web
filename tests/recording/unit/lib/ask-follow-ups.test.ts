@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { followUpOf } from "@/lib/ask/follow-ups";
 
-// DIAAT-535, 4.5.2: the follow-ups answered from what the panel already has.
-
 describe("a follow-up", () => {
   it.each([
     ["play that", "play"],

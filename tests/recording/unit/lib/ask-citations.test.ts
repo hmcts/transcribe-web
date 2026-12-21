@@ -8,9 +8,6 @@ import {
   wordsOf,
 } from "@/lib/ask/citations";
 
-// DIAAT-533: an answer is shown as paragraphs and short lists, with each
-// citation in its place, numbered by the sources it names.
-
 const EN_DASH = String.fromCodePoint(0x2013);
 const BULLET = String.fromCodePoint(0x2022);
 

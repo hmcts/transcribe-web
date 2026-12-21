@@ -23,9 +23,8 @@ import { apiClient } from "@/lib/api-client";
  * problem, or send feedback, from inside BenchNotes. An API from before it
  * sends none: off.
  *
- * DIAAT-531: `hearing_assistant` says whether a Judge can ask about a hearing
- * from its page (Ask about this hearing). An API from before it sends none:
- * off.
+ * DIAAT-531: `hearing_assistant` says whether a Judge can ask about a hearing.
+ * An API from before it sends none: off.
  *
  * The deploy-time value (`NEXT_PUBLIC_DICTATION_ENABLED`, see
  * `isDictationEnabled` in lib/environment.ts) stays as the default: it is what

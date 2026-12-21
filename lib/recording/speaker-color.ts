@@ -7,7 +7,7 @@ const SPEAKER_COLORS = [
   "#374151",
 ];
 
-/** A speaker's colour, the same wherever they're shown: in the browser as on the server. */
+/** From the name alone, so that server and browser agree. */
 export function colorForSpeaker(speaker: string): string {
   let hash = 0;
   for (let i = 0; i < speaker.length; i++) {

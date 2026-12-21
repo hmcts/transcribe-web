@@ -1,16 +1,9 @@
 import type { AskSource } from "@/lib/ask/answer";
 import { formatTime } from "@/lib/recording/mock-data";
 
-/**
- * An answer's text as the panel shows it (DIAAT-533): paragraphs and short
- * lists, with each citation ([3], [3][7], [3, 7], [3; 7] or [3-5], as the API
- * reads them) in its place. Citations are shown by the number of the source
- * they name, counted in the order the sources are first cited.
- */
-
 export type AnswerPart =
   | { kind: "text"; text: string }
-  /** Ranges of passage numbers, [3, 3] for [3], and the citation as the answer wrote it. */
+  /** [3] is the range [3, 3]. */
   | { kind: "citation"; ranges: [number, number][]; written: string };
 
 export type AnswerBlock =
@@ -18,6 +11,7 @@ export type AnswerBlock =
   | { kind: "list"; ordered: boolean; items: AnswerPart[][] };
 
 const DASHES = String.fromCodePoint(0x2013, 0x2014, 0x2212);
+// As the API reads them (domain/hearing_assistant.py): [3], [3, 7], [3; 7] or [3-5].
 const CITATION = new RegExp(
   `\\[(\\s*\\d{1,4}(?:\\s*[,;\\-${DASHES}]\\s*\\d{1,4})*\\s*)\\]`,
   "g"
@@ -30,7 +24,6 @@ const CITATION_BEGUN = new RegExp(`\\[[\\d\\s,;\\-${DASHES}]*$`);
 const BULLET = new RegExp(`^(?:[-*${String.fromCodePoint(0x2022)}])\\s+`);
 const NUMBERED = /^\d{1,2}[.)]\s+/;
 
-/** `answer` as blocks: what's still being written is left out of a citation not yet closed. */
 export function blocksOf(answer: string, finished = true): AnswerBlock[] {
   const text = (finished ? answer : answer.replace(CITATION_BEGUN, ""))
     .replaceAll("**", "")
@@ -88,11 +81,7 @@ function partsOf(text: string): AnswerPart[] {
   return parts;
 }
 
-/**
- * The sources a citation names, as the API counts them: every source in a
- * range, or both ends of one written backwards. A number that names no
- * source names nothing.
- */
+/** As the API counts them: a range written backwards names only its two ends. */
 export function sourcesCited(
   ranges: [number, number][],
   sources: readonly AskSource[]
@@ -114,10 +103,7 @@ export function sourcesCited(
   return found;
 }
 
-/**
- * While an answer is being written its sources aren't known yet: a citation
- * is shown by the order the numbers it names are first cited in.
- */
+/** For an answer still being written, whose sources aren't known yet. */
 export function provisionalNumbers(
   blocks: readonly AnswerBlock[]
 ): Map<number, number> {
@@ -137,7 +123,6 @@ export function provisionalNumbers(
   return order;
 }
 
-/** The answer's words, for a screen reader to read out: a citation is left out if it names a source. */
 export function wordsOf(
   blocks: readonly AnswerBlock[],
   sources: readonly AskSource[]
@@ -163,7 +148,6 @@ export function wordsOf(
     .join(" ");
 }
 
-/** When a passage was said: "14:53", or "14:53 on Day 2" in a hearing of several days. */
 export function whenSaid(source: AskSource, severalDays: boolean): string {
   const time = formatTime(source.startTime);
   return severalDays && source.day ? `${time} on ${source.day}` : time;

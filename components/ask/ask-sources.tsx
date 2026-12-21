@@ -11,17 +11,11 @@ import { cn } from "@/lib/utils";
 interface AskSourcesProps {
   sources: AskSource[];
   severalDays: boolean;
-  /** Whether to say, above the list, that some have words to check: not for an answer for the judge to decide. */
   noteWordsToCheck: boolean;
-  /** The place in the list of the source last shown on the page, if it's one of these. */
   shownPlace: number | null;
   onShowPassage: (place: number, source: AskSource, play: boolean) => void;
 }
 
-/**
- * The passages a complete answer cites (DIAAT-534), numbered as the answer
- * cites them, each to play or to go to on the page.
- */
 export function AskSources({
   sources,
   severalDays,

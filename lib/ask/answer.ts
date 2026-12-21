@@ -1,32 +1,21 @@
 import { apiPath } from "@/lib/recording/base-path";
 import { recordingFetch } from "@/lib/recording/browser-fetch";
 
-/**
- * Ask about this hearing (DIAAT-531): a question to the page's own route,
- * which streams the API's answer through as newline-delimited JSON: pieces of
- * text that cite numbered passages ([3]), then the passages cited, then done;
- * or an error in place of the sources. An answer can be tagged before its text
- * (DIAAT-535), and one that cites nothing is replaced, text and all.
- */
-
-/** A passage an answer cites: `n` is the number the answer cites it by. */
 export interface AskSource {
+  /** The number the answer cites it by. */
   n: number;
   dayId: string;
-  /** The day as the page names it ("Day 2"), or "" from an API that doesn't say. */
+  /** "" from an API that doesn't say. */
   day: string;
   segmentId: string;
   startTime: number;
   speaker: string;
   text: string;
-  /** Whether it still has a word the transcription wasn't sure of (DIAAT-534). */
   checkWords: boolean;
 }
 
-/** What an answer is (DIAAT-535): for the judge to decide, outside this hearing, or not found in it. */
 export type AskTag = "for_you_to_decide" | "outside_this_hearing" | "not_found";
 
-/** How the panel names each, above the answer. */
 export const TAG_LABELS: Record<AskTag, string> = {
   for_you_to_decide: "For you to decide",
   outside_this_hearing: "Outside this hearing",
@@ -72,7 +61,7 @@ export async function* askAbout(
     apiPath(`/api/hearings/${encodeURIComponent(hearingId)}/ask`),
     {
       method: "POST",
-      // As the route expects it: Front Door's WAF reads a JSON body.
+      // Front Door's WAF reads a JSON body.
       headers: { "Content-Type": "application/octet-stream" },
       body: JSON.stringify({ question }),
       signal,
@@ -102,11 +91,6 @@ async function refusalOf(response: Response): Promise<AskRefusal> {
   );
 }
 
-/**
- * The events in an answer's body. One that ends without "done" or an error,
- * or says something that isn't an event, ends with COULD_NOT_FINISH: it isn't
- * a whole answer. An event of a type this page doesn't know is passed over.
- */
 export async function* eventsOf(
   body: ReadableStream<Uint8Array>
 ): AsyncGenerator<AskEvent> {
@@ -140,7 +124,7 @@ export async function* eventsOf(
   yield { type: "error", message: COULD_NOT_FINISH };
 }
 
-/** The event `line` gives: undefined for one of a type unknown here, null for anything else. */
+/** undefined for a type this page doesn't know, so the API can add one; null if it isn't an event. */
 function eventIn(line: string): AskEvent | null | undefined {
   let said: unknown;
   try {
@@ -187,7 +171,7 @@ function eventIn(line: string): AskEvent | null | undefined {
   }
 }
 
-/** A cited passage: undefined for one of a kind this page can't show, null if it isn't one. */
+/** undefined for a kind this page can't show; null if it isn't a source. */
 function sourceIn(said: unknown): AskSource | null | undefined {
   if (!said || typeof said !== "object") return null;
   const source = said as Record<string, unknown>;
