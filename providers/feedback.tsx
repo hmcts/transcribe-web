@@ -15,6 +15,10 @@ import {
   FeedbackDialog,
 } from "@/components/feedback/feedback-dialog";
 import { watchFailedCalls } from "@/lib/feedback/failed-calls";
+import {
+  pageDetailsNow,
+  type TechnicalDetails,
+} from "@/lib/feedback/technical-details";
 import { useFeedbackReports } from "@/providers/runtime-flags";
 
 /**
@@ -33,12 +37,14 @@ interface FeedbackValue {
   /** Open the form. Focus goes back to `returnTo`, or to what had it, when it closes. */
   openFeedback: (returnTo?: HTMLElement | null) => void;
   setAbout: (about: FeedbackAbout | null) => void;
+  pageDetails: () => TechnicalDetails;
 }
 
 const OFF: FeedbackValue = {
   enabled: false,
   openFeedback: () => undefined,
   setAbout: () => undefined,
+  pageDetails: () => pageDetailsNow(null),
 };
 
 const FeedbackContext = createContext<FeedbackValue>(OFF);
@@ -94,9 +100,13 @@ export function FeedbackProvider({
       }
     }
   }, []);
+  const pageDetails = useCallback(
+    () => pageDetailsNow(webVersion),
+    [webVersion]
+  );
   const value = useMemo<FeedbackValue>(
-    () => ({ enabled, openFeedback, setAbout }),
-    [enabled, openFeedback]
+    () => ({ enabled, openFeedback, setAbout, pageDetails }),
+    [enabled, openFeedback, pageDetails]
   );
 
   return (

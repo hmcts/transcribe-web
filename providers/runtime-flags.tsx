@@ -13,6 +13,7 @@ import {
 import {
   DICTATION_DISABLED,
   FEEDBACK_REPORTS_DISABLED,
+  HEARING_ASSISTANT_DISABLED,
   watchRefusals,
 } from "@/lib/access/refusals";
 import { isDictationEnabled } from "@/lib/environment";
@@ -45,6 +46,7 @@ interface RuntimeFlagsValue {
   transcriptAnnouncements: boolean;
   /** DIAAT-461: whether a report of a problem, or feedback, can be sent from inside BenchNotes (off until read). */
   feedbackReports: boolean;
+  hearingAssistant: boolean;
   /** Read the flags again now (after an administrator changes one). */
   reload: () => Promise<void>;
 }
@@ -90,7 +92,11 @@ export function RuntimeFlagsProvider({
   useEffect(() => {
     if (!signedIn) return;
     return watchRefusals((code) => {
-      if (code !== DICTATION_DISABLED && code !== FEEDBACK_REPORTS_DISABLED) {
+      if (
+        code !== DICTATION_DISABLED &&
+        code !== FEEDBACK_REPORTS_DISABLED &&
+        code !== HEARING_ASSISTANT_DISABLED
+      ) {
         return;
       }
       const now = Date.now();
@@ -109,6 +115,7 @@ export function RuntimeFlagsProvider({
       multiDayHearings: flags?.multi_day_hearings ?? false,
       transcriptAnnouncements: flags?.transcript_announcements ?? false,
       feedbackReports: flags?.feedback_reports ?? false,
+      hearingAssistant: flags?.hearing_assistant ?? false,
       reload,
     }),
     [flags, reload]
@@ -132,6 +139,7 @@ export function useRuntimeFlags(): RuntimeFlagsValue {
       multiDayHearings: false,
       transcriptAnnouncements: false,
       feedbackReports: false,
+      hearingAssistant: false,
       reload: async () => undefined,
     }
   );
@@ -164,4 +172,8 @@ export function useTranscriptAnnouncements(): boolean {
 /** Whether a report of a problem, or feedback, can be sent from inside BenchNotes (DIAAT-461). */
 export function useFeedbackReports(): boolean {
   return useRuntimeFlags().feedbackReports;
+}
+
+export function useHearingAssistant(): boolean {
+  return useRuntimeFlags().hearingAssistant;
 }

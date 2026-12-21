@@ -107,6 +107,22 @@ export function systemOf(userAgent: string, touchPoints = 0): SystemName {
   return "Other";
 }
 
+export function pageDetailsNow(webVersion: string | null): TechnicalDetails {
+  return buildTechnicalDetails({
+    pathname: window.location.pathname,
+    openedAt: new Date(),
+    webVersion,
+    userAgent: navigator.userAgent,
+    width: window.innerWidth,
+    height: window.innerHeight,
+    appearance: document.documentElement.classList.contains("dark")
+      ? "dark"
+      : "light",
+    online: navigator.onLine,
+    touchPoints: navigator.maxTouchPoints,
+  });
+}
+
 export function buildTechnicalDetails(input: {
   pathname: string;
   openedAt: Date;

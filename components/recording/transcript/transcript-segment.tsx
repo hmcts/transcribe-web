@@ -875,6 +875,7 @@ interface TranscriptSegmentProps {
   // backend-derived value so highlights match the "needs review" list.
   lowConfidenceThreshold?: number;
   searchMarks?: SectionMarks;
+  fromAsk?: boolean;
 }
 
 type IconButtonProps = Omit<ComponentPropsWithRef<"button">, "type"> & {
@@ -915,6 +916,7 @@ export function TranscriptSegment({
   syncHighlight = true,
   lowConfidenceThreshold = LOW_CONFIDENCE_THRESHOLD,
   searchMarks,
+  fromAsk = false,
 }: TranscriptSegmentProps) {
   const [editing, setEditing] = useState(false);
   const [editingWords, setEditingWords] = useState(false);
@@ -1119,7 +1121,8 @@ export function TranscriptSegment({
       className={cn(
         "flex gap-4 py-4 border-b border-border last:border-b-0 transition-colors scroll-mt-20",
         isActive && "bg-primary/5 border-l-2 border-l-primary -ml-0.5 pl-0.5",
-        segment.flaggedForReview && !isActive && "bg-yellow-50"
+        segment.flaggedForReview && !isActive && "bg-yellow-50",
+        fromAsk && "ring-2 ring-inset ring-primary/50"
       )}
     >
       {/* Timestamp */}
@@ -1171,6 +1174,11 @@ export function TranscriptSegment({
               >
                 <UserPen className="size-3.5" />
               </IconButton>
+            )}
+            {fromAsk && (
+              <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                From Ask
+              </span>
             )}
             {pct !== undefined && (
               <span

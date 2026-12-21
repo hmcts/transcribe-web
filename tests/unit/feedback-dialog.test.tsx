@@ -1631,3 +1631,47 @@ describe("Give feedback: a screen recording (DIAAT-461)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("the page's details for a report sent from elsewhere (DIAAT-537)", () => {
+  type Details = ReturnType<ReturnType<typeof useFeedback>["pageDetails"]>;
+
+  function TakeDetails({ onTaken }: { onTaken: (details: Details) => void }) {
+    const { pageDetails } = useFeedback();
+    return (
+      <button type="button" onClick={() => onTaken(pageDetails())}>
+        Take the details
+      </button>
+    );
+  }
+
+  it("are the page's details now, with the web's version", () => {
+    const onTaken = vi.fn();
+    render(
+      <FeedbackProvider webVersion="a4002ba">
+        <TakeDetails onTaken={onTaken} />
+      </FeedbackProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Take the details" }));
+
+    expect(onTaken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page: "/",
+        web_version: "a4002ba",
+        online: true,
+        failed_calls: [],
+      })
+    );
+  });
+
+  it("have no version outside the provider", () => {
+    const onTaken = vi.fn();
+    render(<TakeDetails onTaken={onTaken} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Take the details" }));
+
+    expect(onTaken).toHaveBeenCalledWith(
+      expect.objectContaining({ web_version: null })
+    );
+  });
+});

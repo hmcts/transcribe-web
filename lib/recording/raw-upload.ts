@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { getAuthConfig } from "@/lib/auth/config";
+import { isPreviewSignInEnabled } from "@/lib/auth/preview-mode";
 import { BackendApiError, UploadRefusedError } from "./api-client";
 import type { BackendAuthContext } from "./auth-utils";
 import type { UploadFile } from "./multipart";
@@ -91,11 +92,15 @@ export function backendFailed(err: unknown, error: string): NextResponse {
 
 /**
  * The 401 the proxy (proxy.ts) gives an /api/* request without a session,
- * for a route the proxy does not run on. Also refuses a session that no
- * longer yields a token, before any of the body is read.
+ * with login on or on a PR preview, for a route the proxy does not run on.
+ * Also refuses a session that no longer yields a token, before any of the
+ * body is read.
  */
 export function unauthenticated(auth: BackendAuthContext): NextResponse | null {
-  if (getAuthConfig().enabled && !auth.bearerToken) {
+  if (
+    (getAuthConfig().enabled || isPreviewSignInEnabled()) &&
+    !auth.bearerToken
+  ) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
   return null;

@@ -23,6 +23,9 @@ import { apiClient } from "@/lib/api-client";
  * problem, or send feedback, from inside BenchNotes. An API from before it
  * sends none: off.
  *
+ * DIAAT-531: `hearing_assistant` says whether a Judge can ask about a hearing.
+ * An API from before it sends none: off.
+ *
  * The deploy-time value (`NEXT_PUBLIC_DICTATION_ENABLED`, see
  * `isDictationEnabled` in lib/environment.ts) stays as the default: it is what
  * the app uses until the flags have loaded, and whenever they cannot be read
@@ -36,6 +39,7 @@ export interface RuntimeFlags {
   multi_day_hearings?: boolean;
   transcript_announcements?: boolean;
   feedback_reports?: boolean;
+  hearing_assistant?: boolean;
 }
 
 /** The body of `GET /api/flags` if it is the promised shape, else null. */
@@ -53,6 +57,7 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
     const announcements = (body as { transcript_announcements?: unknown })
       .transcript_announcements;
     const feedback = (body as { feedback_reports?: unknown }).feedback_reports;
+    const ask = (body as { hearing_assistant?: unknown }).hearing_assistant;
     return {
       dictation_enabled: (body as RuntimeFlags).dictation_enabled,
       ...(typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
@@ -65,6 +70,7 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
         ? { transcript_announcements: announcements }
         : {}),
       ...(typeof feedback === "boolean" ? { feedback_reports: feedback } : {}),
+      ...(typeof ask === "boolean" ? { hearing_assistant: ask } : {}),
     };
   }
   return null;

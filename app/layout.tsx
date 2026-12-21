@@ -72,7 +72,7 @@ export default async function RootLayout({
                     <TranscriptsProvider>
                       {/* DIAAT-461: the form to report an issue, and what the page is about. */}
                       <FeedbackProvider webVersion={appVersion()}>
-                        <div className="flex min-h-screen min-w-0 flex-col">
+                        <div className="flex min-h-screen min-w-0 flex-col pr-[var(--ask-width,0px)]">
                           <Header />
                           <div
                             className={cn("mx-auto flex w-full min-w-0 flex-1")}

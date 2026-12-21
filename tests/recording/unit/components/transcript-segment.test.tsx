@@ -2096,3 +2096,21 @@ describe("TranscriptSegment mark as announcement", () => {
     expect(onCorrect).toHaveBeenCalledWith(`${SEGMENT.text} Be seated.`);
   });
 });
+
+describe("TranscriptSegment from Ask (DIAAT-534)", () => {
+  it("is marked as the passage an answer in Ask went to", () => {
+    const { container } = render(
+      <TranscriptSegment segment={SEGMENT} fromAsk />
+    );
+
+    expect(screen.getByText("From Ask")).toBeDefined();
+    expect(container.firstElementChild?.className).toContain("ring-2");
+  });
+
+  it("isn't marked otherwise", () => {
+    const { container } = render(<TranscriptSegment segment={SEGMENT} />);
+
+    expect(screen.queryByText("From Ask")).toBeNull();
+    expect(container.firstElementChild?.className).not.toContain("ring-2");
+  });
+});

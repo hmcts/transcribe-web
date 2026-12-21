@@ -7,6 +7,7 @@ import {
   RuntimeFlagsProvider,
   useDictationEnabled,
   useFeedbackReports,
+  useHearingAssistant,
   useMultiDayHearings,
   useRecordingLimitSeconds,
   useTranscriptAnnouncements,
@@ -381,6 +382,74 @@ describe("the feedback_reports flag", () => {
       await fetch("/api/feedback", { method: "POST" });
 
       expect(await screen.findByText("reports off")).toBeTruthy();
+    } finally {
+      window.fetch = original;
+    }
+  });
+});
+
+describe("the hearing_assistant flag (DIAAT-531)", () => {
+  function AskProbe() {
+    return <p>{useHearingAssistant() ? "ask on" : "ask off"}</p>;
+  }
+
+  it("is read when the API sends it, and false when it does not or sends something else", () => {
+    expect(
+      parseRuntimeFlags({ dictation_enabled: true, hearing_assistant: true })
+    ).toEqual({ dictation_enabled: true, hearing_assistant: true });
+    for (const value of [undefined, "true", 1, null]) {
+      expect(
+        parseRuntimeFlags({ dictation_enabled: true, hearing_assistant: value })
+          ?.hearing_assistant
+      ).toBeUndefined();
+    }
+  });
+
+  it("is off until the flags load, then follows them", async () => {
+    request.mockResolvedValue({
+      data: { dictation_enabled: true, hearing_assistant: true },
+    });
+    render(
+      <RuntimeFlagsProvider>
+        <AskProbe />
+      </RuntimeFlagsProvider>
+    );
+    expect(screen.getByText("ask off")).toBeTruthy();
+    expect(await screen.findByText("ask on")).toBeTruthy();
+  });
+
+  it("is off where there is no provider", () => {
+    render(<AskProbe />);
+    expect(screen.getByText("ask off")).toBeTruthy();
+  });
+
+  it("is read again when a question is refused because it was switched off", async () => {
+    const original = window.fetch;
+    request.mockResolvedValueOnce({
+      data: { dictation_enabled: true, hearing_assistant: true },
+    });
+    window.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: "Ask about this hearing is switched off.",
+            code: "hearing_assistant_disabled",
+          }),
+          { status: 403 }
+        )
+    ) as typeof fetch;
+    try {
+      render(
+        <RuntimeFlagsProvider>
+          <AskProbe />
+        </RuntimeFlagsProvider>
+      );
+      expect(await screen.findByText("ask on")).toBeTruthy();
+
+      request.mockResolvedValue({ data: { dictation_enabled: true } });
+      await fetch("/api/hearings/h1/ask", { method: "POST" });
+
+      expect(await screen.findByText("ask off")).toBeTruthy();
     } finally {
       window.fetch = original;
     }
