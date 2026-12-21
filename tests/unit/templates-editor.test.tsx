@@ -826,6 +826,24 @@ describe("TemplatesEditor", () => {
     expect(within(fields).queryByText(/Hide title/)).toBeNull();
   });
 
+  it("does not send back a hide_label an older API still returns", async () => {
+    serve([
+      {
+        ...UPLOADED,
+        fields: [
+          { ...field("Reference"), hide_label: true } as TemplateField,
+          ...UPLOADED.fields.slice(1),
+        ],
+      },
+    ]);
+    const user = userEvent.setup();
+    const fields = await open(user);
+
+    await user.click(within(fields).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].fields[0]).not.toHaveProperty("hide_label");
+  });
+
   it("offers Other on a choice, and sends it only when set (DIAAT-526)", async () => {
     serve([UPLOADED]);
     const user = userEvent.setup();

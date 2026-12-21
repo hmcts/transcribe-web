@@ -1129,8 +1129,12 @@ function fieldToSave(
   const printing = f.type === "from_list" || listed;
   const kept = (value: string | null | undefined) =>
     value?.trim() ? value.trim() : undefined;
+  // Titles can no longer be hidden: an older API's hide_label is not sent back.
+  const { hide_label: _removed, ...field } = f as TemplateField & {
+    hide_label?: unknown;
+  };
   return {
-    ...f,
+    ...field,
     options: choice && !listed ? lines(ownValue(optionText, f.tag) ?? "") : [],
     source: null,
     // BenchNotes fills it: the judge is never asked.
