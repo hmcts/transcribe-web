@@ -15,8 +15,19 @@ import { toast } from "sonner";
 import { SettingHistory } from "@/components/admin/setting-history";
 import { SignOffFields } from "@/components/admin/sign-off";
 import { TemplatePreview } from "@/components/admin/template-preview";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,6 +71,7 @@ import {
   fetchTemplates,
   isAsked,
   LIST_TYPES,
+  MAX_OPTION_LENGTH,
   ownValue,
   PRINT_AS,
   type PrintAs,
@@ -118,7 +130,14 @@ const IDLE: EditorState = { busy: false, unsaved: false };
 const byName = (a: AdminTemplate, b: AdminTemplate) =>
   a.name.localeCompare(b.name);
 
-export function TemplatesEditor({ code }: { code: string }) {
+export function TemplatesEditor({
+  code,
+  jurisdictionName,
+}: {
+  code: string;
+  /** The jurisdiction's name, for the delete confirmation (DIAAT-528); its code if absent. */
+  jurisdictionName?: string;
+}) {
   const [templates, setTemplates] = useState<AdminTemplate[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [editor, setEditor] = useState<EditorState>(IDLE);
@@ -371,6 +390,7 @@ export function TemplatesEditor({ code }: { code: string }) {
         <TemplateFieldsEditor
           key={`${current.id}:${current.version}`}
           code={code}
+          jurisdictionName={jurisdictionName || code}
           template={current}
           lists={lists}
           listsReady={listsReady}
@@ -422,6 +442,7 @@ export function TemplatesEditor({ code }: { code: string }) {
 function TemplateFieldsEditor({
   code,
   template,
+  jurisdictionName,
   lists,
   listsReady,
   locked,
@@ -433,6 +454,7 @@ function TemplateFieldsEditor({
 }: {
   code: string;
   template: AdminTemplate;
+  jurisdictionName: string;
   lists: TemplateContentList[];
   /** Whether the lists have loaded: until then a list a field names is not missing. */
   listsReady: boolean;
@@ -936,24 +958,19 @@ function TemplateFieldsEditor({
             <Upload className="mr-1 h-4 w-4" aria-hidden />
             Upload a new file
           </Button>
-          {confirmDelete ? (
-            <Button
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void remove()}
-            >
-              Confirm delete
-            </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setConfirmDelete(true)}
-            >
-              <Trash2 className="mr-1 h-4 w-4" aria-hidden />
-              Delete template
-            </Button>
-          )}
+          <DeleteTemplateDialog
+            disabled={busy}
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            name={template.name}
+            jurisdictionName={jurisdictionName}
+            savedStage={template.stage}
+            chosenStage={stage}
+            onConfirm={() => {
+              setConfirmDelete(false);
+              void remove();
+            }}
+          />
         </div>
       </fieldset>
 
@@ -1129,6 +1146,7 @@ function fieldToSave(
     required: isAsked(f.type) ? f.required : false,
     prefill: f.type === "text" && f.prefill ? f.prefill : undefined,
     hide_label: isAsked(f.type) && f.hide_label ? true : undefined,
+    other: choice && f.other ? true : undefined,
     rules: f.type === "written" ? (f.rules ?? []) : undefined,
     content_list: listed ? f.content_list : undefined,
     question: f.type === "from_list" ? (f.question ?? "") : undefined,
@@ -1190,6 +1208,12 @@ function FieldConfiguration({
   const hintId = useId();
   if (LIST_TYPES.includes(field.type)) {
     const list = lists.find((l) => l.id === field.content_list);
+    // DIAAT-525: numbered as saved (blank lines left out), and counted as the API
+    // counts them: in characters (code points), not UTF-16 units.
+    const tooLong = lines(options).flatMap((option, index) => {
+      const length = Array.from(option).length;
+      return length > MAX_OPTION_LENGTH ? [{ number: index + 1, length }] : [];
+    });
     return (
       <div className="space-y-2">
         <div className="space-y-1">
@@ -1256,19 +1280,58 @@ function FieldConfiguration({
           <>
             <Textarea
               aria-label={`Options for ${name}`}
-              aria-describedby={hintId}
+              aria-describedby={
+                tooLong.length > 0 ? `${hintId} ${hintId}-long` : hintId
+              }
+              aria-invalid={tooLong.length > 0 || undefined}
               rows={Math.min(8, Math.max(3, options.split("\n").length))}
               value={options}
               onChange={(e) => onOptions(e.target.value)}
             />
             <span id={hintId} className="block text-xs text-muted-foreground">
-              One option per line, in order.
+              One option per line, in order, each up to {MAX_OPTION_LENGTH}{" "}
+              characters.
             </span>
+            {tooLong.length > 0 && (
+              <ul
+                id={`${hintId}-long`}
+                className="space-y-0.5 text-xs font-medium text-red-600 dark:text-red-400"
+              >
+                {tooLong.map(({ number, length }) => (
+                  <li key={number}>
+                    Option {number} is {length} characters: an option can be up
+                    to {MAX_OPTION_LENGTH}.
+                  </li>
+                ))}
+              </ul>
+            )}
             {field.type === "multi_select" && (
               <PrintAsSelect name={name} field={field} onChange={onChange} />
             )}
           </>
         )}
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id={`${hintId}-other`}
+            checked={!!field.other}
+            onCheckedChange={(value) =>
+              onChange({ other: value === true || undefined })
+            }
+            aria-describedby={`${hintId}-other-hint`}
+          />
+          <div className="space-y-0.5">
+            <Label htmlFor={`${hintId}-other`} className="text-xs font-normal">
+              Offer “Other” <span className="sr-only">for {name}</span>
+            </Label>
+            <span
+              id={`${hintId}-other-hint`}
+              className="block text-xs text-muted-foreground"
+            >
+              The judge types their own answer, printed after the options
+              chosen.
+            </span>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1824,5 +1887,91 @@ function AnswerRules({
         Add a paragraph
       </Button>
     </div>
+  );
+}
+
+/**
+ * DIAAT-528: deleting a template. Only a draft can be deleted (as saved: the API checks
+ * the same): one judges can choose, live or in test, is told it must be moved to draft
+ * first. A draft is deleted only once the admin confirms, told which template and which
+ * jurisdiction.
+ */
+function DeleteTemplateDialog({
+  disabled,
+  open,
+  onOpenChange,
+  name,
+  jurisdictionName,
+  savedStage,
+  chosenStage,
+  onConfirm,
+}: {
+  /** A save, a new file or a delete is under way. */
+  disabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  name: string;
+  jurisdictionName: string;
+  /** Its stage as saved: what decides whether it can be deleted. */
+  savedStage: TemplateStage;
+  /** The stage chosen in the editor, perhaps not saved yet. */
+  chosenStage: TemplateStage;
+  onConfirm: () => void;
+}) {
+  const deletable = savedStage === "draft";
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {/* Its trigger: closing the dialog (Cancel, OK, Escape) returns focus to it. */}
+      <AlertDialogTrigger asChild>
+        <Button variant="ghost" disabled={disabled}>
+          <Trash2 className="mr-1 h-4 w-4" aria-hidden />
+          Delete template
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        {deletable ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Permanently delete this template?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                You&rsquo;re about to permanently delete &lsquo;{name}&rsquo;
+                from the {jurisdictionName} jurisdiction. Are you sure you want
+                to continue?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                className={buttonVariants({ variant: "destructive" })}
+                onClick={onConfirm}
+              >
+                Permanently Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        ) : (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                This template cannot be deleted
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {savedStage === "live"
+                  ? "This template is currently live and cannot be deleted."
+                  : "This template is in test, so its test group can choose it, and cannot be deleted."}{" "}
+                {chosenStage === "draft"
+                  ? "You have changed its status to Draft: save it, then delete it."
+                  : "Please change its status to Draft before attempting to delete it."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>OK</AlertDialogCancel>
+            </AlertDialogFooter>
+          </>
+        )}
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
