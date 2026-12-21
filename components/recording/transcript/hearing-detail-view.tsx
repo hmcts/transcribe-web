@@ -658,6 +658,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       day.id === activeDay.id &&
       audioAvailable &&
       pendingSeekRef.current === null;
+    // No player until the day's transcript loads: it starts from here then.
+    if (!audio) pendingSeekRef.current = source.startTime;
     selectDay(day.id, source.startTime, play);
     if (playNow && audio) {
       playOnLoadRef.current = false;

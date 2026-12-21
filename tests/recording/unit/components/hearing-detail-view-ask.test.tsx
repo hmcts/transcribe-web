@@ -139,6 +139,32 @@ async function followUp(question: string) {
     .closest("section") as HTMLElement;
 }
 
+function withoutTranscript(id: string): TranscriptionJob {
+  return {
+    ...job(id),
+    segments: undefined,
+    accuracy: undefined,
+    lowConfidenceSegments: undefined,
+  };
+}
+
+function transcriptLater(id: string): () => Promise<void> {
+  let land: () => void = () => undefined;
+  const landed = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/ask")) return answer();
+    await landed;
+    return {
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ job: job(id) }),
+    };
+  });
+  return () => act(async () => land());
+}
+
 const asked = () =>
   fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/ask"));
 
@@ -280,6 +306,65 @@ describe("Ask on a hearing's page", () => {
     } finally {
       audio.restore();
     }
+  });
+
+  it("plays from a passage asked for before a one-day hearing's transcript has loaded", async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [2]."],
+        [apiSource(2, { segment_id: "day-1-s2", start_time: 20 })]
+      );
+    const land = transcriptLater("day-1");
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView
+          initialHearing={hearingOf([withoutTranscript("day-1")])}
+        />
+      );
+      await askAbout("What was answered?");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:20 (source 1)" })
+      );
+      await land();
+      loadAudio(container);
+
+      expect(audioOf(container).currentTime).toBe(20);
+      expect(audio.playing(audioOf(container))).toBe(true);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("goes to the latest passage asked for while that day's transcript loads", async () => {
+    const onDay2 = { day_id: "day-2", speaker: "Appellant" };
+    answer = () =>
+      answerResponse(
+        ["Opened [1], then answered [2]."],
+        [
+          apiSource(1, { ...onDay2, segment_id: "day-2-s1", start_time: 3 }),
+          apiSource(2, { ...onDay2, segment_id: "day-2-s2", start_time: 20 }),
+        ]
+      );
+    const land = transcriptLater("day-2");
+    const { container } = render(
+      <HearingDetailView
+        initialHearing={hearingOf([job("day-1"), withoutTranscript("day-2")])}
+      />
+    );
+    await askAbout("What was said?");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:03 (source 1)" })
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to passage at 0:20 (source 2)" })
+    );
+    await land();
+    loadAudio(container);
+
+    expect(audioOf(container).currentTime).toBe(20);
   });
 
   it("marks the passage that holds a cited time when the cited one has since been combined into another", async () => {
