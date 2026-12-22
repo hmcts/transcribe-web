@@ -103,6 +103,17 @@ const ACTION_FAILED = "That change could not be saved. Try again.";
 const PART_MARKED =
   "Only some of the announcements were marked as speech: the rest could not be saved. Try again.";
 
+// timeupdate comes about every 250 ms, too late to stop on a passage's last
+// word, so its end is timed.
+const TIME_THE_STOP_WITHIN_SECONDS = 0.3;
+const STOP_NOW_WITHIN_SECONDS = 0.05;
+
+interface AskPassage {
+  dayId: string;
+  segmentId: string;
+  time: number;
+}
+
 // Persists the reader's audio/transcript sync-highlight preference (DIAAT-246)
 // across visits and page reloads.
 const SYNC_HIGHLIGHT_STORAGE_KEY = "batch:syncHighlight";
@@ -127,6 +138,17 @@ function startPlaying(audio: HTMLAudioElement) {
 // "needs review" list even under an env override.
 function highlightThresholdOf(day: HearingDay) {
   return day.accuracy ? day.accuracy.confidenceThreshold / 100 : undefined;
+}
+
+// Combined into another section since, a passage is in the one that holds its time.
+function segmentOf(segments: Segment[], passage: AskPassage) {
+  return (
+    segments.find((s) => s.id === passage.segmentId) ??
+    segments.find(
+      (s) =>
+        passage.time >= s.startTime && passage.time < s.startTime + s.duration
+    )
+  );
 }
 
 /**
@@ -335,6 +357,8 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   // And whether to play from there, as the player was playing when the judge
   // went to a result on that day.
   const playOnLoadRef = useRef(false);
+  const askPassageRef = useRef<AskPassage | null>(null);
+  const askStopTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
@@ -382,7 +406,34 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     audioElRef.current = el;
     if (!el) return;
 
-    const onTimeUpdate = () => setPosition(el.currentTime);
+    const stopAtAskPassageEnd = () => {
+      clearTimeout(askStopTimerRef.current);
+      const passage = askPassageRef.current;
+      if (!passage || el.paused || pendingSeekRef.current !== null) return;
+      const day = hearingRef.current.days.find((d) => d.id === passage.dayId);
+      const segment =
+        day && hasTranscript(day)
+          ? segmentOf(day.segments, passage)
+          : undefined;
+      if (!segment || !(segment.duration > 0)) return;
+      const secondsLeft =
+        (segment.startTime + segment.duration - el.currentTime) /
+        (el.playbackRate || 1);
+      if (secondsLeft > TIME_THE_STOP_WITHIN_SECONDS) return;
+      if (secondsLeft > STOP_NOW_WITHIN_SECONDS) {
+        askStopTimerRef.current = setTimeout(
+          stopAtAskPassageEnd,
+          secondsLeft * 1000
+        );
+        return;
+      }
+      askPassageRef.current = null;
+      el.pause();
+    };
+    const onTimeUpdate = () => {
+      setPosition(el.currentTime);
+      stopAtAskPassageEnd();
+    };
     const onLoadedMetadata = () => {
       setAudioDuration(el.duration);
       const pending = pendingSeekRef.current;
@@ -414,6 +465,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     el.addEventListener("error", onError);
 
     audioCleanupRef.current = () => {
+      clearTimeout(askStopTimerRef.current);
       el.removeEventListener("timeupdate", onTimeUpdate);
       el.removeEventListener("loadedmetadata", onLoadedMetadata);
       el.removeEventListener("play", onPlay);
@@ -437,6 +489,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const seekTo = (time: number) => {
     const audio = audioElRef.current;
     if (!audio) return;
+    askPassageRef.current = null;
     setPosition(time);
     // The day's audio has not loaded yet: the latest seek waits for it.
     if (pendingSeekRef.current !== null) {
@@ -458,6 +511,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       }
       return;
     }
+    askPassageRef.current = null;
     audioElRef.current?.pause();
     pendingSeekRef.current = time;
     playOnLoadRef.current = playOn;
@@ -652,11 +706,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     setMarkToShow((count) => count + 1);
   };
 
-  const [askMark, setAskMark] = useState<{
-    dayId: string;
-    segmentId: string;
-    time: number;
-  } | null>(null);
+  const [askMark, setAskMark] = useState<AskPassage | null>(null);
   const showAskPassage = (source: AskSource, play: boolean): ShownPassage => {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
     if (!day) return null;
@@ -673,17 +723,20 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     // No player until the day's transcript loads: it starts from here then.
     if (!audio) pendingSeekRef.current = source.startTime;
     selectDay(day.id, source.startTime, play);
+    const passage = {
+      dayId: day.id,
+      segmentId: source.segmentId,
+      time: source.startTime,
+    };
+    const plays = play && day.id !== audioFailedDayId;
+    askPassageRef.current = plays ? passage : null;
     if (playNow && audio) {
       playOnLoadRef.current = false;
       startPlaying(audio);
     }
     askJumpPending.current = true;
-    setAskMark({
-      dayId: day.id,
-      segmentId: source.segmentId,
-      time: source.startTime,
-    });
-    return play && day.id !== audioFailedDayId ? "playing" : "showing";
+    setAskMark(passage);
+    return plays ? "playing" : "showing";
   };
   const askReplyTo = (source: AskSource): AskSource | "loading" | null => {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
@@ -737,13 +790,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     if (!askMark) return null;
     const day = days.find((d) => d.id === askMark.dayId);
     if (!day || !hasTranscript(day)) return null;
-    // Combined into another section since, it's in the one that holds its time.
-    const segment =
-      day.segments.find((s) => s.id === askMark.segmentId) ??
-      day.segments.find(
-        (s) =>
-          askMark.time >= s.startTime && askMark.time < s.startTime + s.duration
-      );
+    const segment = segmentOf(day.segments, askMark);
     return segment ? rowIdOf(day.segments, segment) : null;
   })();
   useEffect(() => {
