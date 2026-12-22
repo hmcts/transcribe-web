@@ -342,6 +342,323 @@ describe("Ask on a hearing's page", () => {
     }
   });
 
+  it.each([
+    {
+      way: "Play on a source",
+      play: async () => {
+        await askAbout("What was opened?");
+        fireEvent.click(
+          screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+        );
+      },
+      end: 8,
+    },
+    {
+      way: 'a question starting "play"',
+      play: () => askAbout("Play the opening"),
+      end: 8,
+    },
+    {
+      way: '"play that"',
+      play: async () => {
+        await askAbout("What was opened?");
+        await followUp("play that");
+      },
+      end: 8,
+    },
+    {
+      way: '"play his answer"',
+      play: async () => {
+        await askAbout("What was opened?");
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Go to passage at 0:03 (source 1)",
+          })
+        );
+        await followUp("Play his answer");
+      },
+      end: 25,
+    },
+  ])("plays just the passage for $way, then stops", async ({ play, end }) => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await play();
+      const player = audioOf(container);
+      await waitFor(() => expect(audio.playing(player)).toBe(true));
+
+      player.currentTime = end - 1;
+      fireEvent(player, new Event("timeupdate"));
+      expect(audio.playing(player)).toBe(true);
+      player.currentTime = end;
+      fireEvent(player, new Event("timeupdate"));
+
+      expect(audio.playing(player)).toBe(false);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("plays just a passage of another day once that day's audio loads, then stops", async () => {
+    answer = () =>
+      answerResponse(
+        ["Answered [2]."],
+        [
+          apiSource(2, {
+            day_id: "day-2",
+            segment_id: "day-2-s2",
+            start_time: 20,
+          }),
+        ]
+      );
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was answered?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:20 (source 1)" })
+      );
+      loadAudio(container);
+      const player = audioOf(container);
+      await waitFor(() => expect(audio.playing(player)).toBe(true));
+
+      player.currentTime = 25;
+      fireEvent(player, new Event("timeupdate"));
+
+      expect(audio.playing(player)).toBe(false);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("stops at the passage's end after the judge pauses it and plays it again", async () => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
+      const player = audioOf(container);
+      expect(audio.playing(player)).toBe(true);
+
+      player.currentTime = 8;
+      fireEvent(player, new Event("timeupdate"));
+
+      expect(audio.playing(player)).toBe(false);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it.each([
+    [
+      "skips on in the player",
+      () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Skip forward 10 seconds" })
+        ),
+    ],
+    [
+      "goes to another place in the transcript",
+      () =>
+        fireEvent.click(
+          within(rowOf("day-1-s2")).getByRole("button", { name: "0:20" })
+        ),
+    ],
+    [
+      "goes to the passage from Ask without playing it",
+      () =>
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Go to passage at 0:03 (source 1)",
+          })
+        ),
+    ],
+  ])("plays on past the passage once the judge %s", async (_, move) => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+
+      move();
+      const player = audioOf(container);
+      player.currentTime = 8;
+      fireEvent(player, new Event("timeupdate"));
+
+      expect(audio.playing(player)).toBe(true);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("stops when the passage ends, not at the next timeupdate after it", async () => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+      vi.useFakeTimers();
+      const player = audioOf(container);
+
+      player.currentTime = 7.8;
+      fireEvent(player, new Event("timeupdate"));
+      expect(audio.playing(player)).toBe(true);
+      player.currentTime = 8;
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(audio.playing(player)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      audio.restore();
+    }
+  });
+
+  it("times the stop in the time the judge hears at a faster speed", async () => {
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView initialHearing={TWO_DAYS()} />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+      fireEvent.change(
+        screen.getByRole("combobox", { name: "Playback speed" }),
+        { target: { value: "2" } }
+      );
+      vi.useFakeTimers();
+      const player = audioOf(container);
+
+      player.currentTime = 7.5;
+      fireEvent(player, new Event("timeupdate"));
+      player.currentTime = 8;
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+
+      expect(audio.playing(player)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      audio.restore();
+    }
+  });
+
+  it.each([
+    [
+      "still stops at the passage's end when the judge picks its day to show while it loads",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+          target: { value: "day-2" },
+        }),
+      { from: 3, end: 8, stops: true },
+    ],
+    [
+      "plays on from another passage the judge goes to while the day loads",
+      () =>
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Go to passage at 0:20 (source 2)",
+          })
+        ),
+      { from: 20, end: 25, stops: false },
+    ],
+  ])("%s", async (_, move, { from, end, stops }) => {
+    const onDay2 = { day_id: "day-2", speaker: "Appellant" };
+    answer = () =>
+      answerResponse(
+        ["Opened [1], then answered [2]."],
+        [
+          apiSource(1, { ...onDay2, segment_id: "day-2-s1", start_time: 3 }),
+          apiSource(2, { ...onDay2, segment_id: "day-2-s2", start_time: 20 }),
+        ]
+      );
+    const land = transcriptLater("day-2");
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView
+          initialHearing={hearingOf([job("day-1"), withoutTranscript("day-2")])}
+        />
+      );
+      loadAudio(container);
+      await askAbout("What was said?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+
+      move();
+      await land();
+      loadAudio(container);
+      const player = audioOf(container);
+      expect(player.currentTime).toBe(from);
+      await waitFor(() => expect(audio.playing(player)).toBe(true));
+      player.currentTime = end;
+      fireEvent(player, new Event("timeupdate"));
+
+      expect(audio.playing(player)).toBe(!stops);
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it.each([
+    Number.NaN,
+    0,
+  ])("plays on from a passage with no end to stop at (a length of %s)", async (duration) => {
+    const day = job("day-1");
+    const [opened, answered] = day.segments ?? [];
+    const audio = playAudio();
+    try {
+      const { container } = render(
+        <HearingDetailView
+          initialHearing={hearingOf([
+            { ...day, segments: [{ ...opened, duration }, answered] },
+          ])}
+        />
+      );
+      loadAudio(container);
+      await askAbout("What was opened?");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play from 0:03 (source 1)" })
+      );
+      const player = audioOf(container);
+
+      player.currentTime = 4;
+      fireEvent(player, new Event("timeupdate"));
+
+      expect(audio.playing(player)).toBe(true);
+    } finally {
+      audio.restore();
+    }
+  });
+
   it("goes to the latest passage asked for while that day's transcript loads", async () => {
     const onDay2 = { day_id: "day-2", speaker: "Appellant" };
     answer = () =>
