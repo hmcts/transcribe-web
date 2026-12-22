@@ -38,6 +38,7 @@ import { diagnoseLowConfidenceWord } from "@/lib/recording/alternatives";
 import {
   buildRuns,
   drawsWords,
+  hasUnsureWords,
   type Run,
   shownOffsets,
 } from "@/lib/recording/display-runs";
@@ -60,7 +61,7 @@ import {
 // words, purely from acoustic/language-model uncertainty rather than a real
 // error — highlighting at 0.85 buried genuine issues in that noise. 0.65
 // keeps highlighting meaningful without overwhelming reviewers (DIAAT-235).
-const LOW_CONFIDENCE_THRESHOLD = 0.65;
+export const LOW_CONFIDENCE_THRESHOLD = 0.65;
 
 type WordList = NonNullable<TranscriptSegmentType["words"]>;
 type WordCorrectionList = NonNullable<TranscriptSegmentType["wordCorrections"]>;
@@ -988,24 +989,10 @@ export function TranscriptSegment({
   // applies suppressHighlighting when accepted (so an accepted segment yields
   // no low-confidence runs). A whole-segment rewrite (correctedText) replaces
   // the per-word view entirely, so there's nothing to highlight then.
-  const hasRemainingLowConfidenceHighlights = useMemo(() => {
-    if (segment.correctedText !== undefined || !segment.words) return false;
-    const tokens = alignWordsToDisplayTokens(segment.text, segment.words);
-    const runs = buildRuns(
-      tokens,
-      segment.wordCorrections,
-      lowConfidenceThreshold,
-      accepted
-    );
-    return runs.some((r) => r.kind === "original" && r.lowConfidence);
-  }, [
-    segment.text,
-    segment.words,
-    segment.wordCorrections,
-    segment.correctedText,
-    lowConfidenceThreshold,
-    accepted,
-  ]);
+  const hasRemainingLowConfidenceHighlights = useMemo(
+    () => hasUnsureWords(segment, lowConfidenceThreshold),
+    [segment, lowConfidenceThreshold]
+  );
   // Offer "accept as-is" while un-reviewed low-confidence highlights remain, so
   // a clerk can bulk-accept the rest of a section after correcting some of its
   // words (DIAAT-229 follow-up). It's hidden only when nothing is left to

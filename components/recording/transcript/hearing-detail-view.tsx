@@ -28,7 +28,10 @@ import {
   type SearchProblem,
   TranscriptSearch,
 } from "@/components/recording/transcript/transcript-search";
-import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
+import {
+  LOW_CONFIDENCE_THRESHOLD,
+  TranscriptSegment,
+} from "@/components/recording/transcript/transcript-segment";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { useTranscriptSearch } from "@/hooks/use-transcript-search";
 import { probeForRefusal } from "@/lib/access/refusals";
@@ -47,7 +50,7 @@ import {
   recordingFetch,
   withTabJurisdiction,
 } from "@/lib/recording/browser-fetch";
-import { shownPieces } from "@/lib/recording/display-runs";
+import { hasUnsureWords, shownPieces } from "@/lib/recording/display-runs";
 import { formatHearingDate } from "@/lib/recording/hearing-date";
 import {
   ALL_DAYS,
@@ -117,6 +120,13 @@ function startPlaying(audio: HTMLAudioElement) {
   audio.play().catch((err) => {
     console.warn("Audio playback failed to start", err);
   });
+}
+
+// Backend threshold is a 0-100 percent; the per-word highlight compares
+// against a 0-1 ratio. Keep them in sync so highlights match the backend
+// "needs review" list even under an env override.
+function highlightThresholdOf(day: HearingDay) {
+  return day.accuracy ? day.accuracy.confidenceThreshold / 100 : undefined;
 }
 
 /**
@@ -709,10 +719,14 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         .map((piece) => piece.text)
         .join(" "),
       checkWords:
-        day.lowConfidenceSegments?.some(
+        hasUnsureWords(
+          reply,
+          highlightThresholdOf(day) ?? LOW_CONFIDENCE_THRESHOLD
+        ) ||
+        (day.lowConfidenceSegments ?? []).some(
           (item) =>
             item.startTime === reply.startTime && item.speaker === reply.speaker
-        ) ?? false,
+        ),
     };
   };
   const forgetAskPassage = () => {
@@ -1356,12 +1370,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       day.segments.reduce((m, s) => m + (s.correctionHistory?.length ?? 0), 0),
     0
   );
-
-  // Backend threshold is a 0-100 percent; the per-word highlight compares
-  // against a 0-1 ratio. Keep them in sync so highlights match the backend
-  // "needs review" list even under an env override.
-  const highlightThresholdOf = (day: HearingDay) =>
-    day.accuracy ? day.accuracy.confidenceThreshold / 100 : undefined;
 
   // Whether the transcript actually renders at least one low-confidence
   // highlight, mirroring TranscriptSegment's own gating: a segment only

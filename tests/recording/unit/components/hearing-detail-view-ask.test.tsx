@@ -799,15 +799,19 @@ describe("Ask on a hearing's page", () => {
     }
   });
 
-  it("doesn't say an answer has words to check when the page doesn't, as once they're corrected or accepted", async () => {
+  it.each([
+    false,
+    true,
+  ])("says an answer has words to check while the page underlines one, until it's accepted (%s)", async (accepted) => {
     const hearing = TWO_DAYS();
     hearing.days[0].segments = hearing.days[0].segments?.map((segment) =>
       segment.id === "day-1-s2"
         ? {
             ...segment,
             words: [
-              { text: "Answered", startTime: 20, endTime: 21, confidence: 0.5 },
+              { text: "answered", startTime: 20, endTime: 21, confidence: 0.5 },
             ],
+            accepted,
           }
         : segment
     );
@@ -823,7 +827,7 @@ describe("Ask on a hearing's page", () => {
       const followed = await followUp("Play his answer");
 
       expect(followed.textContent).toContain("Answered on day-1.");
-      expect(followed.textContent).not.toContain("Check words");
+      expect(followed.textContent?.includes("Check words")).toBe(!accepted);
     } finally {
       audio.restore();
     }

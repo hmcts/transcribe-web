@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildRuns,
   drawsWords,
+  hasUnsureWords,
   shownPieces,
 } from "@/lib/recording/display-runs";
 import type { TranscriptSegment, Word } from "@/lib/recording/types";
@@ -89,6 +90,31 @@ describe("drawsWords", () => {
       drawsWords(section({ words: wordsOf("a b"), correctedText: "" }))
     ).toBe(false);
     expect(drawsWords(section({}))).toBe(false);
+  });
+});
+
+describe("hasUnsureWords", () => {
+  const unsure = section({
+    text: "The claim was adjourned",
+    words: wordsOf("The claim was adjourned", [0.9, 0.3]),
+  });
+
+  it.each([
+    ["one below the threshold", unsure, true],
+    ["one at the threshold", { ...unsure, words: wordsOf("a", [0.65]) }, false],
+    [
+      "one corrected since",
+      {
+        ...unsure,
+        wordCorrections: [{ startWordIndex: 1, endWordIndex: 1, text: "case" }],
+      },
+      false,
+    ],
+    ["an accepted section", { ...unsure, accepted: true }, false],
+    ["a retyped section", { ...unsure, correctedText: "The case" }, false],
+    ["a section without word times", section({ confidence: 0.3 }), false],
+  ])("%s", (_, segment, expected) => {
+    expect(hasUnsureWords(segment, 0.65)).toBe(expected);
   });
 });
 
