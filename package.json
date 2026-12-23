@@ -180,6 +180,7 @@
   },
   "resolutions": {
     "postcss-selector-parser@npm:6.0.10": "npm:6.1.5",
-    "@opentelemetry/instrumentation-http@npm:^0.221.0": "npm:0.222.0"
+    "@opentelemetry/instrumentation-http@npm:^0.221.0": "npm:0.222.0",
+    "domutils@npm:^3.2.2": "npm:4.1.2"
   }
 }
