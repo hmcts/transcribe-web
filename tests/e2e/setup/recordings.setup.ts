@@ -7,8 +7,7 @@ import {
 import {
   RECORDINGS,
   RECORDINGS_FILE,
-  recordingFileName,
-  uploadRecording,
+  uploadHearing,
   waitForTranscript,
 } from "../support/recordings";
 
@@ -18,19 +17,14 @@ setup(
     setup.skip(!previewSignInOffered(), NEEDS_PREVIEW_SIGN_IN);
     setup.setTimeout(5 * 60_000);
 
-    const ids = Object.fromEntries(
-      await Promise.all(
-        RECORDINGS.map(
-          async (name) =>
-            [
-              name,
-              await uploadRecording(request, recordingFileName(name)),
-            ] as const
-        )
-      )
+    const hearings = await Promise.all(
+      RECORDINGS.map((name) => uploadHearing(request, name))
     );
     await Promise.all(
-      Object.values(ids).map((id) => waitForTranscript(request, id))
+      hearings.flat().map((id) => waitForTranscript(request, id))
+    );
+    const ids = Object.fromEntries(
+      RECORDINGS.map((name, index) => [name, hearings[index][0]])
     );
     writeFileSync(RECORDINGS_FILE, `${JSON.stringify(ids, null, 2)}\n`);
   }
