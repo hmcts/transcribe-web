@@ -8570,8 +8570,8 @@ __metadata:
   linkType: hard
 
 "markdown-to-jsx@npm:^9.7.15":
-  version: 9.10.4
-  resolution: "markdown-to-jsx@npm:9.10.4"
+  version: 9.12.0
+  resolution: "markdown-to-jsx@npm:9.12.0"
   peerDependencies:
     react: ">= 16.0.0"
     solid-js: ">=1.0.0"
@@ -8585,7 +8585,7 @@ __metadata:
       optional: true
     vue:
       optional: true
-  checksum: 10/d48a47e2a41234de3dcd4bdc3701e60a17e3e5bc4bebb5342de432c0190b6e2e6a7231f9ec0596349dae2bccebeaaa330cba0adf93a8e2301dacc2a71d5b1546
+  checksum: 10/ad57f87f2289734c06a1e7c680c41126443b7b3ef4117a77cbcf849527ed7b45e328ec5b7faaa19925f165c4c7f98bf910c7581c4fd60922a2c709ac21ee0e62
   languageName: node
   linkType: hard
 
