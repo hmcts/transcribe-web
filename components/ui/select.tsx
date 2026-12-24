@@ -7,9 +7,28 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import * as React from "react";
 
+import { FIELD_CONTROL } from "@/components/ui/field-control";
 import { cn } from "@/lib/utils";
 
-const Select = SelectPrimitive.Root;
+/**
+ * Radix keeps a hidden native select for the browser's autofill. When a value is given before that
+ * select has the value's option (saved answers put back as a page opens), the browser reports ""
+ * and Radix passes it on as the person's choice: the saved answer was wiped, then saved as blank.
+ * No item may have the value "" (Radix throws), so "" is never a choice and is not passed on.
+ */
+function Select({
+  onValueChange,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Root>) {
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      onValueChange={(value) => {
+        if (value !== "") onValueChange?.(value);
+      }}
+    />
+  );
+}
 
 const SelectGroup = SelectPrimitive.Group;
 
@@ -22,7 +41,8 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:block [&>span]:w-full [&>span]:line-clamp-1 [&>span]:text-left",
+      FIELD_CONTROL,
+      "items-center justify-between [&>span]:block [&>span]:w-full [&>span]:line-clamp-1 [&>span]:text-left",
       className
     )}
     {...props}

@@ -177,6 +177,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@axe-core/playwright@npm:4.14.1":
+  version: 4.14.1
+  resolution: "@axe-core/playwright@npm:4.14.1"
+  dependencies:
+    axe-core: "npm:~4.14.1"
+  peerDependencies:
+    playwright-core: ">= 1.0.0"
+  checksum: 10/44ee307625f0ccb70678e2fe55f140e14434535319d0744fd4e79f2ce67fd2ef6db9c230334ccf8f3c120087cdf7bff0d7e11056d5d6c8d76779e616de1cd1d1
+  languageName: node
+  linkType: hard
+
 "@azure-rest/core-client@npm:^2.5.2":
   version: 2.9.0
   resolution: "@azure-rest/core-client@npm:2.9.0"
@@ -5964,6 +5975,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"axe-core@npm:4.14.1, axe-core@npm:~4.14.1":
+  version: 4.14.1
+  resolution: "axe-core@npm:4.14.1"
+  checksum: 10/45c81d29170809bf48b0b34061f6f12bad27872695d3cbf83aacf7fe7d0d6c997214dff9c063c5e1ddc76e2de544da749eba518bc4c17494e79c56e93571888c
+  languageName: node
+  linkType: hard
+
 "axios@npm:*, axios@npm:^1.16.0, axios@npm:^1.20.0":
   version: 1.22.0
   resolution: "axios@npm:1.22.0"
@@ -6604,6 +6622,13 @@ __metadata:
     xml: "npm:^1.0.1"
     xml-js: "npm:^1.6.8"
   checksum: 10/58d9ad59644c4d1196cb8e8c8256a1e9c9d58113f263577b15ebfc5427dd98450d608001295cf0c71e9d3d33284399cd143920f425b828b7a7c9d5646d8c262f
+  languageName: node
+  linkType: hard
+
+"dom-accessibility-api@npm:0.7.1":
+  version: 0.7.1
+  resolution: "dom-accessibility-api@npm:0.7.1"
+  checksum: 10/a73267bd53a749bd82e1b4f244c6eda4610a7c1c9eb4a82fc489fca02e7a81974f45506c665790a945b1e612f7ce69e26c74e7e01423e3d716183caf395caf8b
   languageName: node
   linkType: hard
 
@@ -10924,20 +10949,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sonner@npm:^2.0.7":
-  version: 2.0.8
-  resolution: "sonner@npm:2.0.8"
-  peerDependencies:
-    "@types/react": ^18.0.0 || ^19.0.0
-    react: ^18.0.0 || ^19.0.0 || ^19.0.0-rc
-    react-dom: ^18.0.0 || ^19.0.0 || ^19.0.0-rc
-  peerDependenciesMeta:
-    "@types/react":
-      optional: true
-  checksum: 10/7e46018c5e73885a1de5cf9aaa546e57db4ac230e48a815e90483aa26c7a517874b7ee315033d233c8258843dbcfdd5b6acd4302c65e968cac4d933274f15208
-  languageName: node
-  linkType: hard
-
 "source-map-js@npm:^1.2.1, source-map-js@npm:^1.2.2":
   version: 1.2.2
   resolution: "source-map-js@npm:1.2.2"
@@ -11252,6 +11263,7 @@ __metadata:
   dependencies:
     "@assistant-ui/react": "npm:^0.14.0"
     "@assistant-ui/react-markdown": "npm:^0.14.0"
+    "@axe-core/playwright": "npm:4.14.1"
     "@azure/monitor-opentelemetry": "npm:^1.16.0"
     "@biomejs/biome": "npm:2.4.14"
     "@commitlint/cli": "npm:^21.0.0"
@@ -11320,6 +11332,7 @@ __metadata:
     "@vitejs/plugin-react": "npm:^6.0.1"
     "@vitest/coverage-v8": "npm:^4.1.12"
     autoprefixer: "npm:^10.5.0"
+    axe-core: "npm:4.14.1"
     axios: "npm:^1.16.0"
     class-variance-authority: "npm:^0.7.1"
     classnames: "npm:^2.5.1"
@@ -11327,6 +11340,7 @@ __metadata:
     cmdk: "npm:^1.1.1"
     date-fns: "npm:^4.1.0"
     docx: "npm:^9.6.1"
+    dom-accessibility-api: "npm:0.7.1"
     file-saver: "npm:^2.0.5"
     form-data: "npm:^4.0.5"
     formidable: "npm:^3.5.4"
@@ -11368,7 +11382,6 @@ __metadata:
     remark-stringify: "npm:^11.0.0"
     server-only: "npm:^0.0.1"
     sharp: "npm:^0.35.4"
-    sonner: "npm:^2.0.7"
     tailwind-merge: "npm:^3.5.0"
     tailwindcss: "npm:4.2.4"
     tailwindcss-animate: "npm:^1.0.7"

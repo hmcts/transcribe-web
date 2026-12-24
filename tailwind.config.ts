@@ -58,6 +58,24 @@ const config: ExtendedConfig = {
   				DEFAULT: 'hsl(var(--card))',
   				foreground: 'hsl(var(--card-foreground))'
   			},
+  			// DIAAT-547 redesign colours. Plain var() (the values are hex, not HSL triplets) and
+  			// defined only under `.bn`, so a class that uses one is inert while the flag is off.
+  			success: {
+  				DEFAULT: 'var(--bn-success)',
+  				soft: 'var(--bn-success-soft)'
+  			},
+  			warning: {
+  				DEFAULT: 'var(--bn-warning)',
+  				soft: 'var(--bn-warning-soft)'
+  			},
+  			danger: {
+  				DEFAULT: 'var(--bn-danger)',
+  				soft: 'var(--bn-danger-soft)',
+  				solid: 'var(--bn-danger-solid)'
+  			},
+  			rec: 'var(--bn-rec)',
+  			'accent-soft': 'var(--bn-accent-soft)',
+  			'accent-text': 'var(--bn-accent-text)',
   			sidebar: {
   				DEFAULT: 'hsl(var(--sidebar-background))',
   				foreground: 'hsl(var(--sidebar-foreground))',
@@ -68,6 +86,10 @@ const config: ExtendedConfig = {
   				'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
   				'accent-foreground': 'hsl(var(--sidebar-accent-foreground))'
   			}
+  		},
+  		fontFamily: {
+  			// The decision document view only (Charter first, then serif).
+  			doc: ['var(--bn-font-doc)']
   		},
   		borderRadius: {
   			lg: 'var(--radius)',

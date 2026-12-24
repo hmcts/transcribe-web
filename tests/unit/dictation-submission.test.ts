@@ -40,7 +40,8 @@ describe("the submission's content type on its way to the API", () => {
 
   it("is what the record page sends", ({ skip }) => {
     if (underMutationTesting) skip();
-    const page = read("app/record/page.tsx");
+    // The page's body moved to the dictation workspace (DIAAT-547, workspace-12).
+    const page = read("components/workspace/dictation/use-dictation.tsx");
     expect(page).toContain("fetch(SUBMISSION_PATH, {");
     expect(page).toContain('"Content-Type": SUBMISSION_CONTENT_TYPE');
     expect(page).not.toContain('fetch("/api/live-transcription/submission"');

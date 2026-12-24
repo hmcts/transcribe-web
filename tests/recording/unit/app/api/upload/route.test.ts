@@ -185,7 +185,6 @@ describe("POST /api/upload", () => {
       audio_duration_seconds: 9360.5,
       metadata: {
         case_reference: "PA/05217/2025",
-        tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
         audio_file_name: "PA_05217_2025.wav",
       },
     });
@@ -1075,7 +1074,6 @@ describe("POST /api/upload with a case reference", () => {
     expect(response.status).toBe(201);
     expect(submittedMetadata()).toEqual({
       case_reference: "Llys – 1234567/2024 (Ail)",
-      tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
       audio_file_name: "PA_05217_2025.wav",
     });
   });

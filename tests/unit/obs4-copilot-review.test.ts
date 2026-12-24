@@ -86,13 +86,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the speech demo owns its dictation journey", () => {
+describe("the record page owns its dictation journey", () => {
+  // /speech-demo (the other page that tracked its journey) is retired (DIAAT-553).
   it("tracks its page, so its session ends when the page is left", () => {
     const page = readFileSync(
-      join(__dirname, "..", "..", "app/speech-demo/page.tsx"),
+      join(
+        __dirname,
+        "..",
+        "..",
+        "components/workspace/dictation/use-dictation.tsx"
+      ),
       "utf8"
     );
-    expect(page).toContain("<DictationPageTracker />");
+    expect(page).toContain("useEffect(() => trackDictationPage(), [])");
   });
 });
 

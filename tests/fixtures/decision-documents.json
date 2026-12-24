@@ -1,0 +1,1513 @@
+{
+  "template_id": "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+  "hearing_ids": {
+    "complete": "7a1e0000-0000-4000-8000-000000000001",
+    "incomplete": "7a1e0000-0000-4000-8000-000000000002",
+    "issued": "7a1e0000-0000-4000-8000-000000000003",
+    "twoDay": "7a1e0000-0000-4000-8000-000000000004"
+  },
+  "complete": {
+    "template": {
+      "id": "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "name": "Decision and reasons",
+      "revision": "rev-4a1c",
+      "version_number": 4
+    },
+    "layout": [
+      {
+        "id": "n0",
+        "kind": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Decision and reasons"
+          }
+        ]
+      },
+      {
+        "id": "n1",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appeal reference: ",
+            "bold": true
+          },
+          {
+            "box": "CaseReference"
+          }
+        ]
+      },
+      {
+        "id": "n2",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appellant: ",
+            "bold": true
+          },
+          {
+            "box": "Appellant"
+          }
+        ]
+      },
+      {
+        "id": "n3",
+        "kind": "table",
+        "header_rows": 0,
+        "runs": [],
+        "rows": [
+          [
+            [
+              {
+                "id": "n3.r0.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Date of hearing",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r0.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "HearingDate"
+                  }
+                ]
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "id": "n3.r1.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Costs",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r1.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "Costs"
+                  }
+                ]
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "n4",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Legal issues"
+          }
+        ]
+      },
+      {
+        "id": "n5",
+        "kind": "paragraph",
+        "list": {
+          "level": 0
+        },
+        "runs": [
+          {
+            "box": "LegalIssues"
+          }
+        ]
+      },
+      {
+        "id": "n6",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n7",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n8",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n9",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n10",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n11",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n12",
+        "kind": "unsupported",
+        "runs": [
+          {
+            "text": "(image)"
+          }
+        ]
+      }
+    ],
+    "blocks": {
+      "CaseReference": {
+        "tag": "CaseReference",
+        "label": "Appeal reference",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appeal reference"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "PA/00123/2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Appellant": {
+        "tag": "Appellant",
+        "label": "Appellant name",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appellant name"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Ms Amara Okafor"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "HearingDate": {
+        "tag": "HearingDate",
+        "label": "Date of hearing",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Date of hearing"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "14 December 2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Costs": {
+        "tag": "Costs",
+        "label": "Costs",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Costs"
+        },
+        "state": "empty_optional",
+        "paragraphs": [],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "LegalIssues": {
+        "tag": "LegalIssues",
+        "label": "Legal issues",
+        "kind": "from_list",
+        "source": {
+          "kind": "benchnotes",
+          "text": "The wording for each legal issue you chose"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Protection claim"
+          },
+          {
+            "text": "Article 8 (private and family life)"
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Legal issues chosen"
+      },
+      "Evidence": {
+        "tag": "Evidence",
+        "label": "Evidence",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Evidence",
+          "section_index": 0
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "The appellant gave oral evidence and was cross-examined."
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false
+      },
+      "Reasons": {
+        "tag": "Reasons",
+        "label": "Reasons",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Reasons",
+          "section_index": 1
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "I accept the appellant's account of the events in 2023."
+          },
+          {
+            "text": "That account is consistent with the country evidence."
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false
+      },
+      "Summary": {
+        "tag": "Summary",
+        "label": "Summary",
+        "kind": "same_as",
+        "source": {
+          "kind": "benchnotes",
+          "text": "A copy of Reasons"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "I accept the appellant's account of the events in 2023."
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Reasons"
+      }
+    },
+    "quotes": [],
+    "gaps": [],
+    "benchnotes_filled": [
+      "Legal issues",
+      "Summary"
+    ],
+    "incomplete": false,
+    "notice": null,
+    "state": "none",
+    "version": null,
+    "saved_at": null,
+    "issued_at": null,
+    "progress": {
+      "done": 5,
+      "total": 5
+    }
+  },
+  "incomplete": {
+    "template": {
+      "id": "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "name": "Decision and reasons",
+      "revision": "rev-4a1c",
+      "version_number": 4
+    },
+    "layout": [
+      {
+        "id": "n_notice",
+        "kind": "notice",
+        "runs": [
+          {
+            "text": "DRAFT – incomplete"
+          }
+        ]
+      },
+      {
+        "id": "n0",
+        "kind": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Decision and reasons"
+          }
+        ]
+      },
+      {
+        "id": "n1",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appeal reference: ",
+            "bold": true
+          },
+          {
+            "box": "CaseReference"
+          }
+        ]
+      },
+      {
+        "id": "n2",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appellant: ",
+            "bold": true
+          },
+          {
+            "box": "Appellant"
+          }
+        ]
+      },
+      {
+        "id": "n3",
+        "kind": "table",
+        "header_rows": 0,
+        "runs": [],
+        "rows": [
+          [
+            [
+              {
+                "id": "n3.r0.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Date of hearing",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r0.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "HearingDate"
+                  }
+                ]
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "id": "n3.r1.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Costs",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r1.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "Costs"
+                  }
+                ]
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "n4",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Legal issues"
+          }
+        ]
+      },
+      {
+        "id": "n5",
+        "kind": "paragraph",
+        "list": {
+          "level": 0
+        },
+        "runs": [
+          {
+            "box": "LegalIssues"
+          }
+        ]
+      },
+      {
+        "id": "n6",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n7",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n8",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n9",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n10",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n11",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n12",
+        "kind": "unsupported",
+        "runs": [
+          {
+            "text": "(image)"
+          }
+        ]
+      }
+    ],
+    "blocks": {
+      "CaseReference": {
+        "tag": "CaseReference",
+        "label": "Appeal reference",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appeal reference"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "PA/00123/2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Appellant": {
+        "tag": "Appellant",
+        "label": "Appellant name",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appellant name"
+        },
+        "state": "gap",
+        "paragraphs": [
+          {
+            "text": "[Appellant name]"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "HearingDate": {
+        "tag": "HearingDate",
+        "label": "Date of hearing",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Date of hearing"
+        },
+        "state": "gap",
+        "paragraphs": [
+          {
+            "text": "[Date of hearing]"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Costs": {
+        "tag": "Costs",
+        "label": "Costs",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Costs"
+        },
+        "state": "empty_optional",
+        "paragraphs": [],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "LegalIssues": {
+        "tag": "LegalIssues",
+        "label": "Legal issues",
+        "kind": "from_list",
+        "source": {
+          "kind": "benchnotes",
+          "text": "The wording for each legal issue you chose"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Protection claim"
+          },
+          {
+            "text": "Article 8 (private and family life)"
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Legal issues chosen"
+      },
+      "Evidence": {
+        "tag": "Evidence",
+        "label": "Evidence",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Evidence",
+          "section_index": 0
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "The appellant gave oral evidence and was cross-examined."
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false
+      },
+      "Reasons": {
+        "tag": "Reasons",
+        "label": "Reasons",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Reasons",
+          "section_index": 1
+        },
+        "state": "empty_dictated",
+        "paragraphs": [
+          {
+            "text": "[Reasons: nothing dictated yet]"
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false
+      },
+      "Summary": {
+        "tag": "Summary",
+        "label": "Summary",
+        "kind": "same_as",
+        "source": {
+          "kind": "benchnotes",
+          "text": "A copy of Reasons"
+        },
+        "state": "empty_optional",
+        "paragraphs": [],
+        "editable": true,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Reasons"
+      }
+    },
+    "quotes": [],
+    "gaps": [
+      {
+        "tag": "Appellant",
+        "label": "Appellant name",
+        "kind": "question"
+      },
+      {
+        "tag": "HearingDate",
+        "label": "Date of hearing",
+        "kind": "invalid",
+        "message": "Enter the date as day, month and year."
+      },
+      {
+        "tag": "Reasons",
+        "label": "Reasons",
+        "kind": "dictated"
+      }
+    ],
+    "benchnotes_filled": [
+      "Legal issues"
+    ],
+    "incomplete": true,
+    "notice": "DRAFT – incomplete",
+    "state": "none",
+    "version": null,
+    "saved_at": null,
+    "issued_at": null,
+    "progress": {
+      "done": 3,
+      "total": 5
+    }
+  },
+  "issued": {
+    "template": {
+      "id": "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "name": "Decision and reasons",
+      "revision": "rev-4a1c",
+      "version_number": 4
+    },
+    "layout": [
+      {
+        "id": "n0",
+        "kind": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Decision and reasons"
+          }
+        ]
+      },
+      {
+        "id": "n1",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appeal reference: ",
+            "bold": true
+          },
+          {
+            "box": "CaseReference"
+          }
+        ]
+      },
+      {
+        "id": "n2",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appellant: ",
+            "bold": true
+          },
+          {
+            "box": "Appellant"
+          }
+        ]
+      },
+      {
+        "id": "n3",
+        "kind": "table",
+        "header_rows": 0,
+        "runs": [],
+        "rows": [
+          [
+            [
+              {
+                "id": "n3.r0.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Date of hearing",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r0.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "HearingDate"
+                  }
+                ]
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "id": "n3.r1.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Costs",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r1.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "Costs"
+                  }
+                ]
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "n4",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Legal issues"
+          }
+        ]
+      },
+      {
+        "id": "n5",
+        "kind": "paragraph",
+        "list": {
+          "level": 0
+        },
+        "runs": [
+          {
+            "box": "LegalIssues"
+          }
+        ]
+      },
+      {
+        "id": "n6",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n7",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n8",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n9",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n10",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n11",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n12",
+        "kind": "unsupported",
+        "runs": [
+          {
+            "text": "(image)"
+          }
+        ]
+      }
+    ],
+    "blocks": {
+      "CaseReference": {
+        "tag": "CaseReference",
+        "label": "Appeal reference",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appeal reference"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "PA/00123/2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Appellant": {
+        "tag": "Appellant",
+        "label": "Appellant name",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appellant name"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Ms Amara Okafor"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "HearingDate": {
+        "tag": "HearingDate",
+        "label": "Date of hearing",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Date of hearing"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "14 December 2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Costs": {
+        "tag": "Costs",
+        "label": "Costs",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Costs"
+        },
+        "state": "empty_optional",
+        "paragraphs": [],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "LegalIssues": {
+        "tag": "LegalIssues",
+        "label": "Legal issues",
+        "kind": "from_list",
+        "source": {
+          "kind": "benchnotes",
+          "text": "The wording for each legal issue you chose"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Protection claim"
+          },
+          {
+            "text": "Article 8 (private and family life)"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Legal issues chosen"
+      },
+      "Evidence": {
+        "tag": "Evidence",
+        "label": "Evidence",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Evidence",
+          "section_index": 0
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "The appellant gave oral evidence and was cross-examined."
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Reasons": {
+        "tag": "Reasons",
+        "label": "Reasons",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Reasons",
+          "section_index": 1
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "I accept the appellant's account of the events in 2023."
+          },
+          {
+            "text": "That account is consistent with the country evidence."
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Summary": {
+        "tag": "Summary",
+        "label": "Summary",
+        "kind": "same_as",
+        "source": {
+          "kind": "benchnotes",
+          "text": "A copy of Reasons"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "I accept the appellant's account of the events in 2023."
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Reasons"
+      }
+    },
+    "quotes": [],
+    "gaps": [],
+    "benchnotes_filled": [
+      "Legal issues",
+      "Summary"
+    ],
+    "incomplete": false,
+    "notice": null,
+    "state": "issued",
+    "version": 4,
+    "saved_at": "2026-12-15T10:42:00Z",
+    "issued_at": "2026-12-15T10:42:00Z",
+    "progress": {
+      "done": 5,
+      "total": 5
+    }
+  },
+  "two_day": {
+    "template": {
+      "id": "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "name": "Decision and reasons",
+      "revision": "rev-4a1c",
+      "version_number": 4
+    },
+    "layout": [
+      {
+        "id": "n0",
+        "kind": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Decision and reasons"
+          }
+        ]
+      },
+      {
+        "id": "n1",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appeal reference: ",
+            "bold": true
+          },
+          {
+            "box": "CaseReference"
+          }
+        ]
+      },
+      {
+        "id": "n2",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "text": "Appellant: ",
+            "bold": true
+          },
+          {
+            "box": "Appellant"
+          }
+        ]
+      },
+      {
+        "id": "n3",
+        "kind": "table",
+        "header_rows": 0,
+        "runs": [],
+        "rows": [
+          [
+            [
+              {
+                "id": "n3.r0.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Date of hearing",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r0.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "HearingDate"
+                  }
+                ]
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "id": "n3.r1.c0.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "text": "Costs",
+                    "bold": true
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "id": "n3.r1.c1.p0",
+                "kind": "paragraph",
+                "runs": [
+                  {
+                    "box": "Costs"
+                  }
+                ]
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "n4",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Legal issues"
+          }
+        ]
+      },
+      {
+        "id": "n5",
+        "kind": "paragraph",
+        "list": {
+          "level": 0
+        },
+        "runs": [
+          {
+            "box": "LegalIssues"
+          }
+        ]
+      },
+      {
+        "id": "n6",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n7",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Evidence"
+          }
+        ]
+      },
+      {
+        "id": "n8",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n9",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Reasons"
+          }
+        ]
+      },
+      {
+        "id": "n10",
+        "kind": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n11",
+        "kind": "paragraph",
+        "runs": [
+          {
+            "box": "Summary"
+          }
+        ]
+      },
+      {
+        "id": "n12",
+        "kind": "unsupported",
+        "runs": [
+          {
+            "text": "(image)"
+          }
+        ]
+      }
+    ],
+    "blocks": {
+      "CaseReference": {
+        "tag": "CaseReference",
+        "label": "Appeal reference",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appeal reference"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "PA/00123/2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Appellant": {
+        "tag": "Appellant",
+        "label": "Appellant name",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Appellant name"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Ms Amara Okafor"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "HearingDate": {
+        "tag": "HearingDate",
+        "label": "Date of hearing",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Date of hearing"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "14 December 2026"
+          }
+        ],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "Costs": {
+        "tag": "Costs",
+        "label": "Costs",
+        "kind": "question",
+        "source": {
+          "kind": "details",
+          "text": "Costs"
+        },
+        "state": "empty_optional",
+        "paragraphs": [],
+        "editable": false,
+        "edited": false,
+        "source_changed": false
+      },
+      "LegalIssues": {
+        "tag": "LegalIssues",
+        "label": "Legal issues",
+        "kind": "from_list",
+        "source": {
+          "kind": "benchnotes",
+          "text": "The wording for each legal issue you chose"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "Protection claim"
+          },
+          {
+            "text": "Article 8 (private and family life)"
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Legal issues chosen"
+      },
+      "Evidence": {
+        "tag": "Evidence",
+        "label": "Evidence",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Evidence",
+          "section_index": 0
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "The appellant gave oral evidence and was cross-examined."
+          },
+          {
+            "text": "Ms Okafor said: “I left the village in March 2023.”"
+          },
+          {
+            "text": "Mr Hale said: “The report was never sent to the clinic.”"
+          },
+          {
+            "text": "Ms Okafor said: “I did not sign that letter.”"
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false
+      },
+      "Reasons": {
+        "tag": "Reasons",
+        "label": "Reasons",
+        "kind": "dictated",
+        "source": {
+          "kind": "notes",
+          "text": "Reasons",
+          "section_index": 1
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "I accept the appellant's account of the events in 2023."
+          },
+          {
+            "text": "That account is consistent with the country evidence."
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false
+      },
+      "Summary": {
+        "tag": "Summary",
+        "label": "Summary",
+        "kind": "same_as",
+        "source": {
+          "kind": "benchnotes",
+          "text": "A copy of Reasons"
+        },
+        "state": "filled",
+        "paragraphs": [
+          {
+            "text": "I accept the appellant's account of the events in 2023."
+          }
+        ],
+        "editable": true,
+        "edited": false,
+        "source_changed": false,
+        "depends_on": "Reasons"
+      }
+    },
+    "quotes": [
+      {
+        "id": "q-1",
+        "recording_id": "job-day-1",
+        "day": "2026-12-14",
+        "segment_id": "seg_0a1b2c",
+        "start_time": 754.2,
+        "speaker": "Ms Okafor",
+        "text": "I left the village in March 2023.",
+        "section_tag": "Evidence",
+        "unconfirmed_words": false,
+        "segment_present": true
+      },
+      {
+        "id": "q-2",
+        "recording_id": "job-day-2",
+        "day": "2026-12-15",
+        "segment_id": "seg_3d4e5f",
+        "start_time": 61.5,
+        "speaker": "Mr Hale",
+        "text": "The report was never sent to the clinic.",
+        "section_tag": "Evidence",
+        "unconfirmed_words": true,
+        "segment_present": true
+      },
+      {
+        "id": "q-3",
+        "recording_id": "job-day-2",
+        "day": "2026-12-15",
+        "segment_id": "seg_gone01",
+        "start_time": 1203,
+        "speaker": "Ms Okafor",
+        "text": "I did not sign that letter.",
+        "section_tag": "Evidence",
+        "unconfirmed_words": false,
+        "segment_present": false
+      }
+    ],
+    "gaps": [],
+    "benchnotes_filled": [
+      "Legal issues",
+      "Summary"
+    ],
+    "incomplete": false,
+    "notice": null,
+    "state": "draft",
+    "version": 3,
+    "saved_at": "2026-12-15T16:05:00Z",
+    "issued_at": null,
+    "progress": {
+      "done": 5,
+      "total": 5
+    }
+  }
+}

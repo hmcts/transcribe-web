@@ -4,9 +4,17 @@
 "use client";
 
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
+import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 
 import { buttonVariants } from "@/components/ui/button";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_HEADER_CLASS,
+  dialogPanelClass,
+  OVERLAY_CLASS,
+} from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 
 const AlertDialog = AlertDialogPrimitive.Root;
@@ -18,12 +26,18 @@ const AlertDialogPortal = AlertDialogPrimitive.Portal;
 const AlertDialogOverlay = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+>(({ className, onClick, ...props }, ref) => (
   <AlertDialogPrimitive.Overlay
-    className={cn(
-      "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      className
-    )}
+    className={cn(OVERLAY_CLASS, className)}
+    // Radix portals the overlay to <body>, but React replays events through the component
+    // tree, so a backdrop click would reach an ancestor that navigates (a clickable jobs
+    // table row). Radix's outside-dismiss uses document-level pointer events, so this does
+    // not interfere with it. This behaviour came from the retired recording kit's alert
+    // dialog.
+    onClick={(e) => {
+      e.stopPropagation();
+      onClick?.(e);
+    }}
     {...props}
     ref={ref}
   />
@@ -32,16 +46,16 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content> & {
+    /** The wide panel: 760 px under the redesign (P:220), 48 rem before. */
+    wide?: boolean;
+  }
+>(({ className, wide = false, ...props }, ref) => (
   <AlertDialogPortal>
     <AlertDialogOverlay />
     <AlertDialogPrimitive.Content
       ref={ref}
-      className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
-        className
-      )}
+      className={cn(dialogPanelClass(wide), className)}
       {...props}
     />
   </AlertDialogPortal>
@@ -54,8 +68,10 @@ function AlertDialogHeader({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-dlg-part="header"
       className={cn(
         "flex flex-col space-y-2 text-center sm:text-left",
+        DIALOG_HEADER_CLASS,
         className
       )}
       {...props}
@@ -64,14 +80,31 @@ function AlertDialogHeader({
 }
 AlertDialogHeader.displayName = "AlertDialogHeader";
 
+/** The part that scrolls when the content is taller than the screen (see `DialogBody`). */
+function AlertDialogBody({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      data-dlg-part="body"
+      className={cn(DIALOG_BODY_CLASS, className)}
+      {...props}
+    />
+  );
+}
+AlertDialogBody.displayName = "AlertDialogBody";
+
 function AlertDialogFooter({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-dlg-part="footer"
       className={cn(
         "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
+        DIALOG_FOOTER_CLASS,
         className
       )}
       {...props}
@@ -107,11 +140,14 @@ AlertDialogDescription.displayName =
 
 const AlertDialogAction = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Action>,
-  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Action>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Action> & {
+    /** `danger-solid` for a destructive confirm (AC-X13). */
+    variant?: VariantProps<typeof buttonVariants>["variant"];
+  }
+>(({ className, variant, ...props }, ref) => (
   <AlertDialogPrimitive.Action
     ref={ref}
-    className={cn(buttonVariants(), className)}
+    className={cn(buttonVariants({ variant }), className)}
     {...props}
   />
 ));
@@ -125,7 +161,7 @@ const AlertDialogCancel = React.forwardRef<
     ref={ref}
     className={cn(
       buttonVariants({ variant: "outline" }),
-      "mt-2 sm:mt-0",
+      "mt-2 sm:mt-0 [.bn_&]:mt-0",
       className
     )}
     {...props}
@@ -136,6 +172,7 @@ AlertDialogCancel.displayName = AlertDialogPrimitive.Cancel.displayName;
 export {
   AlertDialog,
   AlertDialogAction,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
