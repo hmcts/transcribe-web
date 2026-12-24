@@ -1610,7 +1610,7 @@
         }
       ],
       "browser": "not checked",
-      "note": "jsdom axe with the unit gate's rules. The coordinator's `yarn test:a11y` scan (tests/a11y/routes.ts) was not run by this unit."
+      "note": "jsdom axe with the unit gate's rules. The coordinator's `yarn test:a11y:scan` scan (tests/a11y/routes.ts) was not run by this unit."
     },
     {
       "id": "V-4",

@@ -91,7 +91,7 @@ export function readBaseline(): Baseline {
   }
 }
 
-/** Run with --workers=1 (yarn test:a11y does): two writers would lose a key. */
+/** Run with --workers=1 (yarn test:a11y:scan does): two writers would lose a key. */
 export function recordBaseline(key: string, count: number): void {
   const baseline = readBaseline();
   baseline[key] = count;

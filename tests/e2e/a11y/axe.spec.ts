@@ -27,7 +27,7 @@ import {
   visit,
 } from "./support";
 
-// yarn test:a11y (DIAAT-566a, S-0.3, AC-X1): axe over every route in
+// yarn test:a11y:scan (DIAAT-566a, S-0.3, AC-X1): axe over every route in
 // tests/a11y/routes.ts, light and dark, at 1280x800 and 320x640, with
 // wcag2a, wcag2aa, wcag21a, wcag21aa and wcag22aa.
 //
