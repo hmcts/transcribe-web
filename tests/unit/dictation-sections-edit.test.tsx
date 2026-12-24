@@ -28,7 +28,7 @@ vi.mock("@/lib/environment", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/environment")>()),
   shouldPrepopulateLocalDemoData: () => false,
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/providers/user-settings", () => ({
   useUserSettings: () => ({ user: null, loading: false }),

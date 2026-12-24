@@ -51,7 +51,7 @@ describe("TranscriptEditor accessibility", () => {
       name: "Judge: The hearing starts now.",
     });
 
-    expect(messageButton.className).toContain("focus-visible:ring-accent");
+    expect(messageButton.className).toContain("focus-visible:ring-primary");
 
     fireEvent.click(messageButton);
 
@@ -98,7 +98,11 @@ describe("TranscriptEditor accessibility", () => {
 describe("TranscriptEditor in the general section (DIAAT-333)", () => {
   const sectioned = {
     background: [
-      { speaker: "Judge", text: "The claimant was dismissed.", timestamp: "00:00" },
+      {
+        speaker: "Judge",
+        text: "The claimant was dismissed.",
+        timestamp: "00:00",
+      },
     ],
     evidence: [],
     facts: [],
@@ -569,6 +573,23 @@ describe("TranscriptEditor around the transcript", () => {
       top: 640,
       behavior: "smooth",
     });
+  });
+
+  it("scrolls to the end without animation when the reader asks for less motion", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640);
+    renderEditor(HEARING);
+
+    expect(Element.prototype.scrollTo).toHaveBeenCalledWith({
+      top: 640,
+      behavior: "auto",
+    });
+    vi.unstubAllGlobals();
   });
 
   it("scrolls to the end again as speech arrives and as entries are added", () => {

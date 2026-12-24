@@ -2,7 +2,6 @@
 
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
 import AnimatedMicrophone from "@/components/audio/animated-microphone";
 import RecordAlertBanner from "@/components/audio/recording/record-alert-banner";
 import { Button } from "@/components/ui/button";
@@ -15,10 +14,11 @@ import {
   useRealtimeTranscription,
 } from "@/hooks/use-realtime-transcription";
 import { shouldPrepopulateLocalDemoData } from "@/lib/environment";
+import { judgeSpeakerLabel } from "@/lib/judge-name";
 import { type SectionSwitch, splitBySection } from "@/lib/section-switches";
 import { describeSpeechAlert } from "@/lib/speech-alerts";
 import { isCapturingSpeech } from "@/lib/speech-session-health";
-import { judgeSpeakerLabel } from "@/lib/judge-name";
+import { toast } from "@/lib/toast";
 import cn from "@/lib/utils";
 import { useWording } from "@/providers/jurisdiction";
 import { useUserSettings } from "@/providers/user-settings";
@@ -169,6 +169,8 @@ export default function LiveDictation({
   initialSectionedTranscript,
   onSpeechSessionChange,
   sections = IAC_SECTIONS,
+  visibleSection,
+  reflow = false,
 }: SpeechDemoProps) {
   const wording = useWording();
   const { user } = useUserSettings();
@@ -637,6 +639,8 @@ export default function LiveDictation({
               isListening={isListening}
               onTranscriptUpdate={handleTranscriptUpdate}
               showSectionNames={showSectionNames}
+              visibleSection={visibleSection}
+              reflow={reflow}
             />
           </div>
         </div>
@@ -653,7 +657,7 @@ export default function LiveDictation({
     >
       <div className="flex h-full w-full max-w-[1280px] min-w-0">
         {/* Main Content - Transcript */}
-        <main className="relative h-full min-w-0 flex-1 bg-white dark:bg-neutral-950">
+        <div className="relative h-full min-w-0 flex-1 bg-white dark:bg-neutral-950">
           <div className="flex h-full w-full min-w-0 flex-col overflow-hidden px-4 py-6 sm:px-6">
             {speechAlertBanner && (
               <div className="-mx-4 -mt-6 mb-4 sm:-mx-6">
@@ -672,6 +676,7 @@ export default function LiveDictation({
                   isListening={isListening}
                   onTranscriptUpdate={handleTranscriptUpdate}
                   showSectionNames={showSectionNames}
+                  visibleSection={visibleSection}
                 />
               </div>
             </div>
@@ -759,7 +764,7 @@ export default function LiveDictation({
               )}
             </div>
           </div>
-        </main>
+        </div>
       </div>
     </div>
   );

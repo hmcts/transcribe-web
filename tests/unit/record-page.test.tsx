@@ -4,10 +4,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RecordPage from "@/app/record/page";
+import { ToastHost } from "@/components/ui/toast-host";
 import {
   prepareForJurisdictionSwitch,
   reloadAt,
@@ -16,6 +17,7 @@ import {
 import { LiveDraftError } from "@/lib/live-draft-errors";
 import { liveDraftTelemetry } from "@/lib/live-draft-telemetry";
 import { describeSpeechAlert } from "@/lib/speech-alerts";
+import { toast } from "@/lib/toast";
 import { waitForToastsToGo } from "../toast-helpers";
 
 const mockSetIsRecording = vi.hoisted(() => vi.fn());
@@ -155,7 +157,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -176,7 +178,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -197,7 +199,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -226,7 +228,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -255,7 +257,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -283,7 +285,7 @@ describe("Live draft restore", () => {
     });
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -312,7 +314,7 @@ describe("Live draft restore", () => {
     });
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -354,7 +356,7 @@ describe("Live draft restore", () => {
     });
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -379,7 +381,7 @@ describe("Live draft restore", () => {
     });
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -446,7 +448,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -462,12 +464,86 @@ describe("Live draft restore", () => {
     expect(mockDeleteLiveDraft).toHaveBeenCalled();
   });
 
+  it("offers the draft in the alert region it can be read from, and never lets it expire (D24)", async () => {
+    mockGetLiveDraft.mockResolvedValue({
+      transcript: TEST_TRANSCRIPT,
+      form_data: {},
+      saved_at: SAVED_AT_RECENT,
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(
+        <>
+          <ToastHost />
+          <RecordPage />
+        </>
+      );
+      const text = await screen.findByText(/Unsaved transcript found from/i);
+      const item = text.closest("[data-toast]") as HTMLElement;
+      expect(item).toBeTruthy();
+      expect(item.closest("#toasts")).toBeTruthy();
+      // Restore, Discard and the host's Dismiss are all there.
+      expect(within(item).getByRole("button", { name: "Restore" })).toBeTruthy();
+      expect(within(item).getByRole("button", { name: "Discard" })).toBeTruthy();
+      expect(
+        within(item).getByRole("button", { name: "Dismiss message" })
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(screen.getByText(/Unsaved transcript found from/i)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("answers the offer when it is put away with Dismiss message, so the page's work is saved (DIAAT-414)", async () => {
+    mockGetLiveDraft.mockResolvedValue({
+      transcript: TEST_TRANSCRIPT,
+      form_data: {},
+      saved_at: SAVED_AT_RECENT,
+    });
+    render(
+      <>
+        <ToastHost />
+        <RecordPage />
+      </>
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /discard/i })).toBeTruthy();
+    });
+    await act(async () => {
+      lastEditorProps.current.onContentChange("<p>A note</p>");
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
+    // Still offered: nothing is saved over the earlier draft.
+    expect(mockPutLiveDraft).not.toHaveBeenCalled();
+    await expect(prepareForJurisdictionSwitch()).rejects.toMatchObject({
+      step: "restore_pending",
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss message" }));
+    });
+    expect(screen.queryByText(/Unsaved transcript found from/i)).toBeNull();
+    // closeOffer ran: the offer is over, so the page's own work is saved from now.
+    await waitFor(() => expect(mockPutLiveDraft).toHaveBeenCalled(), {
+      timeout: 3_000,
+    });
+    expect(mockPutLiveDraft.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ notes: "<p>A note</p>" })
+    );
+    // Dismiss is not Discard: the earlier draft is not deleted.
+    expect(mockDeleteLiveDraft).not.toHaveBeenCalled();
+  });
+
   it("saves draft immediately when recording is paused", async () => {
     mockGetLiveDraft.mockResolvedValue(null);
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -498,7 +574,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -554,7 +630,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -580,7 +656,7 @@ describe("Live draft restore", () => {
 
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -1382,7 +1458,7 @@ describe("Live draft restore failures", () => {
       mockDeleteLiveDraft.mockResolvedValue(undefined);
       render(
         <>
-          <Toaster />
+          <ToastHost />
           <RecordPage />
         </>
       );
@@ -1448,7 +1524,7 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
 
   afterEach(() => {
     mockJurisdiction = "IAC";
-    toast.dismiss(); // sonner keeps its toasts between tests
+    toast.dismiss(); // the toast store is module-wide: it keeps its toasts between tests
     vi.clearAllMocks();
   });
 
@@ -1493,7 +1569,7 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
   async function renderWithDictation() {
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -1508,7 +1584,7 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
     try {
       render(
         <>
-          <Toaster />
+          <ToastHost />
           <RecordPage />
         </>
       );
@@ -1629,7 +1705,7 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
     const restoreClipboard = stubClipboard(writeText);
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -1655,7 +1731,7 @@ describe("Dictating in a jurisdiction without a template (DIAAT-333)", () => {
     });
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
