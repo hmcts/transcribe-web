@@ -1,4 +1,10 @@
 import { apiClient } from "@/lib/api-client";
+import {
+  REDESIGN_FLAG,
+  REDESIGN_PAGES,
+  redesignDefault,
+  SIGN_OFF_FLAGS,
+} from "@/lib/flags/redesign-flags";
 
 /**
  * Runtime feature flags (DIAAT-392). `GET /api/flags` answers any signed-in user,
@@ -23,8 +29,29 @@ import { apiClient } from "@/lib/api-client";
  * problem, or send feedback, from inside BenchNotes. An API from before it
  * sends none: off.
  *
- * DIAAT-531: `hearing_assistant` says whether a Judge can ask about a hearing.
- * An API from before it sends none: off.
+ * DIAAT-564: `redesign_manage` says whether the redesigned Manage area is shown at
+ * /manage and /admin goes there. An API from before it sends none: off.
+ *
+ * DIAAT-556, 558, 561: `hearing_workspace` says whether the hearing workspace (the
+ * `/hearing/<id>` pages) replaces the old hearing and record pages, `decision_tab` whether
+ * the workspace has a Decision tab, and `transcript_export` whether a transcript can be
+ * exported from it. An API from before them sends none: off (the legacy pages).
+ *
+ * DIAAT-531, 532: `hearing_assistant` says whether a judge can ask about a hearing. A setting of
+ * its own (Admin > Feature flags), not part of the redesign. An API from before it sends none: off,
+ * and it is read from the API only: there is no `NEXT_PUBLIC_HEARING_ASSISTANT` deploy default (see
+ * `hearingAssistant` in providers/runtime-flags.tsx). The API refuses every question while it is off.
+ *
+ * DIAAT-563 (D18, D32): `templates_redesign` says whether the redesigned Templates pages in
+ * Admin replace the Templates tab editor, and `template_versioning` whether changing a Live
+ * template makes a new version in draft. The API sends them raw: `template_versioning` does
+ * nothing unless `templates_redesign` is on too, and the web app applies that (the
+ * `templateVersioning` value of providers/runtime-flags.tsx does). An API from before them
+ * sends none, and a newer API's extra keys are ignored: off.
+ *
+ * DIAAT-547 (D18): every other boolean the API sends is kept in `named`, so a per-surface
+ * flag (`redesign_shell`, ...) is readable without a change to this parser (see
+ * lib/flags/redesign-flags.ts and `useRedesignFlag` in providers/runtime-flags.tsx).
  *
  * The deploy-time value (`NEXT_PUBLIC_DICTATION_ENABLED`, see
  * `isDictationEnabled` in lib/environment.ts) stays as the default: it is what
@@ -39,7 +66,20 @@ export interface RuntimeFlags {
   multi_day_hearings?: boolean;
   transcript_announcements?: boolean;
   feedback_reports?: boolean;
+  redesign_manage?: boolean;
+  hearing_workspace?: boolean;
+  decision_tab?: boolean;
+  transcript_export?: boolean;
   hearing_assistant?: boolean;
+  templates_redesign?: boolean;
+  template_versioning?: boolean;
+  /**
+   * DIAAT-547: every key of the body whose value is a boolean (including the typed ones
+   * above), by the name the API uses. Any other value is left out. Empty is valid.
+   * `parseRuntimeFlags` always sets it; it is optional in the type so a literal built
+   * by hand (a test, another area's code) need not repeat it.
+   */
+  named?: Record<string, boolean>;
 }
 
 /** The body of `GET /api/flags` if it is the promised shape, else null. */
@@ -57,7 +97,26 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
     const announcements = (body as { transcript_announcements?: unknown })
       .transcript_announcements;
     const feedback = (body as { feedback_reports?: unknown }).feedback_reports;
-    const ask = (body as { hearing_assistant?: unknown }).hearing_assistant;
+    const redesignManage = (body as { redesign_manage?: unknown })
+      .redesign_manage;
+    const hearingWorkspace = (body as { hearing_workspace?: unknown })
+      .hearing_workspace;
+    const decisionTab = (body as { decision_tab?: unknown }).decision_tab;
+    const transcriptExport = (body as { transcript_export?: unknown })
+      .transcript_export;
+    const hearingAssistant = (body as { hearing_assistant?: unknown })
+      .hearing_assistant;
+    const templatesRedesign = (body as { templates_redesign?: unknown })
+      .templates_redesign;
+    const templateVersioning = (body as { template_versioning?: unknown })
+      .template_versioning;
+    // Object.fromEntries defines own properties, so a key such as "__proto__" cannot
+    // change the object's prototype.
+    const named = Object.fromEntries(
+      Object.entries(body as Record<string, unknown>).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean"
+      )
+    );
     return {
       dictation_enabled: (body as RuntimeFlags).dictation_enabled,
       ...(typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
@@ -70,7 +129,28 @@ export function parseRuntimeFlags(body: unknown): RuntimeFlags | null {
         ? { transcript_announcements: announcements }
         : {}),
       ...(typeof feedback === "boolean" ? { feedback_reports: feedback } : {}),
-      ...(typeof ask === "boolean" ? { hearing_assistant: ask } : {}),
+      ...(typeof redesignManage === "boolean"
+        ? { redesign_manage: redesignManage }
+        : {}),
+      ...(typeof hearingWorkspace === "boolean"
+        ? { hearing_workspace: hearingWorkspace }
+        : {}),
+      ...(typeof decisionTab === "boolean"
+        ? { decision_tab: decisionTab }
+        : {}),
+      ...(typeof transcriptExport === "boolean"
+        ? { transcript_export: transcriptExport }
+        : {}),
+      ...(typeof hearingAssistant === "boolean"
+        ? { hearing_assistant: hearingAssistant }
+        : {}),
+      ...(typeof templatesRedesign === "boolean"
+        ? { templates_redesign: templatesRedesign }
+        : {}),
+      ...(typeof templateVersioning === "boolean"
+        ? { template_versioning: templateVersioning }
+        : {}),
+      named,
     };
   }
   return null;
@@ -92,6 +172,34 @@ export function resolveDictationEnabled(
   deployDefault: boolean
 ): boolean {
   return flags ? flags.dictation_enabled : deployDefault;
+}
+
+/**
+ * A named flag as the API says, else the deploy-time default (lib/flags/redesign-flags.ts).
+ * `flags` is null or undefined until the flags have been read, and when they cannot be.
+ */
+export function resolveNamedFlag(
+  flags: Pick<RuntimeFlags, "named"> | null | undefined,
+  name: string
+): boolean {
+  return flags?.named?.[name] ?? redesignDefault(name);
+}
+
+/**
+ * The named flags as they read after an administrator has saved the redesign switch as `value`, over what
+ * the API still says (DIAAT-547): `redesign` and the nine page flags read `value`; with `value` false every
+ * sign-off flag reads false too (they need the redesign), and with true they keep what the API said, or
+ * the deploy default. It works on no flags at all (`{}`, before a read has succeeded), so a saved value
+ * counts then too. Nothing else changes.
+ */
+export function pinRedesignNamed(
+  named: Record<string, boolean>,
+  value: boolean
+): Record<string, boolean> {
+  const next: Record<string, boolean> = { ...named, [REDESIGN_FLAG]: value };
+  for (const name of REDESIGN_PAGES) next[name] = value;
+  if (!value) for (const name of SIGN_OFF_FLAGS) next[name] = false;
+  return next;
 }
 
 /** What the upload page says when the API has not told it (an older API, flags not loaded yet). */

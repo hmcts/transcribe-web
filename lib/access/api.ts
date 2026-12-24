@@ -1,10 +1,12 @@
-import { apiClient } from "@/lib/api-client";
 import type {
   AccessRequest,
   JurisdictionRef,
   MeResponse,
   SessionContext,
 } from "@/lib/access/types";
+import { apiClient } from "@/lib/api-client";
+import { unionRolesOn } from "@/lib/flags/union-roles";
+import type { JurisdictionSettingsResolved } from "@/lib/jurisdiction-settings";
 import type { Wording } from "@/lib/jurisdiction-wording";
 
 /**
@@ -40,7 +42,10 @@ async function viaApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
 }
 
 /** A call to this app's own /auth/* routes, answering with `me`. */
-async function viaAuthRoute(path: string, init: RequestInit): Promise<MeResponse> {
+async function viaAuthRoute(
+  path: string,
+  init: RequestInit
+): Promise<MeResponse> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -78,11 +83,24 @@ export function fetchMe(): Promise<MeResponse> {
   });
 }
 
-/** Choose the context to work as. Resolves with the new `me`. */
+/**
+ * Choose the context to work as. Resolves with the new `me`.
+ *
+ * With `union_roles` on a jurisdiction is chosen, not a role (D1): the body names the
+ * jurisdiction only, because the API ignores a role sent for one (`/auth/context` forwards just
+ * the jurisdiction). A null jurisdiction (the
+ * global roles) still names its role: the API needs it to tell them apart (`role_required`,
+ * BD-11-4). Off, the pair is sent as before.
+ */
 export function postContext(context: SessionContext): Promise<MeResponse> {
+  const body =
+    unionRolesOn() && context.jurisdiction !== null
+      ? // `union_roles` tells this app's route that leaving the role out is meant (it is a 400 otherwise).
+        { jurisdiction: context.jurisdiction, union_roles: true }
+      : context;
   return viaAuthRoute("/auth/context", {
     method: "POST",
-    body: JSON.stringify(context),
+    body: JSON.stringify(body),
   });
 }
 
@@ -143,6 +161,8 @@ export interface CurrentJurisdictionResponse {
   template?: null;
   features: { hearing_recordings: boolean };
   wording: Wording;
+  /** The four settings, resolved by the API (D36). Absent from an API from before. */
+  settings?: JurisdictionSettingsResolved;
 }
 
 export function fetchCurrentJurisdiction(): Promise<CurrentJurisdictionResponse> {

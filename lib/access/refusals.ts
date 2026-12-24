@@ -13,6 +13,7 @@
  * | `dictation_disabled` | 403  | dictation was switched off: read the flag again             |
  * | `feedback_reports_disabled` | 403 | reports from inside BenchNotes were switched off: read the flags again |
  * | `hearing_assistant_disabled` | 403 | Ask about this hearing was switched off: read the flags again |
+ * | `session_ended`    | 401    | the session has ended (DIAAT-565a): reported for any 401 from the API, whatever its own code |
  */
 
 export const CONTEXT_CHANGED = "context_changed";
@@ -20,6 +21,12 @@ export const CONTEXT_REQUIRED = "context_required";
 export const USER_DEACTIVATED = "user_deactivated";
 export const DICTATION_DISABLED = "dictation_disabled";
 export const FEEDBACK_REPORTS_DISABLED = "feedback_reports_disabled";
+/**
+ * Not one of the API's codes: the watcher's name for "the API answered 401" (DIAAT-565a). A 401's
+ * own `detail.code` (`not_authenticated`, `invalid_token`, ...) says why; every one of them means the
+ * session cannot be used, so the listeners get this one code for all.
+ */
+export const SESSION_ENDED = "session_ended";
 export const HEARING_ASSISTANT_DISABLED = "hearing_assistant_disabled";
 
 /** The refusal's machine-readable code, from `{code}` or `{detail: {code}}`. */
@@ -79,12 +86,42 @@ export async function probeForRefusal(url: string): Promise<void> {
   }
 }
 
+/** The path of the address a `fetch` call is for, or null if it cannot be read. */
+function pathOf(input: Parameters<typeof fetch>[0]): string | null {
+  try {
+    const raw =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    // A path on this origin needs no base; anything else is an absolute address.
+    return raw.startsWith("/") && !raw.startsWith("//")
+      ? new URL(raw, "http://same.origin").pathname
+      : new URL(raw).pathname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Only a call to the API says anything about the session: a 401 from some other service
+ * (a storage account, a third party) is not this app's sign-in. The shared client calls the
+ * API at `<origin>/api/...` (deployed, or the local dev proxy) or `<api host>/api/...`.
+ */
+function isApiCall(input: Parameters<typeof fetch>[0]): boolean {
+  return pathOf(input)?.startsWith("/api/") ?? false;
+}
+
 function install(): void {
   if (installed || typeof window === "undefined") return;
   const original = window.fetch;
   const watching: typeof fetch = async (...args) => {
     const response = await original.apply(window, args);
-    if (response.status === 403 || response.status === 409) {
+    if (response.status === 401 && isApiCall(args[0])) {
+      // Nothing to read: every 401 from the API means the same to the page.
+      for (const listener of [...listeners]) listener(SESSION_ENDED, 401);
+    } else if (response.status === 403 || response.status === 409) {
       const status = response.status;
       response
         .clone()
@@ -107,7 +144,7 @@ function uninstall(): void {
 
 /**
  * Call `listener(code, status)` for every 403 or 409 response that carries a
- * `detail.code`. Returns the function that removes the listener; fetch is put back
+ * `detail.code`, and `listener(SESSION_ENDED, 401)` for every 401 from the API. Returns the function that removes the listener; fetch is put back
  * when the last one goes.
  */
 export function watchRefusals(listener: RefusalListener): () => void {

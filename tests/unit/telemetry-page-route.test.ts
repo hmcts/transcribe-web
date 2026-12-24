@@ -51,6 +51,12 @@ describe("page.route", () => {
       [`/recording/jobs/${ID}?case=${TYPED}#day-2`, "/recording/jobs/:id"],
       [`https://benchnotes.example/help?case=${TYPED}`, "/help"],
       ["/your-details", "/your-details"],
+      // DIAAT-564: a request id and a jurisdiction code in a Manage address are never kept.
+      [`/manage/requests/${ID}`, "/manage/requests/:id"],
+      [`/manage/jurisdictions/${TYPED}?x=smith`, "/manage/jurisdictions/:id"],
+      [`/manage/lists/${TYPED}`, "/manage/lists/:id"],
+      ["/manage/people", "/manage/people"],
+      [`/manage/${TYPED}/smith`, "/:not-found"],
       [`/hearings/${TYPED}`, "/:not-found"],
       ["/smith-j", "/:not-found"],
       ["/Help", "/:not-found"],

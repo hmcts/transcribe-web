@@ -3,13 +3,23 @@
 import Link from "next/link";
 import type React from "react";
 import { describeAssignment } from "@/components/access/choose-context";
+import { NotAvailableInRole as NotAvailableInRoleState } from "@/components/states/not-available-role";
 import { Button } from "@/components/ui/button";
 import { ROUTE_PERMISSIONS } from "@/lib/access/routes";
 import type { Permission } from "@/lib/access/types";
 import { useAccess } from "@/providers/access";
+import { useRedesignFlag } from "@/providers/runtime-flags";
 
-/** Shown at the address of a page the active role cannot use. */
+/**
+ * Shown at the address of a page the active role cannot use. Under `redesign_shell` it is the
+ * new state (components/states/not-available-role.tsx); with the flag off, today's screen.
+ */
 export function NotAvailableInRole() {
+  const redesign = useRedesignFlag("redesign_shell");
+  return redesign ? <NotAvailableInRoleState /> : <LegacyNotAvailableInRole />;
+}
+
+function LegacyNotAvailableInRole() {
   const { active } = useAccess();
   const where = active ? describeAssignment(active) : null;
   return (

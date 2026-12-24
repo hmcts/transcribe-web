@@ -1,10 +1,10 @@
+import type { SectionedTranscript } from "@/components/audio/dictation/types";
 import { getAuthToken } from "@/lib/auth-utils";
 import { jurisdictionHeaders } from "@/lib/jurisdiction-session";
 import {
-  LiveDraftError,
   classifyLiveDraftStatus,
+  LiveDraftError,
 } from "@/lib/live-draft-errors";
-import type { SectionedTranscript } from "@/components/audio/dictation/types";
 import type { DraftFormData } from "@/lib/record-draft";
 
 export interface LiveDraftApiResponse {
@@ -22,7 +22,7 @@ export interface LiveDraftApiResponse {
  */
 export const LIVE_DRAFT_CONTENT_TYPE = "application/octet-stream";
 
-async function authHeaders(): Promise<Record<string, string>> {
+export async function authHeaders(): Promise<Record<string, string>> {
   const token = await getAuthToken();
   // DIAAT-322: each jurisdiction has its own draft; this tab's is the one meant.
   return {
@@ -41,7 +41,7 @@ async function authHeaders(): Promise<Record<string, string>> {
  * because those two need different words and a different next action. The
  * original rejection is kept as `cause` so nothing is lost for debugging.
  */
-async function liveDraftFetch(
+export async function liveDraftFetch(
   input: string,
   init: RequestInit,
   action: string
@@ -68,7 +68,7 @@ async function liveDraftFetch(
 export const LIVE_DRAFT_SAVE_TIMEOUT_MS = 15_000;
 
 /** Reject when `signal` aborts, so a step that cannot be aborted still ends. */
-function untilAborted<T>(
+export function untilAborted<T>(
   promise: Promise<T>,
   signal: AbortSignal,
   action = "save"

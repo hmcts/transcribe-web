@@ -6,7 +6,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { switchFailedMessage } from "@/components/access/context-switcher";
 import {
@@ -15,7 +14,7 @@ import {
   NOT_SENT_WHILE_CLOSED,
   RECORDING_STARTED,
   SENT_WHILE_CLOSED,
-  SWITCHED_OFF_WHILE_CLOSED,
+  switchedOffWhileClosed,
   THANKS_TITLE,
   TITLE,
 } from "@/components/feedback/feedback-dialog";
@@ -25,7 +24,6 @@ import {
   NO_MICROPHONE,
   RECORDING_PROBLEMS,
 } from "@/components/feedback/screen-recording-panel";
-import { SUPPORT_EMAIL } from "@/components/help/contact-support";
 import { type ApiResponse, apiClient } from "@/lib/api-client";
 import {
   clearFailedCalls,
@@ -41,6 +39,8 @@ import {
   JurisdictionSwitchError,
   prepareForJurisdictionSwitch,
 } from "@/lib/jurisdiction-switch";
+import { DEFAULT_SUPPORT_EMAIL as SUPPORT_EMAIL } from "@/lib/support-contact";
+import { toast } from "@/lib/toast";
 import {
   type FeedbackAbout,
   FeedbackProvider,
@@ -49,7 +49,7 @@ import {
 } from "@/providers/feedback";
 
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 let mockReportsOn = true;
@@ -276,6 +276,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
   document.documentElement.classList.remove("dark");
 });
@@ -350,6 +351,22 @@ describe("Give feedback (DIAAT-461)", () => {
     expect(
       dialog.getByRole("link", { name: "Contact support" }).getAttribute("href")
     ).toBe(`mailto:${SUPPORT_EMAIL}`);
+  });
+
+  it("offers the one support contact as a link in a new tab when it is a web link (D21)", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_SUPPORT_CONTACT",
+      "https://halo.example.gov.uk/new"
+    );
+    renderForm();
+    const dialog = within(open());
+
+    const link = dialog.getByRole("link", { name: /Contact support/ });
+    expect(link.getAttribute("href")).toBe("https://halo.example.gov.uk/new");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(link.textContent).toContain("(opens in a new tab)");
+    expect(switchedOffWhileClosed()).not.toContain("@");
   });
 
   it("asks a problem what happened and whether the sender can carry on, and offers a recording", () => {
@@ -1034,7 +1051,7 @@ describe("Give feedback (DIAAT-461)", () => {
       answer({ error: "x", status: 403, code: "feedback_reports_disabled" })
     );
 
-    expect(toast.error).toHaveBeenCalledWith(SWITCHED_OFF_WHILE_CLOSED);
+    expect(toast.error).toHaveBeenCalledWith(switchedOffWhileClosed());
     const shown = whatOpeningShows();
     expect(textbox().value).toBe(TEXT);
     expect(shown).not.toContain("Feedback cannot be sent from BenchNotes");

@@ -11,6 +11,7 @@ import {
   fittingValue,
   hasAnswers,
   ownValue,
+  type TemplateValue,
   type TemplateValues,
 } from "@/lib/templates-api";
 import { parseTypedDate } from "@/lib/typed-date";
@@ -26,6 +27,13 @@ import { parseTypedDate } from "@/lib/typed-date";
 export interface DraftFormData {
   notes?: string;
   template?: DraftTemplate;
+  /**
+   * Answers for questions the template in use does not ask (DIAAT-559, SD-15): kept, by box tag,
+   * when the judge changed template, and given back when a template asks them again. A sibling
+   * of `template`, not inside it, because the API reads `template.values` as the answers to
+   * submit.
+   */
+  keptAnswers?: TemplateValues;
   [retired: string]: unknown;
 }
 
@@ -46,6 +54,8 @@ export interface RecordDraftWork {
   templateValues: TemplateValues;
   /** The version of the template (DIAAT-339), when the API gives one. */
   templateRevision?: string;
+  /** Answers kept from other templates (SD-15): none is ever left out of a saved draft. */
+  keptAnswers?: TemplateValues;
 }
 
 export function hasTranscript(transcript: SectionedTranscript): boolean {
@@ -64,7 +74,10 @@ export function hasWork(work: RecordDraftWork): boolean {
   return (
     hasTranscript(work.transcript) ||
     hasNotes(work.notes, work.defaultNotes) ||
-    (work.templateId !== null && hasAnswers(work.templateValues))
+    (work.templateId !== null && hasAnswers(work.templateValues)) ||
+    // Answers kept from another template are the judge's work: a page holding only them must
+    // not delete the draft.
+    hasAnswers(work.keptAnswers ?? {})
   );
 }
 
@@ -73,10 +86,15 @@ export function hasWork(work: RecordDraftWork): boolean {
  * sections it was dictated in are its) and with notes (DIAAT-339: the draft keeps
  * the version it was started with). */
 export function draftFormData(work: RecordDraftWork): DraftFormData {
+  const keptAnswers = hasAnswers(work.keptAnswers ?? {})
+    ? work.keptAnswers
+    : undefined;
   return {
     ...(hasNotes(work.notes, work.defaultNotes) && { notes: work.notes }),
+    ...(keptAnswers && { keptAnswers }),
     ...(work.templateId !== null &&
       (hasAnswers(work.templateValues) ||
+        keptAnswers !== undefined ||
         hasTranscript(work.transcript) ||
         hasNotes(work.notes, work.defaultNotes)) && {
         template: {
@@ -88,14 +106,38 @@ export function draftFormData(work: RecordDraftWork): DraftFormData {
   };
 }
 
+/** The kept answers as saved: only a map of tag to an answer of a kind a form holds; anything
+ * else in it is read past. None when there are none to give back. */
+function readKeptAnswers(saved: unknown): TemplateValues | undefined {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+    return undefined;
+  }
+  const entries = Object.entries(saved).filter(
+    (entry): entry is [string, TemplateValue] => {
+      const value = entry[1];
+      return (
+        typeof value === "string" ||
+        typeof value === "boolean" ||
+        (Array.isArray(value) && value.every((v) => typeof v === "string"))
+      );
+    }
+  );
+  const kept: TemplateValues = Object.fromEntries(entries);
+  return hasAnswers(kept) ? kept : undefined;
+}
+
 /** A saved draft's form data, split back into the notes and the template answers;
  * anything else in it (the retired IAC hearing form's details) is left out. */
 export function fromDraftFormData(saved: DraftFormData | null | undefined): {
   notes: string | null;
   template: DraftTemplate | null;
+  /** Present only when the draft holds answers kept from other templates. */
+  keptAnswers?: TemplateValues;
 } {
   const { notes, template } = saved ?? {};
+  const keptAnswers = readKeptAnswers(saved?.keptAnswers);
   return {
+    ...(keptAnswers && { keptAnswers }),
     notes: typeof notes === "string" ? notes : null,
     template:
       template &&

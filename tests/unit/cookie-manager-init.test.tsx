@@ -1,16 +1,20 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const { mockOn, mockInit } = vi.hoisted(() => ({
+const { mockOn, mockOff, mockInit } = vi.hoisted(() => ({
   mockOn: vi.fn(),
+  mockOff: vi.fn(),
   mockInit: vi.fn(),
 }));
 
 vi.mock("@hmcts/cookie-manager", () => ({
-  default: { on: mockOn, off: vi.fn(), init: mockInit },
+  default: { on: mockOn, off: mockOff, init: mockInit },
 }));
 
-import { CookieManagerInit } from "@/components/cookie-banner/cookie-manager-init";
+import {
+  CookieManagerInit,
+  moveFocusAfter,
+} from "@/components/cookie-banner/cookie-manager-init";
 
 describe("CookieManagerInit", () => {
   it("initialises cookie manager with the correct cookie name and no default consent", () => {
@@ -32,10 +36,27 @@ describe("CookieManagerInit", () => {
     expect(cookieSecure).toBe(window.location.protocol === "https:");
   });
 
+  it("listens for the banner's actions only, to move focus, and stops on unmount", () => {
+    mockOn.mockReset();
+    mockOff.mockReset();
+    mockOn.mockReturnValue({ type: "CookieBannerAction", token: "t" });
+    const { unmount } = render(<CookieManagerInit />);
+    expect(mockOn).toHaveBeenCalledTimes(1);
+    expect(mockOn).toHaveBeenCalledWith("CookieBannerAction", moveFocusAfter);
+    unmount();
+    expect(mockOff).toHaveBeenCalledWith({
+      type: "CookieBannerAction",
+      token: "t",
+    });
+  });
+
   it("no longer drives PostHog or Google Tag Manager (OBS-3)", () => {
     (window as Window & { dataLayer?: unknown[] }).dataLayer = undefined;
     render(<CookieManagerInit />);
-    expect(mockOn).not.toHaveBeenCalled();
+    expect(mockOn).not.toHaveBeenCalledWith("consent", expect.anything());
+    expect(
+      mockOn.mock.calls.every(([name]) => name === "CookieBannerAction")
+    ).toBe(true);
     expect(
       (window as Window & { dataLayer?: unknown[] }).dataLayer
     ).toBeUndefined();

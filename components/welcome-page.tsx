@@ -8,6 +8,7 @@ import { FileAudio, Mic, Shield } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { DECISIONS_HREF, HEARING_RECORDINGS_HREF } from "@/lib/navigation";
+import { supportContact } from "@/lib/support-contact";
 import { getFullNameFromEmail } from "@/lib/utils";
 import { useAccess } from "@/providers/access";
 import { useJurisdiction } from "@/providers/jurisdiction";
@@ -15,14 +16,23 @@ import { useDictationEnabled } from "@/providers/runtime-flags";
 import { useUserSettings } from "@/providers/user-settings";
 
 function ContactSupportButton() {
+  const contact = supportContact();
   return (
     <Button asChild variant="default">
-      <Link
-        href="mailto:JudicialTranscribe@justice.gov.uk"
-        aria-label="Contact us via email"
-      >
-        Contact us
-      </Link>
+      {contact.external ? (
+        <a
+          href={contact.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Contact us (opens in a new tab)"
+        >
+          Contact us
+        </a>
+      ) : (
+        <Link href={contact.href} aria-label="Contact us via email">
+          Contact us
+        </Link>
+      )}
     </Button>
   );
 }

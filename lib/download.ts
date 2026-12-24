@@ -4,6 +4,20 @@ import { getAuthToken } from "@/lib/auth-utils";
 import { jurisdictionHeaders } from "@/lib/jurisdiction-session";
 
 /**
+ * Gives the browser a file to save from bytes already in memory: an object URL on a link that is
+ * clicked and then released. The one place that does it, shared by the transcript document
+ * download below and the hearing's transcript export (DIAAT-561).
+ */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Downloads a transcript document via the /api/download proxy.
  *
  * Passes only the transcription ID — the server looks up the blob path from
@@ -33,7 +47,6 @@ export async function downloadTranscriptDocument(
   }
 
   const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
 
   const disposition = response.headers.get("Content-Disposition");
   const filenameMatch = disposition?.match(
@@ -43,9 +56,5 @@ export async function downloadTranscriptDocument(
     ? decodeURIComponent(filenameMatch[1])
     : "transcript.docx";
 
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveBlob(blob, filename);
 }

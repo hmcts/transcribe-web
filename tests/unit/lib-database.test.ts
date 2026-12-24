@@ -10,7 +10,9 @@ vi.mock("@/lib/api-client", () => ({
 import { apiClient } from "@/lib/api-client";
 import {
   addTagToTranscription,
+  addTagToTranscriptionStrict,
   deleteTranscription,
+  deleteTranscriptionStrict,
   getAllTranscriptionMetadata,
   getCurrentUser,
   getMinuteVersionById,
@@ -389,5 +391,64 @@ describe("removeTagFromTranscription", () => {
   it("throws when the API returns an error", async () => {
     vi.mocked(apiClient.request).mockResolvedValueOnce(err("Fail"));
     await expect(removeTagFromTranscription("t1", "urgent")).rejects.toThrow();
+  });
+});
+
+// ─── strict twins (DIAAT-548b, parity P-5) ────────────────────────────────────
+
+describe("deleteTranscriptionStrict", () => {
+  it("sends DELETE to /transcriptions/:id", async () => {
+    vi.mocked(apiClient.request).mockResolvedValueOnce(ok({}));
+
+    await expect(deleteTranscriptionStrict("t1")).resolves.toBeUndefined();
+
+    expect(apiClient.request).toHaveBeenCalledWith("/transcriptions/t1", {
+      method: "DELETE",
+    });
+  });
+
+  it("throws when the API returns an error (the old export swallows it)", async () => {
+    vi.mocked(apiClient.request).mockResolvedValueOnce(err("Fail"));
+    await expect(deleteTranscriptionStrict("t1")).rejects.toThrow(/Fail/);
+    vi.mocked(apiClient.request).mockResolvedValueOnce(err("Fail"));
+    await expect(deleteTranscription("t1")).resolves.toBeUndefined();
+  });
+
+  it("throws when the request itself rejects", async () => {
+    vi.mocked(apiClient.request).mockRejectedValueOnce(new Error("Network"));
+    await expect(deleteTranscriptionStrict("t1")).rejects.toThrow("Network");
+  });
+});
+
+describe("addTagToTranscriptionStrict", () => {
+  it("posts the tag name and returns the created tag", async () => {
+    const tag = { id: "tag1", name: "Done" };
+    vi.mocked(apiClient.request).mockResolvedValueOnce(ok(tag));
+
+    expect(await addTagToTranscriptionStrict("t1", "Done")).toEqual(tag);
+
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/transcriptions/t1/tags",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ name: "Done" }),
+      })
+    );
+  });
+
+  it("throws when the API returns an error (the old export returns null)", async () => {
+    vi.mocked(apiClient.request).mockResolvedValueOnce(err("Fail"));
+    await expect(addTagToTranscriptionStrict("t1", "Done")).rejects.toThrow(
+      /Fail/
+    );
+    vi.mocked(apiClient.request).mockResolvedValueOnce(err("Fail"));
+    expect(await addTagToTranscription("t1", "Done")).toBeNull();
+  });
+
+  it("throws when the request itself rejects", async () => {
+    vi.mocked(apiClient.request).mockRejectedValueOnce(new Error("Network"));
+    await expect(addTagToTranscriptionStrict("t1", "Done")).rejects.toThrow(
+      "Network"
+    );
   });
 });

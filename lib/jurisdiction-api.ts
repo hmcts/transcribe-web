@@ -1,3 +1,4 @@
+import type { JurisdictionSettingsResolved } from "@/lib/jurisdiction-settings";
 import type { Wording } from "@/lib/jurisdiction-wording";
 
 /** DIAAT-345: draft (only its admins see it), test (its test group too) or live
@@ -24,4 +25,7 @@ export interface CurrentJurisdiction {
   template?: null;
   features: { hearing_recordings: boolean };
   wording: Wording;
+  /** The four settings, resolved by the API (D36). Absent from an API from before:
+   * the helpers in lib/jurisdiction-settings.ts then read `wording`. */
+  settings?: JurisdictionSettingsResolved;
 }

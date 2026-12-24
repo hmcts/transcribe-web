@@ -1,59 +1,133 @@
 "use client";
 
-import NextError from "next/error";
-import { useEffect } from "react";
-import { browserFailures } from "@/lib/browser-failures";
-import { confirmTelemetryAccount } from "@/lib/telemetry-account";
-import { installRelayLifecycle, telemetryRelay } from "@/lib/telemetry-relay";
+import { useCopyReference } from "@/components/states/use-copy-reference";
+import { useRenderErrorReport } from "@/hooks/use-render-error-report";
+import {
+  errorReference,
+  NO_REFERENCE,
+  REFERENCE_COPIED,
+  REFERENCE_INTRO,
+  REFERENCE_NOT_COPIED,
+  WENT_WRONG_TITLE,
+} from "@/lib/error-reference";
+import { pageTitle } from "@/lib/product";
+
+// This page replaces the root layout when it fails (an error in the layout or in a provider,
+// or one that `app/error.tsx` could not catch), so it stands alone (shell-27, D26): inline
+// styles and its own colours (light and dark through `prefers-color-scheme`; the app's
+// stylesheet, tokens and `bn` class are not here), no provider, no `next/error`. It works
+// signed out. `app/error.tsx` is the page's boundary and draws `SomethingWentWrong`; this is
+// the same words and the same reference, drawn without the app around it.
+const COLOURS = `
+:root{color-scheme:light dark;--bg:#ffffff;--fg:#1a1a1a;--muted:#4a4a4a;--accent:#1d4ed8;--on-accent:#ffffff;--border:#6b6b6b}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#f2f2f2;--muted:#c4c4c4;--accent:#8ab4ff;--on-accent:#0b1b3a;--border:#9a9a9a}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+a:focus-visible,button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+`;
+
+const buttonStyle = {
+  minHeight: 44,
+  padding: "0 1rem",
+  borderRadius: 6,
+  font: "inherit",
+  fontWeight: 600,
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  textDecoration: "none",
+} as const;
 
 export default function GlobalError({
   error,
 }: {
   error: Error & { digest?: string };
 }) {
-  useEffect(() => {
-    // No error tracker on CNP (Sentry removed, DIAAT-205): the error's type,
-    // route and digest go to Application Insights through the relay (never its
-    // message). Server-side errors are there with the same digest
-    // (instrumentation.ts), which is also shown below for support.
-    console.error(error);
-    // This page replaces the root layout when it fails, so TelemetryBootstrap may
-    // never have mounted: install the relay's page-hide flush here (idempotent), and
-    // send now rather than after the batching delay, so leaving or reloading the
-    // error page does not lose the report.
-    installRelayLifecycle(telemetryRelay);
-    browserFailures.clientError(error, "render", error.digest);
-    void telemetryRelay.flush();
-    // The relay sends nothing until it knows who is signed in (lib/telemetry-relay),
-    // and the user-settings provider that tells it may never have mounted: ask here.
-    void confirmTelemetryAccount().then(() => telemetryRelay.flush());
-  }, [error]);
-
-  // The relay holds again whenever this page is hidden and shown: look the account
-  // up again then, and send what is kept (there is no provider here to do it).
-  useEffect(() => {
-    const onShown = () => {
-      if (document.visibilityState !== "visible") return;
-      void confirmTelemetryAccount().then(() => telemetryRelay.flush());
-    };
-    document.addEventListener("visibilitychange", onShown);
-    return () => document.removeEventListener("visibilitychange", onShown);
-  }, []);
+  useRenderErrorReport(error);
+  const reference = errorReference(error);
+  const { state, copy } = useCopyReference(reference);
 
   return (
-    // eslint-disable-next-line jsx-a11y/html-has-lang
-    <html>
+    <html lang="en">
+      <head>
+        <title>{pageTitle(WENT_WRONG_TITLE)}</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style>{COLOURS}</style>
+      </head>
       <body>
-        {/* `NextError` is the default Next.js error page component. Its type
-        definition requires a `statusCode` prop. However, since the App Router
-        does not expose status codes for errors, we simply pass 0 to render a
-        generic error message. */}
-        <NextError statusCode={0} />
-        {error.digest && (
-          <p style={{ textAlign: "center", fontFamily: "monospace" }}>
-            Error reference: {error.digest}
+        <main
+          style={{
+            maxWidth: "36rem",
+            margin: "0 auto",
+            padding: "4rem 1rem",
+            display: "flex",
+            flexDirection: "column",
+            gap: "1rem",
+          }}
+        >
+          <div role="alert">
+            <h1 style={{ fontSize: "1.5rem", margin: "0 0 .5rem" }}>
+              {WENT_WRONG_TITLE}
+            </h1>
+            {reference ? (
+              <>
+                <p style={{ color: "var(--muted)", margin: "0 0 .5rem" }}>
+                  {REFERENCE_INTRO}
+                </p>
+                <p
+                  data-slot="error-reference"
+                  style={{
+                    fontFamily: "ui-monospace,Menlo,Consolas,monospace",
+                    wordBreak: "break-all",
+                    margin: 0,
+                  }}
+                >
+                  {reference}
+                </p>
+              </>
+            ) : (
+              <p style={{ color: "var(--muted)", margin: 0 }}>{NO_REFERENCE}</p>
+            )}
+            {state === "refused" ? (
+              <p style={{ color: "var(--muted)", margin: ".5rem 0 0" }}>
+                {REFERENCE_NOT_COPIED}
+              </p>
+            ) : null}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: ".75rem" }}>
+            {/* There is no page tree to try again here, so the way on is a reload (a button: it runs a script, it goes to no address). */}
+            <button
+              type="button"
+              style={{
+                ...buttonStyle,
+                background: "var(--accent)",
+                color: "var(--on-accent)",
+                border: "1px solid var(--accent)",
+              }}
+              onClick={() => window.location.reload()}
+            >
+              Reload the page
+            </button>
+            {reference ? (
+              <button
+                type="button"
+                style={{
+                  ...buttonStyle,
+                  background: "transparent",
+                  color: "var(--fg)",
+                  border: "1px solid var(--border)",
+                }}
+                onClick={() => void copy()}
+              >
+                Copy reference
+              </button>
+            ) : null}
+          </div>
+          {/* No live region of the app is here to announce into, so this one is. */}
+          <p role="status" style={{ margin: 0, color: "var(--muted)" }}>
+            {state === "copied" ? REFERENCE_COPIED : ""}
           </p>
-        )}
+        </main>
       </body>
     </html>
   );
