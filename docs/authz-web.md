@@ -148,8 +148,8 @@ that are nobody's material render in any state.
 | UI | Needs |
 |---|---|
 | Header: Admin link, home-page Admin tile, `/admin` | `admin.access` |
-| Header account menu: Request access, `/request-access` | `access.request` |
-| Header/home: Decisions, `/decisions` (dictation list, backup recovery), `/record`, `/upload`, `/speech-demo`, dictation help | `dictation.use` and the dictation flag (below) |
+| Header account menu: Request access (links to `/request-access`, which redirects to Your access); the Ask for access card on `/account` | `access.request` |
+| Header/home: Decisions, `/decisions` (dictation list, backup recovery), `/record`, `/upload`, dictation help | `dictation.use` and the dictation flag (below) |
 | Header/home: hearing recordings, `/recording/**` | `recording.own` (and the jurisdiction using them) |
 | Admin tab Document Content (with the legal frameworks) | `legal_text.manage` |
 | Admin tab Templates | `templates.manage`; the active context's jurisdiction, never `GET /api/admin/jurisdictions` |
@@ -192,7 +192,7 @@ assignment names exactly one jurisdiction (JSA and SA are global). It never limi
 how many jurisdictions a person can be in. The switcher lists all of them, the
 Users screen gives one person several roles and shows each as its own chip, and a
 user who holds roles asks for more from Request access in the header's account
-menu (`app/request-access/page.tsx`, the same form and `POST /api/access-requests`
+menu (now the Ask for access card on Your access, `/account`; `/request-access` redirects there; the same form and `POST /api/access-requests`
 as the no-access page, without the roles they already hold there). Acting as
 SystemAdministrator there is no Request access, and the API refuses one with 403
 `permission_denied` (DIAAT-407). Its Check again
@@ -320,7 +320,7 @@ leaves the deployment's own setting in force and never opens dictation in prod.
 * UI: `providers/runtime-flags.tsx` loads the flag once the user is known and when
   the tab becomes visible; the header, home page and help page read
   `useDictationEnabled()` / `<DictationOnly>`.
-* `proxy.ts` (the redirect of `/record` and `/speech-demo` to `/`): it has no
+* `proxy.ts` (the redirect of `/decisions`, `/record` and `/upload` to `/`): it has no
   token, so it asks this app's own `/auth/runtime-flags` route
   (`app/auth/runtime-flags/route.ts`), passing the session cookie; that route calls
   `GET /api/flags` with the session's token. Only dictation paths trigger the call;
@@ -556,7 +556,7 @@ access requests, `GET /api/flags`, `GET /api/jurisdictions/current`), and
 `DELETE /api/admin/assignments/{id}`, `POST /api/admin/users/{id}/deactivate` and
 `reactivate`, `GET /api/admin/role-history`, the access request queue and its
 approve/reject, `GET`/`PUT /api/admin/jurisdictions`, `GET /api/admin/jurisdictions/wording-keys`,
-`GET /api/admin/jurisdictions/{code}/templates` (empty), `GET`/`PUT /api/admin/feature-flags`,
+`GET`/`PUT /api/admin/feature-flags`, the Templates routes under `/api/admin/jurisdictions/{code}/` (templates, content-lists, base-templates, history, preview: prototype fixtures, served by `scripts/dev-mock-templates.mjs`; the flag `redesign` (and so `templates_redesign`) defaults on, `MOCK_REDESIGN=false` switches it off, and `template_versioning` defaults on with `MOCK_TEMPLATE_VERSIONING=false` switching it off),
 and `GET /api/v1/jobs`, `/jobs/{id}` and `/jobs/{id}/history` (two seeded
 recordings, owned by `judge-et` and `judge-iac`). The role map is a copy of the
 contract's as DIAAT-406 changed it, and the assignment rules of section 1 are enforced

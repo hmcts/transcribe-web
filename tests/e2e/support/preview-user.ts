@@ -17,7 +17,8 @@ export const PREVIEW_USER_EMAIL = "preview-user@preview.platform.hmcts.net";
 /** Saved by the setup, so the record page does not ask the preview user for a name. */
 export const PREVIEW_JUDGE_NAME = "Judge Preview";
 
-// The chooser's buttons for the preview user, who holds every role.
+// The chooser's buttons for the preview user, who holds every role: "<where> as <role>" on the
+// live chooser. The redesigned one says "<Role> in <where>": `chooseWorkingAs` presses either.
 export const AS_JUDGE = "Immigration and Asylum Chamber as judge";
 export const AS_JURISDICTION_ADMINISTRATOR =
   "Immigration and Asylum Chamber as jurisdiction administrator";
@@ -79,10 +80,8 @@ export { expect };
 /** For a browser that has not answered the cookie banner yet: a new one has not. */
 export async function rejectAdditionalCookies(page: Page): Promise<void> {
   const banner = page.getByRole("region", { name: "Cookies on BenchNotes" });
-  await banner
-    .getByRole("button", { name: "Reject additional cookies" })
-    .click();
-  await banner.getByRole("button", { name: "Hide this message" }).click();
+  await banner.getByRole("button", { name: "Reject analytics" }).click();
+  await banner.getByRole("button", { name: "Hide cookie message" }).click();
   await expect(banner).toHaveCount(0);
 }
 
@@ -91,11 +90,17 @@ export async function chooseWorkingAs(
   page: Page,
   workingAs: string
 ): Promise<void> {
+  // The live heading, or the redesigned picker's (`redesign_front_door`, shell-15).
   const chooser = page.getByRole("heading", {
-    name: "Choose where and as what you are working",
+    name: /^(Choose where and as what you are working|Where are you working today\?)$/,
   });
   await expect(chooser).toBeVisible();
-  await page.getByRole("button", { name: workingAs, exact: true }).click();
+  const [where, role] = workingAs.split(" as ");
+  await page
+    .getByRole("button", {
+      name: new RegExp(`^(${where} as ${role}|${role} in ${where})$`, "i"),
+    })
+    .click();
   await expect(chooser).toHaveCount(0);
 }
 
