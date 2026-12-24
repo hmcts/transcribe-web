@@ -90,10 +90,10 @@ __metadata:
   linkType: hard
 
 "@assistant-ui/react-markdown@npm:^0.14.0":
-  version: 0.14.24
-  resolution: "@assistant-ui/react-markdown@npm:0.14.24"
+  version: 0.14.29
+  resolution: "@assistant-ui/react-markdown@npm:0.14.29"
   dependencies:
-    "@radix-ui/react-primitive": "npm:^2.2.0"
+    "@radix-ui/react-primitive": "npm:^2.2.3"
     "@types/hast": "npm:^3.0.5"
     classnames: "npm:^2.5.1"
     micromark-util-html-tag-name: "npm:^2.0.1"
@@ -105,7 +105,7 @@ __metadata:
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/b8db44b591d63717637b5dc2587c46ab6c096e26cd178f8be3d82050c3526566288ef960d0b7f25a62eee5d14aeab18fff8f4fa4e6f563ffd68d28228b291db0
+  checksum: 10/3a9f0a9c1a755d7b231d63193e7894acd8d6894e232827814aece18478f2c7ca586f5465b11c8d4ea4c710b812a2230c74acb803b312707eb71efb182b7ee42c
   languageName: node
   linkType: hard
 
@@ -3225,6 +3225,19 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@radix-ui/react-compose-refs@npm:1.1.7":
+  version: 1.1.7
+  resolution: "@radix-ui/react-compose-refs@npm:1.1.7"
+  peerDependencies:
+    "@types/react": "*"
+    react: ^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10/81dc15c3a457d3dff1aa2b0b6a6cd6d631fbc26d5383192ace4cbed340e320d2a98ee784d50411c0ed979b5c41cb1bb18fd86028df3ad83108cba544cb434b36
+  languageName: node
+  linkType: hard
+
 "@radix-ui/react-context-menu@npm:2.3.7":
   version: 2.3.7
   resolution: "@radix-ui/react-context-menu@npm:2.3.7"
@@ -3745,11 +3758,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@radix-ui/react-primitive@npm:^2.2.0":
-  version: 2.2.0
-  resolution: "@radix-ui/react-primitive@npm:2.2.0"
+"@radix-ui/react-primitive@npm:^2.2.3":
+  version: 2.2.4
+  resolution: "@radix-ui/react-primitive@npm:2.2.4"
   dependencies:
-    "@radix-ui/react-slot": "npm:1.5.0"
+    "@radix-ui/react-slot": "npm:1.5.4"
   peerDependencies:
     "@types/react": "*"
     "@types/react-dom": "*"
@@ -3760,7 +3773,7 @@ __metadata:
       optional: true
     "@types/react-dom":
       optional: true
-  checksum: 10/447adf47113120b3f7d9a6707742cf38eca1a426d6ebd2a18f6813600c52773bb5a284fa2c90c374ffde33603442d5322eab66d43558f8d825316acc51b4c3fa
+  checksum: 10/c3ab8b95a58079a6b61f472a469ef2642cb05030191883f4f84bd720b6ed1ad83464333f751b5b93390fe627384ce5fbdf267cdde7019225c090fb8242af4b07
   languageName: node
   linkType: hard
 
@@ -3970,18 +3983,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@radix-ui/react-slot@npm:1.5.0":
-  version: 1.5.0
-  resolution: "@radix-ui/react-slot@npm:1.5.0"
+"@radix-ui/react-slot@npm:1.5.4":
+  version: 1.5.4
+  resolution: "@radix-ui/react-slot@npm:1.5.4"
   dependencies:
-    "@radix-ui/react-compose-refs": "npm:1.1.5"
+    "@radix-ui/react-compose-refs": "npm:1.1.7"
+    "@radix-ui/utils": "npm:0.0.6"
   peerDependencies:
     "@types/react": "*"
     react: ^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/1798212d0852181c49ca5a2c614d9624f0ca116f058c291b7b4b7d4c8551ed3241500fa5c9cd094e769e5d473c2b13617ff002135d7840f06798769d1bf21d4d
+  checksum: 10/431a4e938656248e9974d8d8d80ff66dad88582add0233130c12e1505f673a7e7ba6ee8f72e9025348fc79daaf3677a80a4581853182156e9ed8c37231709f21
   languageName: node
   linkType: hard
 
@@ -4319,6 +4333,27 @@ __metadata:
   version: 1.1.3
   resolution: "@radix-ui/rect@npm:1.1.3"
   checksum: 10/8431ee1470cc6c3f761c31d64b22bbe6f27bb48839967ab0db4f35f7722a817c46fd58e70232b81f24df33a2282bcf21145792d2ba040e4fdbb35d6037dec537
+  languageName: node
+  linkType: hard
+
+"@radix-ui/utils@npm:0.0.6":
+  version: 0.0.6
+  resolution: "@radix-ui/utils@npm:0.0.6"
+  peerDependencies:
+    "@types/react": "*"
+    "@types/react-dom": "*"
+    react: ^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc
+    react-dom: ^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+    "@types/react-dom":
+      optional: true
+    react:
+      optional: true
+    react-dom:
+      optional: true
+  checksum: 10/4796ef4bd3ccb10b25f15a1ae2f47ea1fe98a4abfcb8a4610251b974c0fe995117d5f9014775f7f0acd55cb5bec3d61a078aa4cc165426a71e16d5dd0b954304
   languageName: node
   linkType: hard
 
