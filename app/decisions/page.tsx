@@ -6,15 +6,25 @@ import BackupRecovery from "@/components/audio/upload/backup-recovery";
 import BackupUploader from "@/components/audio/upload/backup-uploader";
 import MeetingsList from "@/components/meetings-list";
 import StartNewRecordingButton from "@/components/ui/start-new-recording-button";
+import { useDictationHref } from "@/hooks/use-hearing-href";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { track } from "@/lib/analytics";
 import type { AudioBackup } from "@/lib/indexeddb-backup";
-import { DICTATION_HREF } from "@/lib/navigation";
 import { useDictationEnabled } from "@/providers/runtime-flags";
 import { useTranscripts } from "@/providers/transcripts";
 
+// The redirect to Hearings (DIAAT-548, D18) is in layout.tsx, ahead of the
+// legacy gates, so none of this page's state exists while redirecting (AC-X15).
 export default function DecisionsPage() {
+  return <DecisionsContent />;
+}
+
+function DecisionsContent() {
+  usePageTitle("Decisions");
   const { isLoading, transcriptsMetadata } = useTranscripts();
   const router = useRouter();
+  // The workspace's draft with `hearing_workspace` on, else `/record?mode=mic` (DIAAT-556).
+  const dictationHref = useDictationHref();
   // With dictation switched off the API refuses the list and re-uploads.
   const dictationEnabled = useDictationEnabled();
   const [retryingBackup, setRetryingBackup] =
@@ -44,7 +54,7 @@ export default function DecisionsPage() {
             <StartNewRecordingButton
               onClick={() => {
                 track("start_new_recording_clicked", { mode: "mic" });
-                router.push(DICTATION_HREF);
+                router.push(dictationHref);
               }}
               size="large"
               fullWidth={false}
