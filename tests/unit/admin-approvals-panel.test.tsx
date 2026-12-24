@@ -7,15 +7,19 @@ import type { MeResponse } from "@/lib/access/types";
 import type { PendingAccessRequest } from "@/lib/admin-access-requests-api";
 import { apiClient } from "@/lib/api-client";
 import { jurisdictionContextValue } from "@/lib/jurisdiction-context";
-import { DT } from "../jurisdiction-helpers";
 import { ET_REF, IAC_REF, ME } from "../access-helpers";
+import { DT } from "../jurisdiction-helpers";
 
 // DIAAT-396, DIAAT-398: the approvals queue, and the link in the approvers' email
 // (`/admin?tab=approvals&request=<id>`) that opens it on one request.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 let persona: MeResponse = ME.jurisdictionAdministrator;
+// DIAAT-564: /admin shows the tabs once the runtime flags have been read and redesign_manage is off.
+vi.mock("@/hooks/use-manage-flag", () => ({
+  useManageFlag: () => ({ enabled: false, loaded: true }),
+}));
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );
@@ -35,7 +39,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   removeEventListener: vi.fn(),
 }));
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const request = vi.mocked(apiClient.request);
 
@@ -122,6 +126,30 @@ describe("the approvals queue", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Rejected the request from two@example.test"));
     const post = request.mock.calls.find(([e]) => e === "/admin/access-requests/r-2/reject");
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ reason: null });
+  });
+
+  it("tells the count beside Manage to read again after a decision, and not after a refusal", async () => {
+    serve();
+    const changed = vi.fn();
+    window.addEventListener("manage:requests-changed", changed);
+    try {
+      const user = userEvent.setup();
+      render(<ApprovalsPanel />);
+      await user.click(await screen.findByRole("button", { name: "Reject the request from two@example.test" }));
+      await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+
+      const base = request.getMockImplementation() as typeof apiClient.request;
+      request.mockImplementation(async (endpoint, options) =>
+        options?.method === "POST"
+          ? { error: "That request has already been decided", status: 409 }
+          : base(endpoint, options)
+      );
+      await user.click(screen.getByRole("button", { name: "Approve the request from one@example.test" }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("manage:requests-changed", changed);
+    }
   });
 
   it("keeps the request and shows the API's reason when the decision is refused", async () => {
