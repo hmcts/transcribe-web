@@ -12,10 +12,10 @@
 
 /** Scrim: 32 % ink with a 2 px blur under the redesign, 80 % black as before. */
 export const OVERLAY_CLASS =
-  "fixed inset-0 z-50 bg-black/80 [.bn_&]:bg-[rgba(15,15,20,.32)] [.bn_&]:backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none";
+  "fixed inset-0 z-50 bg-black/80 [.bn_&]:bg-[rgba(15,15,20,.32)] [.bn_&]:backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none!";
 
 const PANEL_BASE =
-  "fixed left-[50%] top-[50%] z-50 grid w-full max-w-[var(--dlg-w)] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background shadow-[var(--dlg-shadow)] duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] motion-reduce:animate-none";
+  "fixed left-[50%] top-[50%] z-50 grid w-full max-w-[var(--dlg-w)] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background shadow-[var(--dlg-shadow)] duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] motion-reduce:animate-none!";
 
 /**
  * The redesign panel: 14vh from the top, a flex column that never runs past the bottom of

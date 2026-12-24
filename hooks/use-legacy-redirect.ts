@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resolveNamedFlag } from "@/lib/flags/runtime-flags";
 import { carryQuery } from "@/lib/routes/redirects";
 import { useRuntimeFlags } from "@/providers/runtime-flags";
@@ -60,19 +60,28 @@ export function focusMainWhenArrived(path: string): void {
  *    itself wins). `router.replace`, so Back does not return to the old address.
  *  - `redirecting` is true from then on: render nothing. If the flag is turned
  *    off while the page is open it goes back to false and the page shows again.
+ *  - `oncePerLoad`, for a page that can hold work (a chosen file, an upload under way): the first
+ *    read of the flags decides, and a flag turned on later moves nothing until the page is next
+ *    opened. A failed first read leaves the old page for the load.
  */
 export function useLegacyRedirect({
   to,
   when,
+  oncePerLoad = false,
 }: {
   to: string;
   when: string | null;
+  oncePerLoad?: boolean;
 }): { redirecting: boolean } {
   const router = useRouter();
   const flags = useRuntimeFlags();
   const flagsRead = flags.redesignManageLoaded;
-  const redirecting =
-    when === null || (flagsRead && resolveNamedFlag(flags, when));
+  const live = when === null || (flagsRead && resolveNamedFlag(flags, when));
+  const [first, setFirst] = useState<boolean | null>(null);
+  if (oncePerLoad && first === null && flags.redesignManageSettled) {
+    setFirst(live);
+  }
+  const redirecting = oncePerLoad ? (first ?? when === null) : live;
 
   // The destination this page has already been sent to, so a re-render (or React's
   // strict-mode double effect) does not send it twice.

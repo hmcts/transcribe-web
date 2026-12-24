@@ -42,7 +42,7 @@ const sheetVariants = cva(
   // no padding of its own (the header and body pad), a surface background and shadow 3.
   // Width, max width and padding go through custom properties so a caller's own `w-full`,
   // `sm:max-w-3xl` or `p-5` still replaces them.
-  "fixed z-50 gap-4 bg-background p-[var(--sheet-pad)] shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none [--sheet-pad:1.5rem] [.bn_&]:[--sheet-pad:0px] [.bn_&]:flex [.bn_&]:flex-col [.bn_&]:gap-0 [.bn_&]:overflow-y-auto [.bn_&]:bg-[color:var(--bn-surface)] [.bn_&]:border-[color:var(--bn-border)] [.bn_&]:shadow-[var(--bn-shadow-3)] [--sheet-w:75%] [.bn_&]:[--sheet-w:min(440px,100vw)] [--sheet-max:24rem] [.bn_&]:[--sheet-max:440px]",
+  "fixed z-50 gap-4 bg-background p-[var(--sheet-pad)] shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none! [--sheet-pad:1.5rem] [.bn_&]:[--sheet-pad:0px] [.bn_&]:flex [.bn_&]:flex-col [.bn_&]:gap-0 [.bn_&]:overflow-y-auto [.bn_&]:bg-[color:var(--bn-surface)] [.bn_&]:border-[color:var(--bn-border)] [.bn_&]:shadow-[var(--bn-shadow-3)] [--sheet-w:75%] [.bn_&]:[--sheet-w:min(440px,100vw)] [--sheet-max:24rem] [.bn_&]:[--sheet-max:440px]",
   {
     variants: {
       side: {

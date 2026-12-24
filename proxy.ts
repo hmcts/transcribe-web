@@ -1,6 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { isPreviewSignInEnabled } from "@/lib/auth/preview-mode";
-import { isDictationEnabledAtRuntime } from "@/lib/flags/proxy-flags";
+import {
+  isDictationEnabledAtRuntime,
+  isHearingsRedesignOnAtRuntime,
+} from "@/lib/flags/proxy-flags";
 import {
   DECISIONS_HREF,
   DICTATION_BASE_PATH,
@@ -177,7 +180,9 @@ export async function proxy(request: NextRequest) {
 
   // ── 4. Dictation feature flag ─────────────────────────────────────────────
   // The flag is read only for the pages it guards. When it cannot be read the
-  // deploy-time value decides (lib/flags/proxy-flags.ts).
+  // deploy-time value decides (lib/flags/proxy-flags.ts). With the redesign's Hearings list on,
+  // /decisions is let through: its page sends an old bookmark on to that list.
+  const cookies = request.headers.get("cookie");
   if (
     (isPathActive(pathname, DECISIONS_HREF) ||
       isPathActive(pathname, DICTATION_BASE_PATH) ||
@@ -185,7 +190,11 @@ export async function proxy(request: NextRequest) {
       // DIAAT-556: the workspace on the live dictation draft. Any other /hearing/... path is
       // left to the page: its tab rule hides Notes and Details, and Transcript needs no flag.
       isPathActive(pathname, WORKSPACE_CURRENT_PATH)) &&
-    !(await isDictationEnabledAtRuntime(request.headers.get("cookie")))
+    !(await isDictationEnabledAtRuntime(cookies)) &&
+    !(
+      isPathActive(pathname, DECISIONS_HREF) &&
+      (await isHearingsRedesignOnAtRuntime(cookies))
+    )
   ) {
     return NextResponse.redirect(new URL("/", publicOrigin(request)));
   }

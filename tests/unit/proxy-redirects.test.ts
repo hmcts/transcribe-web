@@ -98,6 +98,30 @@ describe("proxy: retired addresses", () => {
     expect(res.headers.get("location")).toBe("https://transcribe.example/");
   });
 
+  it("lets /decisions reach its own redirect to Hearings with the redesign on, dictation switched off", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ dictation_enabled: false, redesign_hearings: true })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const old = await proxy(request("/decisions", { session: true }));
+    expect(old.headers.get("location")).toBeNull();
+    // One read of the flags answers both questions, and only /decisions is let through.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const record = await proxy(request("/record", { session: true }));
+    expect(record.headers.get("location")).toBe("https://transcribe.example/");
+  });
+
+  it("still sends /decisions home with the redesign and dictation both off", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ dictation_enabled: false, redesign_hearings: false })
+      )
+    );
+    const res = await proxy(request("/decisions", { session: true }));
+    expect(res.headers.get("location")).toBe("https://transcribe.example/");
+  });
+
   it("keeps the nonce and the content security policy on a page it lets through", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const res = await proxy(request("/help", { session: true }));

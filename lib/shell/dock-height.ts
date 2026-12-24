@@ -3,7 +3,8 @@
 import { type RefObject, useEffect } from "react";
 
 /**
- * Publishes the height of a fixed bar at the bottom of the screen (the dictation dock) as
+ * Publishes the room a fixed bar at the bottom of the screen (the dictation dock) takes, from the
+ * screen's edge to the bar's top (its height, and the gap under a floating bar), as
  * `--dock-h` on `<html>`, so the toasts sit above it (`components/ui/toast-host.tsx` reads
  * `var(--dock-h, 0px)`). Measured again whenever the bar's size changes, and removed on
  * unmount. The workspace dock must call this with a ref to its outer element: the /record page
@@ -24,8 +25,10 @@ export function useDockHeight(
     if (!element) return;
     const root = document.documentElement;
     const publish = () => {
-      const height = Math.ceil(element.getBoundingClientRect().height);
-      root.style.setProperty(DOCK_HEIGHT_VAR, `${height}px`);
+      // The gap in pixels as the browser works it out, a phone's safe area included.
+      const gap = Number.parseFloat(getComputedStyle(element).bottom) || 0;
+      const room = Math.ceil(element.getBoundingClientRect().height + gap);
+      root.style.setProperty(DOCK_HEIGHT_VAR, `${room}px`);
     };
     publish();
     let observer: ResizeObserver | undefined;

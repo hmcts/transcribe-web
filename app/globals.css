@@ -304,15 +304,10 @@
   position: fixed;
   z-index: 50;
   right: 16px;
-  /* Above the dictation dock: --dock-h is its measured height (lib/shell/dock-height.ts), 0 where
-     there is no dock, so a wrapped dock or zoomed text cannot cover the bar. The dock floats
-     1rem (or the safe area) above the screen's edge, which --dock-h does not include, so that gap
-     is added too, but only while there is a dock (the min() is 0 with none): the browser check at
-     1100, 760 and 320 px showed the bar 2px into the dock without it. */
-  bottom: calc(
-    var(--dock-h, 0px) + min(var(--dock-h, 0px), max(1rem, env(safe-area-inset-bottom, 0px))) +
-      14px
-  );
+  /* Above the dictation dock: --dock-h is the room it takes, the gap under it included
+     (lib/shell/dock-height.ts), 0 where there is no dock, so a wrapped dock or zoomed text
+     cannot cover the bar. */
+  bottom: calc(var(--dock-h, 0px) + 14px);
   display: inline-flex;
   align-items: center;
   gap: 10px;

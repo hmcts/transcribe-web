@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RecordingPage from "@/app/recording/page";
 
@@ -14,6 +15,7 @@ vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 let flags: {
   redesignManageLoaded: boolean;
+  redesignManageSettled: boolean;
   multiDayHearings: boolean;
   named: Record<string, boolean>;
 };
@@ -39,7 +41,12 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   replace.mockReset();
-  flags = { redesignManageLoaded: true, multiDayHearings: false, named: {} };
+  flags = {
+    redesignManageLoaded: true,
+    redesignManageSettled: true,
+    multiDayHearings: false,
+    named: {},
+  };
   fetchMock = vi.fn(async () => ({
     ok: true,
     status: 200,
@@ -74,8 +81,28 @@ describe("/recording", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps a chosen file when the redesign is turned on while the page is open", async () => {
+    flags.named = { redesign_add_recording: false };
+    const { rerender } = render(<RecordingPage />);
+    await userEvent.upload(
+      screen.getByLabelText("Audio file input"),
+      new File(["a"], "day-one.mp3", { type: "audio/mpeg" })
+    );
+    await screen.findByText(/day-one\.mp3/);
+
+    flags = { ...flags, named: { redesign_add_recording: true } };
+    rerender(<RecordingPage />);
+    expect(screen.getByText(/day-one\.mp3/)).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("waits for the flags to be read: the old page shows until then", () => {
-    flags = { redesignManageLoaded: false, multiDayHearings: false, named: {} };
+    flags = {
+      redesignManageLoaded: false,
+      redesignManageSettled: false,
+      multiDayHearings: false,
+      named: {},
+    };
     render(<RecordingPage />);
 
     expect(replace).not.toHaveBeenCalled();
