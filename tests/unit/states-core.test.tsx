@@ -312,6 +312,17 @@ describe("Not available in this jurisdiction", () => {
     expect(document.title).toBe("Not available – BenchNotes");
   });
 
+  it("drops 'or dictate instead' while dictation is switched off", () => {
+    mockPersona = ME.judge;
+    vi.stubEnv("NEXT_PUBLIC_DICTATION_ENABLED", "false");
+    render(<NotAvailableInJurisdiction />);
+    expect(
+      screen.getByText("Switch jurisdiction at the top of the page.")
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/dictate/);
+    vi.unstubAllEnvs();
+  });
+
   it("drops 'or dictate instead' for someone who cannot dictate", () => {
     mockPersona = ME.legalTextManager;
     render(<NotAvailableInJurisdiction />);

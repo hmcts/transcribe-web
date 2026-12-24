@@ -29,12 +29,13 @@ const POLL_INTERVAL_MS = 5000;
 // `redesign_add_recording` on it goes to the Recordings list on Hearings
 // (`/hearings?type=recording`), where "Add a recording" opens the new page; with
 // it off nothing changes. The page's own state (the fetch, the polling) is in
-// `DashboardPage`, which only mounts when the page is shown (AC-X15).
+// `DashboardPage`, which only mounts when the page is shown (AC-X15). Decided once per load, so
+// turning the redesign on does not end an upload that is under way here.
 const ROW = legacyRow("/recording");
 
 export default function RecordingPage() {
   return (
-    <LegacyRedirect to={ROW.to} when={ROW.when}>
+    <LegacyRedirect to={ROW.to} when={ROW.when} oncePerLoad>
       <DashboardPage />
     </LegacyRedirect>
   );

@@ -572,7 +572,18 @@ describe("forced colours and reduced motion", () => {
     // reduced-motion block lives under `.bn` (AC-X12, parity item 17).
     const sheet = read("components/ui/sheet.tsx");
     expect(sheet).toContain("data-[state=open]:animate-in");
-    expect(sheet).toContain("motion-reduce:animate-none");
+    // Important, or `data-[state=open]:animate-in` wins: its attribute selector is more specific.
+    for (const path of [
+      "sheet.tsx",
+      "popover.tsx",
+      "dropdown-menu.tsx",
+      "accordion.tsx",
+      "overlay.ts",
+    ]) {
+      const source = read(`components/ui/${path}`);
+      expect(source, path).toContain("motion-reduce:animate-none!");
+      expect(source, path).not.toMatch(/motion-reduce:animate-none(?!!)/);
+    }
     const toggle = read("components/ui/switch.tsx");
     expect(toggle).toContain("transition-colors motion-reduce:transition-none");
     expect(toggle).toContain(

@@ -298,13 +298,10 @@ describe("where the rules live (a stylesheet and a source scan: jsdom cannot lay
     expect(rule).toContain("box-shadow: var(--ask-shadow-3)");
   });
 
-  it("keeps the bar above the dock: --dock-h plus the dock's own gap above the screen's edge", () => {
+  it("keeps the bar above the dock: --dock-h, which counts the gap under the dock", () => {
     const start = css.indexOf("\n.ask-pill {\n  position: fixed");
     const rule = css.slice(start, css.indexOf("\n}\n", start));
-    expect(rule).toContain("var(--dock-h, 0px)");
-    expect(rule).toMatch(
-      /min\(var\(--dock-h, 0px\), max\(1rem, env\(safe-area-inset-bottom/
-    );
+    expect(rule).toContain("bottom: calc(var(--dock-h, 0px) + 14px)");
   });
 
   it("has --ask-w at 0 on :root and uses it in the grid, the footer and the dock", () => {

@@ -13,7 +13,11 @@ const replace = vi.fn();
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, push }) }));
 
-let flags: { redesignManageLoaded: boolean; named: Record<string, boolean> } = {
+let flags: {
+  redesignManageLoaded: boolean;
+  redesignManageSettled?: boolean;
+  named: Record<string, boolean>;
+} = {
   redesignManageLoaded: false,
   named: {},
 };
@@ -24,9 +28,17 @@ vi.mock("@/components/audio/upload/audio-uploader", () => ({
   default: () => <p>The old upload page</p>,
 }));
 
-function Page({ to, when }: { to: string; when: string | null }) {
+function Page({
+  to,
+  when,
+  oncePerLoad,
+}: {
+  to: string;
+  when: string | null;
+  oncePerLoad?: boolean;
+}) {
   return (
-    <LegacyRedirect to={to} when={when}>
+    <LegacyRedirect to={to} when={when} oncePerLoad={oncePerLoad}>
       <p>The old page</p>
     </LegacyRedirect>
   );
@@ -127,6 +139,52 @@ describe("useLegacyRedirect", () => {
     }
     render(<Probe />);
     expect(seen).toBe(false);
+  });
+});
+
+describe("a page that can hold work (oncePerLoad)", () => {
+  // A new element each time: React skips a re-render with the same one.
+  const page = () => <Page to="/hearings" when="redesign_x" oncePerLoad />;
+  const read = (on: boolean) => ({
+    redesignManageLoaded: true,
+    redesignManageSettled: true,
+    named: { redesign_x: on },
+  });
+
+  it("waits for the first read, then redirects if the flag is on", () => {
+    const view = render(page());
+    expect(screen.getByText("The old page")).toBeTruthy();
+    flags = read(true);
+    view.rerender(page());
+    expect(screen.queryByText("The old page")).toBeNull();
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the page, and what it holds, when the flag is turned on while it is open", () => {
+    flags = read(false);
+    const view = render(page());
+    const old = screen.getByText("The old page");
+    flags = read(true);
+    view.rerender(page());
+    expect(screen.getByText("The old page")).toBe(old);
+    expect(replace).not.toHaveBeenCalled();
+    // The next time the page is opened, it goes.
+    view.unmount();
+    render(page());
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the page for the load when the first read failed and a later one says on", () => {
+    flags = {
+      redesignManageLoaded: false,
+      redesignManageSettled: true,
+      named: {},
+    };
+    const view = render(page());
+    flags = read(true);
+    view.rerender(page());
+    expect(screen.getByText("The old page")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
   });
 });
 

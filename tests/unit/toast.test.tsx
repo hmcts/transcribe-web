@@ -834,15 +834,11 @@ describe("useDockHeight", () => {
     document.documentElement.style.removeProperty("--dock-h");
   });
 
-  function Dock() {
+  function Dock({ bottom = 0 }: { bottom?: number }) {
     const ref = useRef<HTMLDivElement>(null);
     useDockHeight(ref);
     return (
-      <div
-        ref={ref}
-        data-testid="dock"
-        style={{ position: "fixed", bottom: 0 }}
-      />
+      <div ref={ref} data-testid="dock" style={{ position: "fixed", bottom }} />
     );
   }
 
@@ -874,6 +870,17 @@ describe("useDockHeight", () => {
     unmount();
     expect(root.style.getPropertyValue("--dock-h")).toBe("");
     expect(disconnect).toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("counts the gap under a floating dock, so what sits above it does not overlap its top", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ height: 60 }) as DOMRect
+    );
+    render(<Dock bottom={16} />);
+    expect(document.documentElement.style.getPropertyValue("--dock-h")).toBe(
+      "76px"
+    );
     vi.restoreAllMocks();
   });
 

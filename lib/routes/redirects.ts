@@ -7,7 +7,7 @@ import { ROUTES } from "@/lib/routes";
 //
 // Two ways a row is applied (`via`):
 //  - "proxy": `proxy.ts` answers it with a 307. Only static rows (`when: null`)
-//    are ever applied there: the proxy reads one flag today (dictation), and a
+//    are ever applied there: the proxy reads flags only for its dictation check, and a
 //    runtime flag per row would be a second flag reader on the request path.
 //  - "page": the owner of the page calls `useLegacyRedirect({ to, when })`
 //    (hooks/use-legacy-redirect.ts), which waits for the flags, then replaces.
