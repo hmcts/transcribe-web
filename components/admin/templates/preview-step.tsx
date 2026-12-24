@@ -142,7 +142,7 @@ function PreviewBody({
   useEffect(() => {
     let current = true;
     setFormLoading(true);
-    (async () => {
+    void (async () => {
       try {
         const loaded = await fetchTemplateForm(code, template.id);
         if (!current) return;

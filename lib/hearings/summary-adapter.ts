@@ -122,7 +122,7 @@ function liveRangeOf(
   const dates = (live?.row.days ?? [])
     .map((day) => day.hearingDate)
     .filter((value): value is string => !!value && isHearingDate(value))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   if (dates.length < 2 || dates[0] === dates[dates.length - 1]) return null;
   const first = dates[0];
   const last = dates[dates.length - 1];

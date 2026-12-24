@@ -1349,7 +1349,7 @@ export function TranscriptSegment({
                     stopEditing();
                   } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
-                    if (!editsPaused) save();
+                    if (!editsPaused) void save();
                   }
                 }}
                 aria-describedby={`${editTextId}-hint`}
@@ -1460,7 +1460,7 @@ export function TranscriptSegment({
               onCombinePrevious
                 ? {
                     onSelect: () => {
-                      onCombinePrevious();
+                      void onCombinePrevious();
                     },
                     disabled: combinePending || editing,
                   }
@@ -1470,7 +1470,7 @@ export function TranscriptSegment({
               onCombineNext
                 ? {
                     onSelect: () => {
-                      onCombineNext();
+                      void onCombineNext();
                     },
                     disabled: combinePending || editing,
                   }

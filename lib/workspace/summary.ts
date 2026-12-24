@@ -11,7 +11,7 @@ export function hearingDateText(hearing: Hearing): string | null {
   const dates = hearing.days
     .map((day) => day.hearingDate)
     .filter((date) => date !== "")
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   if (dates.length === 0) return null;
   const first = formatHearingDate(dates[0]);
   const last = formatHearingDate(dates[dates.length - 1]);

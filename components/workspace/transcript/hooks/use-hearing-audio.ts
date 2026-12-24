@@ -211,7 +211,7 @@ export function useHearingAudio({
     playOnLoadRef.current = false;
     playResultRef.current = null;
     if (audio.paused) {
-      startPlaying(audio);
+      void startPlaying(audio);
     } else {
       audio.pause();
     }

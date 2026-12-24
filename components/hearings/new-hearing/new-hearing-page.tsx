@@ -83,7 +83,10 @@ function newKey(): string {
   try {
     return crypto.randomUUID();
   } catch {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    // `randomUUID` needs a secure address (https or localhost); this does not.
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("");
   }
 }
 

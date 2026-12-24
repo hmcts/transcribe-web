@@ -50,7 +50,7 @@ function pendingPassages(items: readonly SummaryItem[]): string[] {
         item.recording.passages_to_check === null
     )
     .map((item) => item.id)
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export function useHearingSummary(enabled: boolean): HearingSummary {
