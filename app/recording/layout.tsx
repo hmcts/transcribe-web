@@ -16,7 +16,7 @@ import { HearingRecordingsOnly } from "@/components/jurisdiction/hearing-recordi
  * intent of C3, not an accident.
  */
 export const metadata: Metadata = {
-  title: "Recording transcription",
+  title: "Hearing recordings",
   description: "Upload a recording and retrieve an AI-generated transcript",
 };
 

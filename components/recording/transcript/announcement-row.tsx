@@ -17,7 +17,7 @@ import { formatTime } from "@/lib/recording/mock-data";
 import type { TranscriptSegment } from "@/lib/recording/types";
 import { cn } from "@/lib/recording/utils";
 
-interface AnnouncementRowProps {
+export interface AnnouncementRowProps {
   // Consecutive announcement sections, in order: at least one.
   segments: TranscriptSegment[];
   onSeek?: (time: number) => void;
@@ -33,10 +33,12 @@ interface AnnouncementRowProps {
   activeTime?: number;
 }
 
-/** DIAAT-458: a run of automated announcements as one line of the transcript. */
-export function AnnouncementRow({
+/**
+ * What an announcement row knows and does, for the legacy row below and the workspace's
+ * (`components/workspace/transcript/announcement-passage.tsx`), so the two cannot drift.
+ */
+export function useAnnouncementRow({
   segments,
-  onSeek,
   onMarkSpeech,
   onMarkAllSpeech,
   markPending = false,
@@ -95,6 +97,58 @@ export function AnnouncementRow({
     setOpen(false);
     toggleRef.current?.focus();
   };
+
+  return {
+    first,
+    start,
+    length,
+    lines,
+    times,
+    byHand,
+    allByHand,
+    someByHand,
+    wording,
+    label,
+    spoken,
+    activeLine,
+    open,
+    setOpen,
+    pending,
+    listId,
+    toggleRef,
+    mark,
+    close,
+    onMarkSpeech,
+    onMarkAllSpeech,
+  };
+}
+
+/** DIAAT-458: a run of automated announcements as one line of the transcript. */
+export function AnnouncementRow(props: AnnouncementRowProps) {
+  const { onSeek, activeTime } = props;
+  const {
+    first,
+    start,
+    length,
+    lines,
+    times,
+    byHand,
+    allByHand,
+    someByHand,
+    wording,
+    label,
+    spoken,
+    activeLine,
+    open,
+    setOpen,
+    pending,
+    listId,
+    toggleRef,
+    mark,
+    close,
+    onMarkSpeech,
+    onMarkAllSpeech,
+  } = useAnnouncementRow(props);
 
   return (
     <div

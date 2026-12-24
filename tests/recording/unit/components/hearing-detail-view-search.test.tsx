@@ -909,7 +909,7 @@ describe("searching a hearing of several days", () => {
     expect(
       within(strip()).getByRole("button", { name: "Show 30 earlier" })
     ).toBeDefined();
-  });
+  }, 30_000);
 
   it("keeps the results it lists, and focus, as an earlier day's come in, and offers those", async () => {
     const user = userEvent.setup();

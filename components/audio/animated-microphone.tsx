@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -27,28 +27,30 @@ type AnimatedMicrophoneProps = {
 
 type AnalyserBuffer = Parameters<AnalyserNode["getFloatTimeDomainData"]>[0];
 
-export default function AnimatedMicrophone({
-  size = 120,
-  className,
-  isActive = true,
-}: AnimatedMicrophoneProps) {
-  const clipPathId = useId();
-  const [fillAmount, setFillAmount] = useState(0);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const rafRef = useRef<number | undefined>(undefined);
-  const dataArrayRef = useRef<AnalyserBuffer | null>(null);
+/**
+ * The level of the microphone, 0 to 1 (the loudness of the last animation frame, before any
+ * smoothing), reported to `onLevel` once per frame while `isActive`. It opens its own stream
+ * and analyser, as the animated microphone always did, and closes them when `isActive` ends or
+ * the component goes (DIAAT-547, SD-18: the dictation dock's level meter reads the same signal).
+ *
+ * `onLevel` may change on every render: the latest is called. It runs outside React's render, so
+ * a meter can write straight to the DOM and not draw a component 60 times a second.
+ */
+export function useMicrophoneLevel(
+  isActive: boolean,
+  onLevel: (level: number) => void
+): void {
+  const onLevelRef = useRef(onLevel);
+  useEffect(() => {
+    onLevelRef.current = onLevel;
+  });
 
   useEffect(() => {
-    // Don't run animation when not active
-    if (!isActive) {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = undefined;
-      }
-      setFillAmount(0);
-      return;
-    }
+    // Nothing to measure when not active
+    if (!isActive) return;
 
+    let cancelled = false;
+    let raf: number | undefined;
     let audioContext: AudioContext | null = null;
     let mediaStream: MediaStream | null = null;
 
@@ -58,27 +60,25 @@ export default function AnimatedMicrophone({
       }
 
       try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
         });
+        if (cancelled) {
+          // Stopped while the browser was asking: do not keep the microphone open.
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        mediaStream = stream;
         const Context =
           window.AudioContext || (window as any).webkitAudioContext;
         audioContext = new Context();
-        const source = audioContext.createMediaStreamSource(mediaStream);
+        const source = audioContext.createMediaStreamSource(stream);
         const analyser = audioContext.createAnalyser();
         analyser.fftSize = 2048;
         source.connect(analyser);
-        analyserRef.current = analyser;
-        dataArrayRef.current = new Float32Array(
-          analyser.fftSize
-        ) as AnalyserBuffer;
+        const dataArray = new Float32Array(analyser.fftSize) as AnalyserBuffer;
 
         const tick = () => {
-          const analyser = analyserRef.current;
-          const dataArray = dataArrayRef.current;
-          if (!analyser || !dataArray) {
-            return;
-          }
           analyser.getFloatTimeDomainData(dataArray as any);
           let sumSquares = 0;
           for (let i = 0; i < dataArray.length; i += 1) {
@@ -86,20 +86,13 @@ export default function AnimatedMicrophone({
             sumSquares += sample * sample;
           }
           const rms = Math.sqrt(sumSquares / dataArray.length);
-          const normalized = Math.min(
-            1,
-            Math.max(0, (rms - VOLUME_MIN) / (VOLUME_MAX - VOLUME_MIN))
+          onLevelRef.current(
+            Math.min(
+              1,
+              Math.max(0, (rms - VOLUME_MIN) / (VOLUME_MAX - VOLUME_MIN))
+            )
           );
-          setFillAmount((prev) => {
-            const delta = normalized - prev;
-            const next =
-              delta >= 0
-                ? prev + delta * RISE_SMOOTHING
-                : prev + delta * FALL_SMOOTHING;
-            return Math.max(0, Math.min(1, next));
-          });
-
-          rafRef.current = requestAnimationFrame(tick);
+          raf = requestAnimationFrame(tick);
         };
 
         tick();
@@ -111,8 +104,9 @@ export default function AnimatedMicrophone({
     void start();
 
     return () => {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current);
+      cancelled = true;
+      if (raf) {
+        cancelAnimationFrame(raf);
       }
       if (audioContext) {
         audioContext.close().catch(() => undefined);
@@ -121,6 +115,31 @@ export default function AnimatedMicrophone({
         mediaStream.getTracks().forEach((track) => track.stop());
       }
     };
+  }, [isActive]);
+}
+
+export default function AnimatedMicrophone({
+  size = 120,
+  className,
+  isActive = true,
+}: AnimatedMicrophoneProps) {
+  const clipPathId = useId();
+  const [fillAmount, setFillAmount] = useState(0);
+
+  const handleLevel = useCallback((normalized: number) => {
+    setFillAmount((prev) => {
+      const delta = normalized - prev;
+      const next =
+        delta >= 0
+          ? prev + delta * RISE_SMOOTHING
+          : prev + delta * FALL_SMOOTHING;
+      return Math.max(0, Math.min(1, next));
+    });
+  }, []);
+  useMicrophoneLevel(isActive, handleLevel);
+
+  useEffect(() => {
+    if (!isActive) setFillAmount(0);
   }, [isActive]);
 
   const activeFill = isActive

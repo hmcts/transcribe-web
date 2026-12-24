@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import type { RefObject } from "react";
-import { SUPPORT_EMAIL } from "@/components/help/contact-support";
-import { Button } from "@/components/recording/ui/button";
-import { jobPath } from "@/lib/recording/routes";
+import { Button } from "@/components/ui/button";
+import { useHearingHref } from "@/hooks/use-hearing-href";
 import type { TranscriptionJob } from "@/lib/recording/types";
 import {
   NO_ANSWER,
@@ -13,6 +12,7 @@ import {
   type UploadFailure,
 } from "@/lib/recording/upload-failure";
 import { cn } from "@/lib/recording/utils";
+import { supportContact } from "@/lib/support-contact";
 
 /**
  * DIAAT-460: what became of the last upload, shown in the form until it is
@@ -31,15 +31,35 @@ interface UploadMessageProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   onRetry: () => void;
   onDismiss: () => void;
+  // The page's own outline: 3 under the form's h2 (the default), 2 where the
+  // message follows the page's h1 (the Add a recording page).
+  headingLevel?: 2 | 3;
 }
 
 function SupportLine({ lead, reference }: { lead: string; reference: string }) {
+  // The one support contact (D21): an address, or a web link such as a Halo route.
+  const contact = supportContact();
   return (
     <p>
-      {lead} email{" "}
-      <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
-        {SUPPORT_EMAIL}
-      </a>{" "}
+      {lead}{" "}
+      {contact.external ? (
+        <a
+          href={contact.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline"
+        >
+          contact support
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      ) : (
+        <>
+          email{" "}
+          <a href={contact.href} className="underline">
+            {contact.label}
+          </a>
+        </>
+      )}{" "}
       and quote reference{" "}
       <span aria-hidden="true" className="font-mono font-semibold">
         {shortReference(reference)}
@@ -54,7 +74,11 @@ export function UploadMessage({
   headingRef,
   onRetry,
   onDismiss,
+  headingLevel = 3,
 }: UploadMessageProps) {
+  // DIAAT-556: the workspace with `hearing_workspace` on, else the old page.
+  const hearingHref = useHearingHref();
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   let title: string;
   let body: React.ReactNode;
   let retry = false;
@@ -110,7 +134,7 @@ export function UploadMessage({
       body = (
         <p>
           You don&rsquo;t need to upload it again.{" "}
-          <Link href={jobPath(outcome.job.id)} className="underline">
+          <Link href={hearingHref(outcome.job.id)} className="underline">
             Open the recording
           </Link>
         </p>
@@ -128,7 +152,7 @@ export function UploadMessage({
           : "border-destructive/50 bg-destructive/5"
       )}
     >
-      <h3
+      <Heading
         ref={headingRef}
         tabIndex={-1}
         className={cn(
@@ -137,7 +161,7 @@ export function UploadMessage({
         )}
       >
         {title}
-      </h3>
+      </Heading>
       {body}
       {(retry || dismiss) && (
         <div className="flex flex-wrap gap-2 pt-1">

@@ -1219,6 +1219,19 @@ describe("TranscriptSegment", () => {
       ).toBeDefined();
     });
 
+    it("has no Listen item in the legacy row", async () => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <TranscriptSegment
+          segment={WITH_ALTERNATIVES}
+          onCorrectRange={vi.fn()}
+          onSeek={vi.fn()}
+        />
+      );
+      await user.click(lowConfidenceRun(container));
+      expect(screen.queryByRole("menuitem", { name: "Listen" })).toBeNull();
+    });
+
     it("toggles the menu closed when the highlighted word is clicked again", async () => {
       const user = userEvent.setup();
       const { container } = render(
@@ -2105,6 +2118,15 @@ describe("TranscriptSegment from Ask (DIAAT-534)", () => {
 
     expect(screen.getByText("From Ask")).toBeDefined();
     expect(container.firstElementChild?.className).toContain("ring-2");
+  });
+
+  it("is marked the same in the hearing workspace", () => {
+    const { container } = render(
+      <TranscriptSegment segment={SEGMENT} variant="workspace" fromAsk />
+    );
+
+    expect(screen.getByText("From Ask")).toBeDefined();
+    expect(container.querySelector(".ring-2")).not.toBeNull();
   });
 
   it("isn't marked otherwise", () => {

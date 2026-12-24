@@ -11,7 +11,7 @@ vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
   useMultiDayHearings: () => true,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/recording/audio-duration", () => ({
   readAudioDurationSeconds: vi.fn().mockResolvedValue(undefined),
 }));

@@ -1,0 +1,219 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useDecisionState } from "@/components/workspace/decision/use-decision-state";
+import { addQuote, removeQuote } from "@/lib/decision/api";
+import { DecisionError } from "@/lib/decision/errors";
+import {
+  findQuote,
+  isQuoted,
+  passageKey,
+  QUOTE_ADD_FAILED,
+  QUOTE_ISSUED,
+  QUOTE_NO_TARGET,
+  QUOTE_REMOVE_FAILED,
+  type QuoteSection,
+  quotedMessage,
+  quoteTarget,
+  unquotedMessage,
+} from "@/lib/decision/quotes";
+import type {
+  DecisionDocument,
+  DecisionSource,
+  Quote,
+} from "@/lib/decision/types";
+import { useDecision } from "@/lib/decision/use-decision";
+import { toast } from "@/lib/toast";
+import { tabHref } from "@/lib/workspace/tabs";
+
+// DIAAT-545, DIAAT-557, DIAAT-558 (SD-11): the hearing's quotes for the Transcript tab. The tab's
+// Quote buttons and "In decision" badges read the decision document (`GET /api/decisions/{h}`)
+// through this provider, which sits around the Transcript tab only.
+//
+// The workspace holds one copy of the decision (`DecisionStateProvider`): the header's badge and Mark
+// as ready / Mark as issued read it. A quote bumps the server's version and takes a ready decision back
+// to draft, so this provider reads and applies through that copy; a second one would leave the header
+// on Ready with the old version (Mark as issued then fails with 409). Only where there is no
+// workspace-level provider (it is not mounted, or is for another hearing) does it load its own.
+//
+// A press asks the API (ids only: the server reads the segment, DA-15) and takes the document it
+// answers with, so the badges always show what is stored. Nothing here logs or tracks judge text
+// (DIAAT-298); a failure never changes what the page holds (AC-X15).
+
+/** What one passage asks for when its button is pressed. */
+export interface QuoteRequest {
+  jobId: string;
+  segmentId: string;
+  /** How the time is said in toasts: "13:49", or "day 2, 13:49" (`quoteTimeLabel`). */
+  timeLabel: string;
+}
+
+export interface QuotesValue {
+  /** The decision is loaded, has a box to quote into, and the passage may offer the button. */
+  offered: boolean;
+  /** Issued: the buttons stay, disabled, with the reason (DA-13). */
+  issued: boolean;
+  /** The box a new quote goes under. */
+  target: QuoteSection | null;
+  quotes: readonly Quote[];
+  isQuoted: (jobId: string, segmentId: string) => boolean;
+  /** Quote the passage, or take its quote out. Resolves when the call has finished (it never rejects). */
+  toggle: (request: QuoteRequest) => Promise<void>;
+  /** The failure of the last press on this passage, in words; null when none. */
+  failureOf: (jobId: string, segmentId: string) => string | null;
+  /** A call for this passage is out. */
+  pendingOf: (jobId: string, segmentId: string) => boolean;
+}
+
+const NO_QUOTES: readonly Quote[] = [];
+
+const QuotesContext = createContext<QuotesValue | null>(null);
+
+/** The quotes of the hearing the Transcript tab is open on; `null` where none can be made. */
+export function useQuotes(): QuotesValue | null {
+  return useContext(QuotesContext);
+}
+
+function failureWords(error: unknown, adding: boolean): string {
+  if (error instanceof DecisionError) {
+    if (error.code === "decision_issued") return QUOTE_ISSUED;
+    if (error.code === "no_quote_target") return QUOTE_NO_TARGET;
+  }
+  return adding ? QUOTE_ADD_FAILED : QUOTE_REMOVE_FAILED;
+}
+
+/**
+ * Loads the hearing's decision and offers its quotes. Mount it only where Quote can be offered: a
+ * hearing entity with a template, `decision_tab` on, for a role that has the Decision tab (the
+ * caller decides; `TabBody`). A read that fails, or a 404 that says the decision is not available,
+ * offers nothing and says nothing: the Transcript tab works as it always has.
+ */
+export function QuotesProvider({
+  hearingId,
+  children,
+}: {
+  hearingId: string;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const shared = useDecisionState();
+  const sharedLoad = shared?.hearingId === hearingId ? shared.load : null;
+  const source = useMemo<DecisionSource | null>(
+    () => (sharedLoad ? null : { kind: "hearing", hearingId }),
+    [sharedLoad, hearingId]
+  );
+  // `null` asks for nothing: with the workspace's copy there is no second read.
+  const ownLoad = useDecision(source);
+  const load = sharedLoad ?? ownLoad;
+  const { apply, refresh } = load;
+  const document: DecisionDocument | null = load.document;
+  const [failures, setFailures] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const pendingRef = useRef<Set<string>>(new Set());
+  const documentRef = useRef(document);
+  documentRef.current = document;
+
+  const target = useMemo(
+    () => (document ? quoteTarget(document) : null),
+    [document]
+  );
+  const issued = document?.state === "issued";
+  const quotes = document?.quotes ?? NO_QUOTES;
+  const offered = document !== null && target !== null;
+
+  const setFailure = useCallback((key: string, words: string | null) => {
+    setFailures((all) => {
+      if (words === null) {
+        if (!(key in all)) return all;
+        const { [key]: _gone, ...rest } = all;
+        return rest;
+      }
+      return { ...all, [key]: words };
+    });
+  }, []);
+
+  const toggle = useCallback(
+    async ({ jobId, segmentId, timeLabel }: QuoteRequest) => {
+      const key = passageKey(jobId, segmentId);
+      const current = documentRef.current;
+      // One call per passage at a time; an issued decision takes no change (the button says why).
+      if (pendingRef.current.has(key)) return;
+      if (!current || current.state === "issued") return;
+      const existing = findQuote(current.quotes, jobId, segmentId);
+      pendingRef.current.add(key);
+      setPending(new Set(pendingRef.current));
+      setFailure(key, null);
+      try {
+        if (existing) {
+          const next = await removeQuote(hearingId, existing.id);
+          apply(next);
+          toast(unquotedMessage(timeLabel));
+        } else {
+          const next = await addQuote(hearingId, {
+            job_id: jobId,
+            segment_id: segmentId,
+          });
+          apply(next);
+          const made = findQuote(next.quotes, jobId, segmentId);
+          const section =
+            (made ? next.blocks[made.section_tag]?.label : undefined) ??
+            quoteTarget(next)?.label ??
+            "";
+          toast.success(
+            quotedMessage(section, timeLabel, made?.unconfirmed_words === true),
+            {
+              action: {
+                label: "View",
+                onClick: () => router.push(tabHref(hearingId, "decision")),
+              },
+            }
+          );
+        }
+      } catch (caught) {
+        setFailure(key, failureWords(caught, !existing));
+        // A refusal that says the decision is not as the page held it carries it as it is now.
+        if (caught instanceof DecisionError && caught.document) {
+          apply(caught.document);
+        } else if (
+          caught instanceof DecisionError &&
+          caught.code === "no_quote_target"
+        ) {
+          void refresh();
+        }
+      } finally {
+        pendingRef.current.delete(key);
+        setPending(new Set(pendingRef.current));
+      }
+    },
+    [hearingId, apply, refresh, router, setFailure]
+  );
+
+  const value = useMemo<QuotesValue>(
+    () => ({
+      offered,
+      issued,
+      target,
+      quotes,
+      isQuoted: (jobId, segmentId) => isQuoted(quotes, jobId, segmentId),
+      toggle,
+      failureOf: (jobId, segmentId) =>
+        failures[passageKey(jobId, segmentId)] ?? null,
+      pendingOf: (jobId, segmentId) =>
+        pending.has(passageKey(jobId, segmentId)),
+    }),
+    [offered, issued, target, quotes, toggle, failures, pending]
+  );
+
+  return (
+    <QuotesContext.Provider value={value}>{children}</QuotesContext.Provider>
+  );
+}

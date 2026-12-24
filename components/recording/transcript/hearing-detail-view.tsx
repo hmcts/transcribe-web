@@ -2,9 +2,9 @@
 
 import { ChevronDown, ChevronLeft, History } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { AskPanel, type ShownPassage } from "@/components/ask/ask-panel";
+import { AskPanel } from "@/components/ask/ask-panel";
 import { JobProgress } from "@/components/recording/job-status/job-progress";
 import { JobStatusBadge } from "@/components/recording/job-status/job-status-badge";
 import { AddAudioPanel } from "@/components/recording/transcript/add-audio-panel";
@@ -28,17 +28,23 @@ import {
   type SearchProblem,
   TranscriptSearch,
 } from "@/components/recording/transcript/transcript-search";
+import { TranscriptSegment } from "@/components/recording/transcript/transcript-segment";
+import { useAskPassage } from "@/components/workspace/transcript/hooks/use-ask-passage";
+import { useDayLoading } from "@/components/workspace/transcript/hooks/use-day-loading";
+import { useHearingAudio } from "@/components/workspace/transcript/hooks/use-hearing-audio";
 import {
-  LOW_CONFIDENCE_THRESHOLD,
-  TranscriptSegment,
-} from "@/components/recording/transcript/transcript-segment";
+  patchJson,
+  useSegmentActions,
+} from "@/components/workspace/transcript/hooks/use-segment-actions";
+import {
+  useSharedOrOwnHearingState,
+  useWorkspace,
+} from "@/components/workspace/workspace-context";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { useTranscriptSearch } from "@/hooks/use-transcript-search";
-import { probeForRefusal } from "@/lib/access/refusals";
 import type { AskSource } from "@/lib/ask/answer";
-import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
+import { type AskPassage, replyTo } from "@/lib/ask/passages";
 import {
-  type HeardLine,
   isAnnouncement,
   rowIdOf,
   runEnd,
@@ -46,11 +52,7 @@ import {
   transcriptRows,
 } from "@/lib/recording/announcements";
 import { apiPath } from "@/lib/recording/base-path";
-import {
-  recordingFetch,
-  withTabJurisdiction,
-} from "@/lib/recording/browser-fetch";
-import { hasUnsureWords, shownPieces } from "@/lib/recording/display-runs";
+import { recordingFetch } from "@/lib/recording/browser-fetch";
 import { formatHearingDate } from "@/lib/recording/hearing-date";
 import {
   ALL_DAYS,
@@ -58,7 +60,6 @@ import {
   hasTranscript,
   isInFlight,
   shownDayIds,
-  withJob,
   withLoadedTranscripts,
   withNewDay,
   withoutDay,
@@ -77,78 +78,27 @@ import {
   type SearchHit,
   searchPattern,
 } from "@/lib/recording/transcript-search";
+import { tribunalName } from "@/lib/recording/tribunal";
 import type {
   Hearing,
   HearingDay,
   HearingSummary,
-  TranscriptSegment as Segment,
   TranscriptionJob,
 } from "@/lib/recording/types";
 import { rawUploadHeaders } from "@/lib/recording/upload-contract";
 import { cn } from "@/lib/recording/utils";
 import { useFeedbackAbout } from "@/providers/feedback";
+import { useJurisdiction } from "@/providers/jurisdiction";
 import {
-  useMultiDayHearings,
   useHearingAssistant,
+  useMultiDayHearings,
   useTranscriptAnnouncements,
 } from "@/providers/runtime-flags";
 
 const POLL_INTERVAL_MS = 5000;
 
-const SECTION_GONE =
-  "This section has changed since the transcript was loaded: it may have been combined with another, for example in another tab. Reload the page to see the latest transcript.";
-const OUT_OF_DATE =
-  "This page is out of date, so that change cannot be made. Reload the page to see the latest transcript.";
-const ACTION_FAILED = "That change could not be saved. Try again.";
-const PART_MARKED =
-  "Only some of the announcements were marked as speech: the rest could not be saved. Try again.";
-
-// timeupdate comes about every 250 ms, too late to stop on a passage's last
-// word, so its end is timed.
-const TIME_THE_STOP_WITHIN_SECONDS = 0.3;
-const STOP_NOW_WITHIN_SECONDS = 0.05;
-
-interface AskPassage {
-  dayId: string;
-  segmentId: string;
-  time: number;
-}
-
-// Persists the reader's audio/transcript sync-highlight preference (DIAAT-246)
-// across visits and page reloads.
-const SYNC_HIGHLIGHT_STORAGE_KEY = "batch:syncHighlight";
-
 interface HearingDetailViewProps {
   initialHearing: Hearing;
-}
-
-// play() returns a promise that can reject (e.g. a pause() interrupts it, or
-// the browser blocks autoplay, as it may when playing on from a result once
-// its audio loads: the player then shows paused) — the "error" listener
-// already handles genuine load failures, so this just avoids an unhandled
-// rejection showing up in the console.
-function startPlaying(audio: HTMLAudioElement) {
-  audio.play().catch((err) => {
-    console.warn("Audio playback failed to start", err);
-  });
-}
-
-// Backend threshold is a 0-100 percent; the per-word highlight compares
-// against a 0-1 ratio. Keep them in sync so highlights match the backend
-// "needs review" list even under an env override.
-function highlightThresholdOf(day: HearingDay) {
-  return day.accuracy ? day.accuracy.confidenceThreshold / 100 : undefined;
-}
-
-// Combined into another section since, a passage is in the one that holds its time.
-function segmentOf(segments: Segment[], passage: AskPassage) {
-  return (
-    segments.find((s) => s.id === passage.segmentId) ??
-    segments.find(
-      (s) =>
-        passage.time >= s.startTime && passage.time < s.startTime + s.duration
-    )
-  );
 }
 
 /**
@@ -165,32 +115,18 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const multiDayHearings = useMultiDayHearings();
   const transcriptAnnouncements = useTranscriptAnnouncements();
   const hearingAssistant = useHearingAssistant();
-  const [hearing, setHearing] = useState(initialHearing);
-  const hearingRef = useRef(hearing);
-  hearingRef.current = hearing;
-  const applyHearing = useCallback((next: Hearing) => {
-    hearingRef.current = next;
-    setHearing(next);
-  }, []);
-  // Days read in full (each read of a job has its transcript): one of them
-  // without segments has an empty transcript, not one still to load.
-  const [loadedDayIds, setLoadedDayIds] = useState<ReadonlySet<string>>(
-    () => new Set()
-  );
-  const [failedDayIds, setFailedDayIds] = useState<ReadonlySet<string>>(
-    () => new Set()
-  );
-  const applyJob = useCallback(
-    (job: TranscriptionJob) => {
-      if (job.status === "COMPLETED") {
-        setLoadedDayIds((ids) =>
-          ids.has(job.id) ? ids : new Set(ids).add(job.id)
-        );
-      }
-      applyHearing(withJob(hearingRef.current, job));
-    },
-    [applyHearing]
-  );
+  // DIAAT-556: in the workspace this is the workspace's state (the header and the tab badges read
+  // it too); on the old page, a state of its own.
+  const {
+    hearing,
+    hearingRef,
+    applyHearing,
+    applyJob,
+    loadedDayIds,
+    setLoadedDayIds,
+    failedDayIds,
+    setFailedDayIds,
+  } = useSharedOrOwnHearingState(initialHearing);
   const awaitingTranscript = (day: HearingDay) =>
     day.status === "COMPLETED" &&
     day.segments === undefined &&
@@ -264,8 +200,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     days.find(hasTranscript) ??
     selectedDay ??
     days[0];
-  const activeDayRef = useRef(activeDay.id);
-  activeDayRef.current = activeDay.id;
   const activeDayPlayable = hasTranscript(activeDay);
   // A fallback that has become the day played is the selection from then on,
   // so a selected day finishing later does not take the player back to it.
@@ -277,60 +211,76 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   // DIAAT-461: the feedback form names the hearing as this page does; only ids
   // are sent. Every day's transcript is on the page, so no day is named unless
   // there is only one.
-  useFeedbackAbout({
-    hearingId: hearing.id,
-    dayId: severalDays ? null : activeDay.id,
-    label: [
-      hearing.caseReference,
-      severalDays
-        ? `${days.length} days`
-        : formatHearingDate(activeDay.hearingDate),
-    ]
-      .filter(Boolean)
-      .join(", "),
+  // In the hearing workspace the workspace's provider makes this call (DIAAT-556), and its header
+  // holds the back link, the reference, the status and the actions (workspace-3).
+  const inWorkspace = useWorkspace() !== null;
+  const { current: jurisdiction } = useJurisdiction();
+  useFeedbackAbout(
+    inWorkspace
+      ? null
+      : {
+          hearingId: hearing.id,
+          dayId: severalDays ? null : activeDay.id,
+          label: [
+            hearing.caseReference,
+            severalDays
+              ? `${days.length} days`
+              : formatHearingDate(activeDay.hearingDate),
+          ]
+            .filter(Boolean)
+            .join(", "),
+        }
+  );
+
+  // The search's jump refs come first: the audio hook drops a pending jump when the judge seeks.
+  const searchDayIds = useRef(new Set<string>());
+  const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
+  const jumpToFirstResult = useRef(false);
+  const askJumpPending = useRef(false);
+  const judgeMoveCount = useRef(0);
+  // A day the judge picks, or a place they seek to, takes over from a result
+  // the search, or a passage Ask, was still to go to.
+  const dropSearchJumps = () => {
+    pendingHitRef.current = null;
+    jumpToFirstResult.current = false;
+    askJumpPending.current = false;
+    judgeMoveCount.current += 1;
+  };
+
+  // DIAAT-557: the <audio> element and the day selection, and the per-day transcript load, are the
+  // hooks the workspace's Transcript tab runs too.
+  const {
+    audioSrc,
+    attachAudioRef,
+    audioElRef,
+    audioAvailable,
+    playing,
+    position,
+    audioDuration,
+    syncHighlight,
+    toggleSyncHighlight,
+    togglePlay,
+    seekTo,
+    selectDay,
+    seekDay,
+    goToPassage,
+    getCurrentTime,
+    playingOrAboutTo,
+  } = useHearingAudio({
+    activeDayId: activeDay.id,
+    setActiveDayId,
+    beforeSeek: dropSearchJumps,
   });
 
-  const loadingDayIds = useRef(new Set<string>());
-  const [loadingShown, setLoadingShown] = useState<ReadonlySet<string>>(
-    () => new Set()
-  );
+  const dayLoading = useDayLoading({ applyJob, setFailedDayIds });
+  const { loadingDayIds, loadingShown, loadTranscript } = dayLoading;
   const search = useTranscriptSearch(
     days,
     loadingShown,
     loadedDayIds,
     activeDay.id
   );
-  const takeSearchedJob = search.takeJob;
-  const loadTranscript = useCallback(
-    async (dayId: string) => {
-      if (loadingDayIds.current.has(dayId)) return;
-      const searched = takeSearchedJob(dayId);
-      if (searched) {
-        applyJob(searched);
-        return;
-      }
-      loadingDayIds.current.add(dayId);
-      setLoadingShown(new Set(loadingDayIds.current));
-      try {
-        const response = await recordingFetch(apiPath(`/api/jobs/${dayId}`), {
-          cache: "no-store",
-        });
-        if (!response.ok) {
-          throw new Error(`Transcript load failed: ${response.status}`);
-        }
-        const body = await response.json();
-        if (!body?.job) throw new Error("Transcript load failed: no job");
-        applyJob(body.job as TranscriptionJob);
-      } catch (err) {
-        console.error("Failed to load the transcript", err);
-        setFailedDayIds((ids) => new Set(ids).add(dayId));
-      } finally {
-        loadingDayIds.current.delete(dayId);
-        setLoadingShown(new Set(loadingDayIds.current));
-      }
-    },
-    [applyJob, takeSearchedJob]
-  );
+  dayLoading.takeSearchedJobRef.current = search.takeJob;
   // A day the search is downloading is taken from it once it lands: downloaded
   // by both, it would be audited as viewed twice.
   const searchLoadsActiveDay = search.searchingDayId === activeDay.id;
@@ -344,192 +294,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     if (dayToLoad) void loadTranscript(dayToLoad);
   }, [dayToLoad, loadTranscript]);
 
-  // An <audio> source cannot send the tab's jurisdiction as a header (DIAAT-334).
-  const audioSrc = useMemo(
-    () => withTabJurisdiction(apiPath(`/api/audio/${activeDay.id}`)),
-    [activeDay.id]
-  );
-
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const audioCleanupRef = useRef<(() => void) | null>(null);
-  // Where to go once another day's audio has loaded (a seek before then is lost).
-  const pendingSeekRef = useRef<number | null>(null);
-  // And whether to play from there, as the player was playing when the judge
-  // went to a result on that day.
-  const playOnLoadRef = useRef(false);
-  const askPassageRef = useRef<AskPassage | null>(null);
-  const askStopTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [audioFailedDayId, setAudioFailedDayId] = useState<string | null>(null);
-  const audioAvailable = audioFailedDayId !== activeDay.id;
   const [showModificationHistory, setShowModificationHistory] = useState(false);
-  // The per-word "spoken now" highlight can be tiring to read alongside a long
-  // transcript (and can look out of sync), so readers can toggle it off
-  // (DIAAT-246). Defaults ON. Starts from the default rather than reading
-  // localStorage during render, so SSR and the first client render agree
-  // (no hydration mismatch); the stored choice is applied in an effect below.
-  const [syncHighlight, setSyncHighlight] = useState(true);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(SYNC_HIGHLIGHT_STORAGE_KEY);
-      if (stored !== null) setSyncHighlight(stored === "true");
-    } catch {
-      // Private-mode / storage-disabled browsers: just keep the default.
-    }
-  }, []);
-
-  const toggleSyncHighlight = useCallback(() => {
-    setSyncHighlight((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(SYNC_HIGHLIGHT_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage failures — the in-memory toggle still works.
-      }
-      return next;
-    });
-  }, []);
-
-  // A callback ref (rather than an effect) so listeners attach exactly when
-  // the <audio> element mounts — which happens on first render if a day is
-  // already COMPLETED, or later, whenever polling flips one to COMPLETED.
-  // Stabilised with useCallback (empty deps): this component re-renders
-  // frequently (timeupdate -> setPosition), and a ref callback recreated
-  // every render makes React detach/reattach these listeners on every one.
-  // The element stays when the selected day changes: only its src does.
-  const attachAudioRef = useCallback((el: HTMLAudioElement | null) => {
-    audioCleanupRef.current?.();
-    audioCleanupRef.current = null;
-    audioElRef.current = el;
-    if (!el) return;
-
-    const stopAtAskPassageEnd = () => {
-      clearTimeout(askStopTimerRef.current);
-      const passage = askPassageRef.current;
-      if (!passage || el.paused || pendingSeekRef.current !== null) return;
-      const day = hearingRef.current.days.find((d) => d.id === passage.dayId);
-      const segment =
-        day && hasTranscript(day)
-          ? segmentOf(day.segments, passage)
-          : undefined;
-      if (!segment || !(segment.duration > 0)) return;
-      const secondsLeft =
-        (segment.startTime + segment.duration - el.currentTime) /
-        (el.playbackRate || 1);
-      if (secondsLeft > TIME_THE_STOP_WITHIN_SECONDS) return;
-      if (secondsLeft > STOP_NOW_WITHIN_SECONDS) {
-        askStopTimerRef.current = setTimeout(
-          stopAtAskPassageEnd,
-          secondsLeft * 1000
-        );
-        return;
-      }
-      askPassageRef.current = null;
-      el.pause();
-    };
-    const onTimeUpdate = () => {
-      setPosition(el.currentTime);
-      stopAtAskPassageEnd();
-    };
-    const onLoadedMetadata = () => {
-      setAudioDuration(el.duration);
-      const pending = pendingSeekRef.current;
-      if (pending !== null) {
-        pendingSeekRef.current = null;
-        el.currentTime = pending;
-        setPosition(pending);
-      }
-      if (playOnLoadRef.current) {
-        playOnLoadRef.current = false;
-        startPlaying(el);
-      }
-    };
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-    const onError = () => {
-      pendingSeekRef.current = null;
-      playOnLoadRef.current = false;
-      setAudioFailedDayId(activeDayRef.current);
-      // The element only says it failed: if the API refused because the tab's context is stale or
-      // the account was deactivated, ask again with fetch so the stale-tab or account notice shows.
-      void probeForRefusal(el.currentSrc || el.src);
-    };
-
-    el.addEventListener("timeupdate", onTimeUpdate);
-    el.addEventListener("loadedmetadata", onLoadedMetadata);
-    el.addEventListener("play", onPlay);
-    el.addEventListener("pause", onPause);
-    el.addEventListener("error", onError);
-
-    audioCleanupRef.current = () => {
-      clearTimeout(askStopTimerRef.current);
-      el.removeEventListener("timeupdate", onTimeUpdate);
-      el.removeEventListener("loadedmetadata", onLoadedMetadata);
-      el.removeEventListener("play", onPlay);
-      el.removeEventListener("pause", onPause);
-      el.removeEventListener("error", onError);
-    };
-  }, []);
-
-  const togglePlay = () => {
-    const audio = audioElRef.current;
-    if (!audio) return;
-    // The judge's own play or pause wins over playing on from a result.
-    playOnLoadRef.current = false;
-    if (audio.paused) {
-      startPlaying(audio);
-    } else {
-      audio.pause();
-    }
-  };
-
-  const seekTo = (time: number) => {
-    const audio = audioElRef.current;
-    if (!audio) return;
-    askPassageRef.current = null;
-    setPosition(time);
-    // The day's audio has not loaded yet: the latest seek waits for it.
-    if (pendingSeekRef.current !== null) {
-      pendingSeekRef.current = time;
-      return;
-    }
-    audio.currentTime = time;
-  };
-
-  // Puts the player (and the sidebar) on another day, at `time` once its
-  // audio has loaded. It plays on from there only where the judge can pause
-  // it: not on a day whose audio has failed, as that day shows no player.
-  const selectDay = (dayId: string, time = 0, play = false) => {
-    const playOn = play && dayId !== audioFailedDayId;
-    if (dayId === activeDay.id) {
-      seekTo(time);
-      if (playOn && pendingSeekRef.current !== null) {
-        playOnLoadRef.current = true;
-      }
-      return;
-    }
-    askPassageRef.current = null;
-    audioElRef.current?.pause();
-    pendingSeekRef.current = time;
-    playOnLoadRef.current = playOn;
-    activeDayRef.current = dayId;
-    setActiveDayId(dayId);
-    setPlaying(false);
-    setPosition(time);
-    setAudioDuration(0);
-  };
-
-  // Stable reference (reads the ref, not React state) so the active
-  // segment's rAF-driven word-highlight loop can poll real playback
-  // position at animation-frame precision instead of waiting on the
-  // <audio> element's much coarser timeupdate event.
-  const getCurrentTime = useCallback(
-    () => audioElRef.current?.currentTime ?? 0,
-    []
-  );
 
   // Which days are expanded (DIAAT-429). Only a hearing of several days can
   // collapse any: it alone has the selector.
@@ -546,24 +311,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       next.delete(dayId);
       return next;
     });
-
-  const searchDayIds = useRef(new Set<string>());
-  const pendingHitRef = useRef<{ hit: SearchHit; play: boolean } | null>(null);
-  const jumpToFirstResult = useRef(false);
-  const askJumpPending = useRef(false);
-  const judgeMoveCount = useRef(0);
-  // A day the judge picks, or a place they seek to, takes over from a result
-  // the search, or a passage Ask, was still to go to.
-  const dropSearchJumps = () => {
-    pendingHitRef.current = null;
-    jumpToFirstResult.current = false;
-    askJumpPending.current = false;
-    judgeMoveCount.current += 1;
-  };
-  const seekDay = (dayId: string, time: number) => {
-    dropSearchJumps();
-    selectDay(dayId, time);
-  };
 
   const chooseDays = (selection: DaySelection) => {
     setDaySelection(selection);
@@ -669,10 +416,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   const goToResult = (place: number, alsoSay: readonly string[] = []) => {
     // Plays on from this result if the player was playing, or was to play
     // from the result gone to before it.
-    const play =
-      audioElRef.current?.paused === false ||
-      playOnLoadRef.current ||
-      pendingHitRef.current?.play === true;
+    const play = playingOrAboutTo() || pendingHitRef.current?.play === true;
     dropSearchJumps();
     const hit = search.choose(place);
     const result = `Result ${place + 1} of ${search.total}${search.complete ? "" : " so far"}, ${describeHit(hit).replaceAll(" · ", ", ")}`;
@@ -707,102 +451,32 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   };
 
   const [askMark, setAskMark] = useState<AskPassage | null>(null);
-  const showAskPassage = (source: AskSource, play: boolean): ShownPassage => {
-    const day = hearingRef.current.days.find((d) => d.id === source.dayId);
-    if (!day) return null;
-    dropSearchJumps();
-    searchDayIds.current.delete(day.id);
-    retryTranscript(day.id);
-    showDay(day.id);
-    const audio = audioElRef.current;
-    const playNow =
-      play &&
-      day.id === activeDay.id &&
-      audioAvailable &&
-      pendingSeekRef.current === null;
-    // No player until the day's transcript loads: it starts from here then.
-    if (!audio) pendingSeekRef.current = source.startTime;
-    selectDay(day.id, source.startTime, play);
-    const passage = {
-      dayId: day.id,
-      segmentId: source.segmentId,
-      time: source.startTime,
-    };
-    const plays = play && day.id !== audioFailedDayId;
-    askPassageRef.current = plays ? passage : null;
-    if (playNow && audio) {
-      playOnLoadRef.current = false;
-      startPlaying(audio);
-    }
-    askJumpPending.current = true;
-    setAskMark(passage);
-    return plays ? "playing" : "showing";
-  };
+  const askPassage = useAskPassage({
+    hearing,
+    hearingRef,
+    audio: { goToPassage },
+    mark: askMark,
+    setMark: setAskMark,
+    jumpPending: askJumpPending,
+    prepareDay: (dayId) => {
+      dropSearchJumps();
+      searchDayIds.current.delete(dayId);
+      retryTranscript(dayId);
+      showDay(dayId);
+    },
+  });
   const askReplyTo = (source: AskSource): AskSource | "loading" | null => {
     const day = hearingRef.current.days.find((d) => d.id === source.dayId);
     if (!day) return null;
-    if (!hasTranscript(day)) {
-      return loadingDayIds.current.has(day.id) ||
-        search.searchingDayId === day.id
-        ? "loading"
-        : null;
-    }
-    const said = day.segments.filter((s) => !isAnnouncement(s));
-    let at = said.findIndex((s) => s.id === source.segmentId);
-    if (at < 0) {
-      at = said.findIndex(
-        (s) =>
-          source.startTime >= s.startTime &&
-          source.startTime < s.startTime + s.duration
-      );
-    }
-    const reply =
-      at < 0
-        ? undefined
-        : said.slice(at + 1).find((s) => s.speaker !== said[at].speaker);
-    if (!reply) return null;
-    return {
-      n: 1,
-      dayId: day.id,
-      day: source.day,
-      segmentId: reply.id,
-      startTime: reply.startTime,
-      speaker: reply.speaker,
-      text: shownPieces(reply)
-        .map((piece) => piece.text)
-        .join(" "),
-      checkWords:
-        hasUnsureWords(
-          reply,
-          highlightThresholdOf(day) ?? LOW_CONFIDENCE_THRESHOLD
-        ) ||
-        (day.lowConfidenceSegments ?? []).some(
-          (item) =>
-            item.startTime === reply.startTime && item.speaker === reply.speaker
-        ),
-    };
+    if (hasTranscript(day)) return replyTo(day, source);
+    return loadingDayIds.current.has(day.id) || search.searchingDayId === day.id
+      ? "loading"
+      : null;
   };
   const forgetAskPassage = () => {
     askJumpPending.current = false;
     setAskMark(null);
   };
-  const askMarkRowId = (() => {
-    if (!askMark) return null;
-    const day = days.find((d) => d.id === askMark.dayId);
-    if (!day || !hasTranscript(day)) return null;
-    const segment = segmentOf(day.segments, askMark);
-    return segment ? rowIdOf(day.segments, segment) : null;
-  })();
-  useEffect(() => {
-    if (!askMark || !askMarkRowId || !askJumpPending.current) return;
-    const list = document.querySelector(`[data-day-id="${askMark.dayId}"]`);
-    const row = Array.from(list?.querySelectorAll("[id]") ?? []).find(
-      (el) => el.id === askMarkRowId
-    );
-    if (!row) return;
-    askJumpPending.current = false;
-    row.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
 
   const stepResult = (by: 1 | -1) => {
     if (search.total === 0) return;
@@ -908,213 +582,22 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     );
   }, [searchRuns, searchDone]);
 
-  const [combining, setCombining] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const requestQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const [inFlight, setInFlight] = useState(0);
-  // Counted whether a change was made or refused: the API records both, and
-  // an open History reads its rows again for each.
-  const [changesAnswered, setChangesAnswered] = useState(0);
-  const answered = () => setChangesAnswered((count) => count + 1);
-
-  // One request at a time, so a slower response can't put back an older copy
-  // of the transcript. Each holds off a switch, which reloads the tab, until it
-  // is done, even once the page has gone (DIAAT-458).
-  const enqueue = <T,>(request: () => Promise<T>): Promise<T> => {
-    setInFlight((count) => count + 1);
-    const run = holdJurisdictionSwitch(
-      requestQueue.current.then(request)
-    ).finally(() => {
-      setInFlight((count) => count - 1);
-      answered();
-    });
-    requestQueue.current = run.catch(() => undefined);
-    return run;
-  };
-
-  // Each day is a job of its own: a segment is changed through its day's job.
-  // A 404 is a day, or an entry in its history, out of reach since the page
-  // loaded: deleted, say, or in a jurisdiction where recordings are now off.
-  const segmentAction = (
-    dayId: string,
-    segmentId: string,
-    path: string,
-    init: RequestInit,
-    outOfDate: readonly number[] = []
-  ) =>
-    enqueue(async () => {
-      setActionError(null);
-      try {
-        const response = await recordingFetch(
-          apiPath(
-            `/api/jobs/${dayId}/segments/${encodeURIComponent(segmentId)}${path}`
-          ),
-          init
-        );
-        if (response.status === 409) setActionError(SECTION_GONE);
-        else if (response.status === 404 || outOfDate.includes(response.status))
-          setActionError(OUT_OF_DATE);
-        if (!response.ok) {
-          throw new Error(`Segment request failed: ${response.status}`);
-        }
-        const body = await response.json();
-        applyJob(body.job as TranscriptionJob);
-      } catch (err) {
-        setActionError((current) => current ?? ACTION_FAILED);
-        throw err;
-      }
-    });
-
-  const patchJson = (body: unknown): RequestInit => ({
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  // A 422 means the section, or the one after it, is no longer what this page
-  // shows: there is none, or it is an announcement now.
-  const combine = (dayId: string, segmentId: string, nextSegmentId: string) => {
-    setCombining(true);
-    return segmentAction(
-      dayId,
-      segmentId,
-      "/merge-next",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nextSegmentId }),
-      },
-      [422]
-    )
-      .catch(() => undefined)
-      .finally(() => setCombining(false));
-  };
-
-  // Refused as 403 once announcements are switched off, and as 422 when the
-  // section is no longer what this page shows.
-  const sendKind = (dayId: string, segmentId: string, body: unknown) =>
-    segmentAction(dayId, segmentId, "/kind", patchJson(body), [403, 422]);
-
-  // DIAAT-458: marking a section as speech or as an announcement replaces the
-  // control that was used, so the keyboard is moved to what took its place and
-  // a screen reader is told what happened.
-  const [actionStatus, setActionStatus] = useState("");
-  const afterRender = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    const run = afterRender.current;
-    afterRender.current = null;
-    run?.();
-  });
-
-  const focusIn = (
-    dayId: string,
-    segmentId: string | undefined,
-    control: string
-  ) => {
-    // Not when the person has moved to another control while it was saving.
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const list = document.querySelector(`[data-day-id="${dayId}"]`);
-    const row = Array.from(list?.querySelectorAll("[id]") ?? []).find(
-      (el) => el.id === segmentId
-    );
-    row?.querySelector<HTMLElement>(control)?.focus();
-  };
-
-  const segmentsOf = (dayId: string): Segment[] =>
-    hearingRef.current.days.find((day) => day.id === dayId)?.segments ?? [];
-
-  // One mark at a time over the whole page: marking a run replaces the row it
-  // was started from, and the row that takes its place has to wait as well.
-  // A switch waits for the whole mark, as a run is several requests.
-  const [marking, setMarking] = useState(false);
-  const whileMarking = async (mark: () => Promise<void>) => {
-    setMarking(true);
-    // Cleared first, so that the same words as last time are read out again.
-    setActionStatus("");
-    try {
-      await holdJurisdictionSwitch(mark());
-    } finally {
-      setMarking(false);
-    }
-  };
-
-  // Marking and combining replace sections, so they hold the page: while one is
-  // saved nothing else is saved, and neither starts while anything is saved.
-  const holding = marking || combining;
-  const saving = inFlight > 0 || holding;
-
-  const markSpeech = (dayId: string, line: HeardLine) =>
-    whileMarking(async () => {
-      const before = new Set(segmentsOf(dayId).map((s) => s.id));
-      await sendKind(dayId, line.segmentId, {
-        kind: "speech",
-        phraseIndex: line.phraseIndex,
-      });
-      afterRender.current = () => {
-        // The section it became keeps the id when it is all, or the start, of
-        // what was marked; otherwise it is the one that was not there before.
-        const sections = segmentsOf(dayId).filter((s) => !isAnnouncement(s));
-        const section =
-          sections.find((s) => s.id === line.segmentId) ??
-          sections.find((s) => !before.has(s.id));
-        focusIn(dayId, section?.id, "button, [role='button']");
-      };
-      setActionStatus(
-        `Marked as speech: the announcement at ${formatTime(line.startTime)}.`
-      );
-    });
-
-  // Each section of the run in turn: a run can span sections, and each is
-  // marked through its own request.
-  const markAllSpeech = (dayId: string, run: Segment[]) =>
-    whileMarking(async () => {
-      let marked = 0;
-      try {
-        for (const segment of run) {
-          await sendKind(dayId, segment.id, { kind: "speech" });
-          marked += 1;
-        }
-      } catch (err) {
-        if (marked > 0) {
-          // The sections before this one are speech now, and the row the
-          // button was in went with them: say so, at what is left of the run.
-          setActionError((current) =>
-            current === SECTION_GONE || current === OUT_OF_DATE
-              ? `Only some of the announcements were marked as speech. ${current}`
-              : PART_MARKED
-          );
-          afterRender.current = () =>
-            focusIn(dayId, run[marked].id, "button[aria-expanded]");
-        }
-        throw err;
-      }
-      afterRender.current = () =>
-        focusIn(dayId, run[0].id, "button, [role='button']");
-      setActionStatus(
-        `Marked as speech: the announcements from ${formatTime(runStart(run))}.`
-      );
-    });
-
-  const markAnnouncement = (dayId: string, segment: Segment) =>
-    whileMarking(async () => {
-      await sendKind(dayId, segment.id, { kind: "announcement" });
-      afterRender.current = () => {
-        const row = transcriptRows(segmentsOf(dayId)).find(
-          (r) =>
-            "announcements" in r &&
-            r.announcements.some((s) => s.id === segment.id)
-        );
-        focusIn(
-          dayId,
-          row && "announcements" in row ? row.announcements[0].id : undefined,
-          "button[aria-expanded]"
-        );
-      };
-      setActionStatus(
-        `Marked as an announcement: the section at ${formatTime(segment.startTime)}.`
-      );
-    });
+  // DIAAT-557: the sections' changes, their one-at-a-time queue and the marking of announcements
+  // are the hook the workspace's Transcript tab runs too.
+  const {
+    actionError,
+    actionStatus,
+    saving,
+    holding,
+    changesAnswered,
+    answered,
+    enqueue,
+    segmentAction,
+    combine,
+    markSpeech,
+    markAllSpeech,
+    markAnnouncement,
+  } = useSegmentActions({ applyJob, hearingRef });
 
   // DIAAT-332: a switch reloads the tab, which would cancel the upload.
   const [uploadingBaseline, setUploadingBaseline] = useState(false);
@@ -1253,9 +736,9 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       }
     }, POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [applyJob]);
+  }, [applyJob, hearingRef]);
 
-  const backLink = (
+  const backLink = inWorkspace ? null : (
     <Link
       href={RECORDING_HOME}
       className="inline-flex items-center gap-1 text-sm text-primary hover:underline mb-4"
@@ -1265,14 +748,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     </Link>
   );
 
-  const caseReferenceLine = (spacing: string) => (
-    <div className={spacing}>
-      <ChangeCaseReference
-        caseReference={hearing.caseReference}
-        onSave={changeCaseReference}
-      />
-    </div>
-  );
+  // In the workspace the header holds "Change case reference" (workspace-4).
+  const caseReferenceLine = (spacing: string) =>
+    inWorkspace ? null : (
+      <div className={spacing}>
+        <ChangeCaseReference
+          caseReference={hearing.caseReference}
+          onSave={changeCaseReference}
+        />
+      </div>
+    );
 
   const onlyDay = days[0];
   const onlyDayStarted = startTime(onlyDay);
@@ -1295,7 +780,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   );
 
   // Keyed, so the conversation is kept when the layout switches.
-  const askPanel = hearingAssistant && (
+  const askPanel = hearingAssistant && !inWorkspace && (
     <AskPanel
       key="ask"
       hearingId={hearingId}
@@ -1303,7 +788,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       transcriptReady={days.some((day) => day.status === "COMPLETED")}
       severalDays={severalDays}
       judgeMoveCount={judgeMoveCount}
-      onShowPassage={showAskPassage}
+      onShowPassage={askPassage.showPassage}
       findReply={askReplyTo}
       onStartAgain={forgetAskPassage}
     />
@@ -1321,7 +806,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   if (!severalDays && !hasTranscript(onlyDay)) {
     const job = onlyDay;
     return (
-      <main className="min-h-screen bg-background">
+      <div className="min-h-screen bg-background">
         {askPanel}
         {/* Keyed as in the transcript layout below, with the header in the
             same order and the add-audio panel keyed, so a change being made
@@ -1331,15 +816,21 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         <div key="hearing" className="max-w-3xl mx-auto px-4 py-6">
           {backLink}
 
-          <p className="text-sm text-primary mb-1">{hearing.tribunal}</p>
-          <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
-            {hearing.caseReference}
-          </h1>
+          {!inWorkspace && (
+            <>
+              <p className="text-sm text-primary mb-1">
+                {tribunalName(hearing.tribunal, jurisdiction)}
+              </p>
+              <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
+                {hearing.caseReference}
+              </h1>
+            </>
+          )}
           {caseReferenceLine("mb-4")}
           {dateLine}
 
           <div className="flex items-center gap-3 mb-6">
-            <JobStatusBadge status={job.status} />
+            {!inWorkspace && <JobStatusBadge status={job.status} />}
             <span className="text-sm text-muted-foreground">
               {job.audioFileName}
             </span>
@@ -1391,7 +882,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
 
           {addAudio}
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -1417,6 +908,12 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       day.segments.reduce((m, s) => m + (s.correctionHistory?.length ?? 0), 0),
     0
   );
+
+  // Backend threshold is a 0-100 percent; the per-word highlight compares
+  // against a 0-1 ratio. Keep them in sync so highlights match the backend
+  // "needs review" list even under an env override.
+  const highlightThresholdOf = (day: HearingDay) =>
+    day.accuracy ? day.accuracy.confidenceThreshold / 100 : undefined;
 
   // Whether the transcript actually renders at least one low-confidence
   // highlight, mirroring TranscriptSegment's own gating: a segment only
@@ -1479,7 +976,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
         <TranscriptSegment
           key={segment.id}
           segment={segment}
-          fromAsk={askMark?.dayId === day.id && askMarkRowId === segment.id}
+          fromAsk={askPassage.isMarked(day.id, segment.id)}
           onSeek={canSeek ? (time) => seekDay(day.id, time) : undefined}
           onCorrect={(text) =>
             segmentAction(
@@ -1563,7 +1060,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
   );
 
   return (
-    <main className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background">
       {askPanel}
       {activeDayPlayable && (
         <audio
@@ -1643,10 +1140,16 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       <div key="hearing" className="max-w-5xl mx-auto px-4 py-6">
         {backLink}
 
-        <p className="text-sm text-primary mb-1">{hearing.tribunal}</p>
-        <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
-          {hearing.caseReference}
-        </h1>
+        {!inWorkspace && (
+          <>
+            <p className="text-sm text-primary mb-1">
+              {tribunalName(hearing.tribunal, jurisdiction)}
+            </p>
+            <h1 className="text-3xl font-bold mb-1 wrap-anywhere">
+              {hearing.caseReference}
+            </h1>
+          </>
+        )}
         {caseReferenceLine(dateLine ? "mb-2" : "mb-6")}
         {dateLine}
 
@@ -1850,6 +1353,6 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
           revision={changesAnswered}
         />
       </div>
-    </main>
+    </div>
   );
 }

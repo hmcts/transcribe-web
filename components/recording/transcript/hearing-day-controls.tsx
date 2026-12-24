@@ -2,6 +2,7 @@
 
 import { Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { FileName } from "@/components/recording/file-name";
 import { JobProgress } from "@/components/recording/job-status/job-progress";
 import { JobStatusBadge } from "@/components/recording/job-status/job-status-badge";
 import {
@@ -14,9 +15,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/recording/ui/alert-dialog";
-import { Button } from "@/components/recording/ui/button";
-import { FileName } from "@/components/recording/ui/file-name";
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { isHearingDate } from "@/lib/recording/hearing-date";
 import {
   ALL_DAYS,

@@ -7,6 +7,18 @@ import { hearingOf, oneDayHearing } from "../hearing-fixtures";
 
 // The page loads its job in the browser, in the tab's jurisdiction (DIAAT-334).
 
+// DIAAT-556: the page may send the visitor on to the workspace (hearing_workspace), so it asks for
+// a router; with the flag off (read, and off, as here) it never uses it. The page does not load
+// the hearing until the flags have been read, so the read is stood in for.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}));
+vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/runtime-flags")>()),
+  useFlagsRead: () => true,
+  useHearingWorkspace: () => false,
+}));
+
 vi.mock("next/link", () => ({
   default: ({
     href,

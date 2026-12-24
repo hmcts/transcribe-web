@@ -1,8 +1,8 @@
 "use client";
 
 import { Info } from "lucide-react";
-import { FileName } from "@/components/recording/ui/file-name";
-import { HoverPopover } from "@/components/recording/ui/hover-popover";
+import { FileName } from "@/components/recording/file-name";
+import { InfoPopover } from "@/components/ui/info-popover";
 import {
   dayLabel,
   daysAndRecordings,
@@ -92,7 +92,7 @@ export function JobMetadataPopover({ job }: JobMetadataPopoverProps) {
   const modelLabel = safeLabel ?? missingPlaceholder;
 
   return (
-    <HoverPopover
+    <InfoPopover
       ariaLabel={`Transcription run details for ${job.audioFileName}`}
       trigger={
         <span className="inline-flex items-center gap-1">
@@ -135,7 +135,7 @@ export function JobMetadataPopover({ job }: JobMetadataPopoverProps) {
           </div>
         ) : null}
       </dl>
-    </HoverPopover>
+    </InfoPopover>
   );
 }
 
@@ -161,7 +161,7 @@ export function HearingDaysPopover({
   days,
 }: HearingDaysPopoverProps) {
   return (
-    <HoverPopover
+    <InfoPopover
       ariaLabel={`${daysAndRecordings(days)} for ${caseReference}`}
       panelClassName="w-80"
       trigger={
@@ -220,6 +220,6 @@ export function HearingDaysPopover({
           );
         })}
       </ol>
-    </HoverPopover>
+    </InfoPopover>
   );
 }

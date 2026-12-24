@@ -1,14 +1,24 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type FileRejection, useDropzone } from "react-dropzone";
-import { toast } from "sonner";
 import {
   UploadMessage,
   type UploadOutcome,
 } from "@/components/recording/audio-upload/upload-message";
-import { Button } from "@/components/recording/ui/button";
+import {
+  type UploadDetailsExtra,
+  UploadPageView,
+} from "@/components/recording/audio-upload/upload-page-view";
+import { Button } from "@/components/ui/button";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { type EventPropertiesMap, track } from "@/lib/analytics";
 import { browserFailures } from "@/lib/browser-failures";
@@ -52,14 +62,49 @@ import {
 } from "@/lib/recording/upload-recording";
 import { useMaxUploadBytes } from "@/lib/recording/use-max-upload-bytes";
 import { cn } from "@/lib/recording/utils";
+import { toast } from "@/lib/toast";
 import {
   useMaxRecordingSeconds,
   useRecordingLimitSeconds,
 } from "@/providers/runtime-flags";
 
+/** What a person has chosen and typed so far, for a page that reacts to it (the smart match, DIAAT-560c). */
+export interface UploadDetailsChange {
+  file: File | null;
+  caseReference: string;
+  hearingDate: string;
+}
+
 interface AudioUploadProps {
+  // DIAAT-560b: "inline" is the panel of /recording and "Add a day"; "page" is
+  // the Add a recording page. Only the markup differs: every check, the upload
+  // reference, the follow-up after a lost answer and the leave guard are shared.
+  variant?: "inline" | "page";
   // DIAAT-428: the hearing to add the recording to; none for a new hearing.
   hearingId?: string;
+  // Page variant: the case reference to start from when a file is chosen,
+  // instead of the one the file's name gives (the hearing's own, when adding a day).
+  initialCaseReference?: string;
+  // Page variant: the reference of the hearing the recording is added to. When
+  // the reference typed is another, the page says that the hearing is not renamed (D41).
+  targetReference?: string;
+  // Page variant: what the reference is called (the jurisdiction's word).
+  referenceLabel?: string;
+  // Called whenever the file, the reference or the date changes.
+  onDetailsChange?: (details: UploadDetailsChange) => void;
+  // Called once the component's own checks have passed, before anything is
+  // sent. A message it returns is shown, and nothing is sent (the smart
+  // match asks for a choice here).
+  beforeSend?: () => string | null;
+  // Page variant: shown after the fields, in the form card (the smart-match card).
+  // May be a function of the id of the message that says a choice is owed, so
+  // the card can describe itself by it (hearings-12).
+  detailsExtra?: UploadDetailsExtra;
+  // Page variant: changes whenever the choice that `beforeSend` asks for
+  // changes, so a message that said one was owed goes (hearings-12).
+  choiceVersion?: string;
+  // Page variant: where "Cancel" goes.
+  cancelHref?: string;
   onUploaded: (job: TranscriptionJob, file: File) => void | Promise<void>;
   onBusyChange?: (busy: boolean) => void;
   // DIAAT-428: ask for the date of the hearing day the recording is of
@@ -104,10 +149,18 @@ const REJECTED_REASONS: Partial<Record<UploadFailureKind, RejectedReason>> = {
 
 type Inspection = { refusal: UploadFailure } | { seconds?: number };
 
-type UploadDetails = Pick<UploadHearing, "hearingDate" | "caseReference">;
+type UploadDetails = Pick<
+  UploadHearing,
+  "hearingDate" | "caseReference" | "hearingId"
+>;
 
+// DIAAT-560b: the hearing too, so that the same details sent to another hearing
+// (the smart match lets the choice change) never reuse one upload reference,
+// while a retry to the same one keeps its reference and cannot add it twice.
 const sameDetails = (a: UploadDetails, b: UploadDetails) =>
-  a.hearingDate === b.hearingDate && a.caseReference === b.caseReference;
+  a.hearingDate === b.hearingDate &&
+  a.caseReference === b.caseReference &&
+  a.hearingId === b.hearingId;
 
 // What the page learns of a chosen file before sending any of it. The length
 // is read in the browser because the API learns it only once it has the file,
@@ -138,13 +191,23 @@ function focusIsFree(form: HTMLElement | null): boolean {
 }
 
 export function AudioUpload({
+  variant = "inline",
   hearingId,
+  initialCaseReference,
+  targetReference,
+  referenceLabel = "Case reference",
+  onDetailsChange,
+  beforeSend,
+  detailsExtra,
+  choiceVersion,
+  cancelHref,
   onUploaded,
   onBusyChange,
   askHearingDate = false,
   askCaseReference = false,
   submitLabel = "Transcribe a recording",
 }: AudioUploadProps) {
+  const page = variant === "page";
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   // Apart, so a file whose name gives no date puts back the date typed.
   const [typedDate, setTypedDate] = useState(todayInLondon);
@@ -158,9 +221,22 @@ export function AudioUpload({
   // A new alert each time, so the message is read out on every refused
   // submit, the same one too.
   const [caseReferenceErrorShown, setCaseReferenceErrorShown] = useState(0);
+  // Page variant: a message of its own for each field, shown in the summary too.
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  // Counts the submits the page refused, so the summary takes focus on each.
+  const [attempt, setAttempt] = useState(0);
+  // The length read from the chosen file, for the file row.
+  const [fileSeconds, setFileSeconds] = useState<number | undefined>();
+  const dateId = useId().replace(/:/g, "");
+  const choiceId = useId().replace(/:/g, "");
+  const chooserButton = useRef<HTMLButtonElement>(null);
   const caseReferenceInput = useRef<HTMLInputElement>(null);
   const caseReferenceId = useId();
   const caseReferenceHintId = useId();
+  // The inline drop zone is one control: named by what it says, described by what it accepts.
+  const dropZoneLabelId = useId();
+  const dropZoneHintId = useId();
   const caseReferenceErrorId = useId();
   const [uploading, setUploading] = useState(false);
   const [outcome, setOutcome] = useState<UploadOutcome | null>(null);
@@ -204,14 +280,22 @@ export function AudioUpload({
     }
   }, [outcomeShown]);
 
-  const choose = useCallback((file: File | null) => {
-    setSelectedFile(file);
-    setNamedDate(file ? dateNamedIn(file.name) : null);
-    setCaseReference(file ? caseReferenceFromName(file.name) : "");
-    setCaseReferenceError(null);
-    inspection.current = null;
-    sending.current = { references: [] };
-  }, []);
+  const choose = useCallback(
+    (file: File | null) => {
+      setSelectedFile(file);
+      setNamedDate(file ? dateNamedIn(file.name) : null);
+      setCaseReference(
+        file ? initialCaseReference || caseReferenceFromName(file.name) : ""
+      );
+      setCaseReferenceError(null);
+      setDateError(null);
+      setChoiceError(null);
+      setFileSeconds(undefined);
+      inspection.current = null;
+      sending.current = { references: [] };
+    },
+    [initialCaseReference]
+  );
 
   const refuse = useCallback(
     (file: File, failure: UploadFailure, reference?: string) => {
@@ -246,9 +330,9 @@ export function AudioUpload({
       const inspected = inspect(file, recordingLimitSeconds);
       inspection.current = inspected;
       void inspected.then((result) => {
-        if (inspection.current === inspected && "refusal" in result) {
-          refuse(file, result.refusal);
-        }
+        if (inspection.current !== inspected) return;
+        if ("refusal" in result) refuse(file, result.refusal);
+        else setFileSeconds(result.seconds);
       });
       return inspected;
     },
@@ -280,12 +364,17 @@ export function AudioUpload({
     [sizeRefusal, refuse, choose, show, inspectChosen]
   );
 
-  const { getRootProps, getInputProps, isDragActive, rootRef } = useDropzone({
-    onDrop,
-    accept: ACCEPTED_TYPES,
-    maxFiles: 1,
-    disabled: uploading,
-  });
+  const { getRootProps, getInputProps, isDragActive, rootRef, open } =
+    useDropzone({
+      onDrop,
+      accept: ACCEPTED_TYPES,
+      maxFiles: 1,
+      disabled: uploading,
+      // The page variant has a real "Choose file" button: the area around it
+      // keeps drag and drop only, so that nothing but the button is a control.
+      noClick: page,
+      noKeyboard: page,
+    });
 
   const failed = (
     err: unknown,
@@ -359,7 +448,7 @@ export function AudioUpload({
     let job: TranscriptionJob;
     try {
       job = await uploadRecording(file, {
-        hearingId,
+        hearingId: details.hearingId,
         hearingDate: askHearingDate ? details.hearingDate : undefined,
         caseReference: details.caseReference,
         reference,
@@ -398,10 +487,10 @@ export function AudioUpload({
       outcome === null &&
       focusIsFree(formRoot.current)
     ) {
-      rootRef.current?.focus();
+      (page ? chooserButton : rootRef).current?.focus();
     }
     wasUploading.current = uploading;
-  }, [uploading, outcome, rootRef]);
+  }, [uploading, outcome, rootRef, page]);
 
   useEffect(() => {
     if (outcome?.state !== "checking") return;
@@ -466,19 +555,55 @@ export function AudioUpload({
       return;
     }
     const checked = askCaseReference ? checkCaseReference(caseReference) : null;
-    setCaseReferenceError(checked && !checked.ok ? checked.error : null);
-    if (checked && !checked.ok) {
-      setCaseReferenceErrorShown((shown) => shown + 1);
-      caseReferenceInput.current?.focus();
-      return;
+    if (page) {
+      // AC-X7: every problem at once, in the summary and beside its field;
+      // the summary takes focus and each of its links goes to a field.
+      const caseFailure =
+        checked && !checked.ok
+          ? caseReference.trim() === ""
+            ? `Enter the ${referenceLabel.toLowerCase()}`
+            : checked.error
+          : null;
+      const dateFailure =
+        askHearingDate && !isHearingDate(hearingDate)
+          ? "Enter the date of the hearing"
+          : null;
+      setCaseReferenceError(caseFailure);
+      setDateError(dateFailure);
+      setChoiceError(null);
+      if (caseFailure || dateFailure) {
+        setAttempt((n) => n + 1);
+        return;
+      }
+    } else {
+      setCaseReferenceError(checked && !checked.ok ? checked.error : null);
+      if (checked && !checked.ok) {
+        setCaseReferenceErrorShown((shown) => shown + 1);
+        caseReferenceInput.current?.focus();
+        return;
+      }
+      if (askHearingDate && !isHearingDate(hearingDate)) {
+        toast.error("Enter the date of the hearing.");
+        return;
+      }
     }
-    if (askHearingDate && !isHearingDate(hearingDate)) {
-      toast.error("Enter the date of the hearing.");
+    const refusedBefore = beforeSend?.() ?? null;
+    if (refusedBefore) {
+      if (page) {
+        setChoiceError(refusedBefore);
+        setAttempt((n) => n + 1);
+      } else {
+        toast.error(refusedBefore);
+      }
       return;
     }
     await send(selectedFile, {
       hearingDate,
-      caseReference: checked?.caseReference,
+      hearingId,
+      // A recording added to a hearing keeps that hearing's reference: the
+      // upload route refuses both together.
+      caseReference:
+        hearingId || !checked?.ok ? undefined : checked.caseReference,
     });
   };
 
@@ -486,23 +611,116 @@ export function AudioUpload({
   // Held while it checks: the recording may have arrived with what was sent.
   const detailsHeld = uploading || checking;
 
+  // The page learns of every change, the first time too (nothing chosen).
+  const onDetailsChangeNow = useRef(onDetailsChange);
+  onDetailsChangeNow.current = onDetailsChange;
+  useEffect(() => {
+    onDetailsChangeNow.current?.({
+      file: selectedFile,
+      caseReference,
+      hearingDate,
+    });
+  }, [selectedFile, caseReference, hearingDate]);
+
+  // A choice that was asked for is made: its error goes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hearingId and choiceVersion are the triggers
+  useEffect(() => {
+    setChoiceError(null);
+  }, [hearingId, choiceVersion]);
+
+  const message = outcome ? (
+    <UploadMessage
+      key={outcomeShown}
+      outcome={outcome}
+      headingRef={messageHeading}
+      headingLevel={page ? 2 : 3}
+      onRetry={() => void handleSubmit()}
+      onDismiss={() => {
+        show(null);
+        (selectedFile
+          ? submitButton.current
+          : page
+            ? chooserButton.current
+            : rootRef.current
+        )?.focus();
+      }}
+    />
+  ) : null;
+
+  const dateFromFile = useMemo(
+    () => (selectedFile ? dateNamedIn(selectedFile.name) : null),
+    [selectedFile]
+  );
+
+  if (page) {
+    // D41: the recording goes to that hearing whatever is typed, and the
+    // hearing keeps its reference (a change is made on the hearing's page).
+    const targetReferenceNote =
+      targetReference &&
+      caseReference.trim() !== "" &&
+      caseReference.trim() !== targetReference.trim()
+        ? `This recording will be added to ${targetReference}. Changing this does not rename that hearing.`
+        : null;
+    return (
+      <div ref={formRoot}>
+        <UploadPageView
+          rootProps={getRootProps()}
+          inputProps={getInputProps()}
+          isDragActive={isDragActive}
+          openChooser={open}
+          chooserRef={chooserButton}
+          submitRef={submitButton}
+          onSubmit={() => void handleSubmit()}
+          message={message}
+          file={selectedFile}
+          fileSeconds={fileSeconds}
+          maxUploadBytes={maxUploadBytes}
+          maxRecording={maxRecording}
+          uploading={uploading}
+          checking={checking}
+          referenceLabel={referenceLabel}
+          caseReference={caseReference}
+          onCaseReferenceChange={(value) => {
+            setCaseReference(value);
+            setCaseReferenceError(null);
+          }}
+          caseReferenceId={caseReferenceId}
+          caseReferenceError={caseReferenceError}
+          targetReferenceNote={targetReferenceNote}
+          askHearingDate={askHearingDate}
+          hearingDate={hearingDate}
+          onHearingDateChange={(value) => {
+            setTypedDate(value);
+            setNamedDate(null);
+            setDateError(null);
+          }}
+          dateId={dateId}
+          dateError={dateError}
+          dateFromFile={dateFromFile}
+          choiceId={choiceId}
+          choiceError={choiceError}
+          detailsExtra={detailsExtra}
+          submitLabel={submitLabel}
+          cancelHref={cancelHref}
+          attempt={attempt}
+        />
+      </div>
+    );
+  }
+
   return (
     <div ref={formRoot} className="space-y-4">
-      {outcome && (
-        <UploadMessage
-          key={outcomeShown}
-          outcome={outcome}
-          headingRef={messageHeading}
-          onRetry={() => void handleSubmit()}
-          onDismiss={() => {
-            show(null);
-            (selectedFile ? submitButton.current : rootRef.current)?.focus();
-          }}
-        />
-      )}
+      {message}
 
+      {/* react-dropzone's root is a Tab stop that Enter and Space open the chooser from, so it is
+          the button it acts as (4.1.2), named by the instruction it shows (2.4.6, 2.5.3). */}
       <div
-        {...getRootProps()}
+        {...getRootProps({
+          role: "button",
+          "aria-labelledby": dropZoneLabelId,
+          "aria-describedby": dropZoneHintId,
+          "aria-disabled": uploading || undefined,
+        })}
         className={cn(
           "border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-colors",
           isDragActive
@@ -511,21 +729,31 @@ export function AudioUpload({
           uploading && "opacity-50 cursor-not-allowed"
         )}
       >
-        <input {...getInputProps()} aria-label="Audio file input" />
-        <Upload className="mx-auto size-10 text-muted-foreground mb-3" />
-        <p className="text-sm font-medium">
+        {/* Not rendered, only opened: a visually hidden input is still focusable, and a
+            control must not be nested in the button (axe nested-interactive). */}
+        <input
+          {...getInputProps({ style: { display: "none" } })}
+          aria-label="Audio file input"
+        />
+        <Upload
+          aria-hidden="true"
+          className="mx-auto size-10 text-muted-foreground mb-3"
+        />
+        <p id={dropZoneLabelId} className="text-sm font-medium">
           {isDragActive
             ? "Drop the audio file here"
             : "Drag and drop an audio file, or click to browse"}
         </p>
-        <p className="text-xs text-muted-foreground mt-1">
-          MP3, WAV, MP4, M4A, OGG, FLAC supported
-        </p>
-        {/* DIAAT-408: the longest recording is the API's, read from GET /api/flags (4 hours until it says otherwise). */}
-        <p className="text-xs text-muted-foreground mt-1">
-          Recordings up to {maxRecording}. For long recordings, MP3 or M4A files
-          are much smaller than WAV.
-        </p>
+        <div id={dropZoneHintId}>
+          <p className="text-xs text-muted-foreground mt-1">
+            MP3, WAV, MP4, M4A, OGG, FLAC supported
+          </p>
+          {/* DIAAT-408: the longest recording is the API's, read from GET /api/flags (4 hours until it says otherwise). */}
+          <p className="text-xs text-muted-foreground mt-1">
+            Recordings up to {maxRecording}. For long recordings, MP3 or M4A
+            files are much smaller than WAV.
+          </p>
+        </div>
         {selectedFile && (
           <p className="text-sm text-primary mt-3 font-medium">
             Selected: {selectedFile.name}

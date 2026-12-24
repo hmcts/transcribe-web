@@ -2,12 +2,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
-import { oneDayHearing } from "../hearing-fixtures";
 import { colorForSpeaker } from "@/lib/recording/api-client";
 import type {
   TranscriptionJob,
   TranscriptSegment,
 } from "@/lib/recording/types";
+import { oneDayHearing } from "../hearing-fixtures";
 
 // DIAAT-408: a recording of over 240 minutes is transcribed in parts, and the
 // API labels each part's speakers with their part ("Part 2 · Speaker 1"):

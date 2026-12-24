@@ -2,8 +2,8 @@
 
 import type { ChangeEvent } from "react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/recording/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/recording/ui/card";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { TranscriptAccuracy as TranscriptAccuracyType } from "@/lib/recording/types";
 
 interface TranscriptAccuracyProps {

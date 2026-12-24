@@ -26,13 +26,18 @@ import {
 import { LowConfidencePopup } from "@/components/recording/transcript/low-confidence-popup";
 import { LowConfidenceResolveMenu } from "@/components/recording/transcript/low-confidence-resolve-menu";
 import { MarkedText } from "@/components/recording/transcript/search-marks";
-import { Button } from "@/components/recording/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { PassageHistory } from "@/components/workspace/transcript/passage-history";
+import { PassageMenu } from "@/components/workspace/transcript/passage-menu";
+import { SpeakerRenameDialog } from "@/components/workspace/transcript/speaker-rename-dialog";
 import { useFocusBackAfterFailure } from "@/hooks/use-focus-back-after-failure";
 import { diagnoseLowConfidenceWord } from "@/lib/recording/alternatives";
 import {
@@ -70,6 +75,7 @@ type WordCorrectionList = NonNullable<TranscriptSegmentType["wordCorrections"]>;
 // filled. The lines are backgrounds: a dotted underline would start its dots
 // again at each word of a run.
 const UNDERLINED = "rounded pb-1 box-decoration-clone bg-left-bottom";
+const WORKSPACE_TEXT = "text-[15px] leading-[1.6]";
 const UNSURE = `${UNDERLINED} bg-repeat-x bg-[length:4px_2px] bg-[radial-gradient(circle,var(--color-orange-600)_0.85px,transparent_1.15px)] dark:bg-[radial-gradient(circle,var(--color-orange-400)_0.85px,transparent_1.15px)]`;
 const CORRECTED = `${UNDERLINED} bg-no-repeat bg-[length:100%_2px] bg-[linear-gradient(var(--color-emerald-600),var(--color-emerald-600))] dark:bg-[linear-gradient(var(--color-emerald-400),var(--color-emerald-400))]`;
 
@@ -184,6 +190,31 @@ interface WordsProps {
   // An open word editor holds a draft, which a mark would lose (DIAAT-458).
   onEditingChange?: (editing: boolean) => void;
   searchMarks?: SectionMarks;
+  // The workspace row (DIAAT-557): a word that can be corrected is named for what it says and why
+  // it is marked ("<word>, 64% confidence. Check this word", "<word>, corrected"), and the text
+  // is the prototype's 15 px. The words, their underlines and what a click does are the same.
+  workspace?: boolean;
+  // Workspace row only: plays the passage's audio from a time (seconds). With it, the resolve
+  // menu offers "Listen", which plays from the start of the unsure word (S-3.4).
+  onSeek?: (time: number) => void;
+}
+
+// The word as a screen reader should hear it in a control's name: without the full stop or comma
+// that follows it in the sentence ("morning." would be read with the pause).
+function spokenWord(text: string): string {
+  const bare = text.replace(/[\s.,;:!?\u2026]+$/u, "");
+  return bare === "" ? text : bare;
+}
+
+// "<word>, 64% confidence. Check this word"; without a figure, "<word>. Check this word" (BD-7).
+export function unsureWordName(
+  text: string,
+  confidence: number | null
+): string {
+  const word = spokenWord(text);
+  return confidence === null
+    ? `${word}. Check this word`
+    : `${word}, ${confidencePercent(confidence)}% confidence. Check this word`;
 }
 
 function Words({
@@ -202,6 +233,8 @@ function Words({
   paused = false,
   onEditingChange,
   searchMarks,
+  workspace = false,
+  onSeek,
 }: WordsProps) {
   // The <audio> element's timeupdate event only fires a few times a
   // second — too coarse to track individual words, some of which are
@@ -331,7 +364,7 @@ function Words({
     : null;
 
   return (
-    <p className="text-sm leading-relaxed">
+    <p className={workspace ? WORKSPACE_TEXT : "text-sm leading-relaxed"}>
       {runs.map((run, runIndex) => {
         const overlapsHighlight =
           !!highlightDisplayRange &&
@@ -379,6 +412,11 @@ function Words({
               role={onCorrectRange ? "button" : undefined}
               tabIndex={onCorrectRange ? 0 : undefined}
               aria-disabled={onCorrectRange && paused ? true : undefined}
+              aria-label={
+                workspace && onCorrectRange
+                  ? `${spokenWord(run.text)}, corrected`
+                  : undefined
+              }
               title={
                 onCorrectRange ? "Click to edit this correction" : undefined
               }
@@ -597,6 +635,11 @@ function Words({
                   : undefined
               }
               aria-describedby={isPopupOpen ? popupId : undefined}
+              aria-label={
+                workspace && onCorrectRange
+                  ? unsureWordName(initialText, diagnosis.wordConfidence)
+                  : undefined
+              }
               data-low-confidence=""
               className={cn(
                 UNSURE,
@@ -622,6 +665,11 @@ function Words({
                 candidates={diagnosis.alternativeCandidates}
                 applying={applyingCandidate || paused}
                 onEdit={editFromMenu}
+                onListen={
+                  workspace && onSeek
+                    ? () => onSeek(tokens[run.start].startTime)
+                    : undefined
+                }
                 onPickCandidate={applyCandidate}
                 onClose={() => setMenuRun(null)}
               />
@@ -876,6 +924,24 @@ interface TranscriptSegmentProps {
   // backend-derived value so highlights match the "needs review" list.
   lowConfidenceThreshold?: number;
   searchMarks?: SectionMarks;
+  // "workspace" is the redesigned row of the hearing workspace (DIAAT-557): the same state and the
+  // same handlers in the prototype's layout, with the actions in a menu and the speaker rename
+  // in a dialog. "legacy" (the default) is the row as it has always been, for /recording/jobs.
+  variant?: "legacy" | "workspace";
+  // The workspace row's rename dialog: how many passages of this day carry the speaker's name,
+  // and whether the hearing has several days (speaker names are kept per day, DIAAT-428).
+  speakerPassageCount?: number;
+  multiDay?: boolean;
+  // The day's name ("Day 2") in a hearing of several days: added to the names of the timestamp
+  // and menu buttons, since every day has passages at the same times.
+  dayName?: string;
+  // Who made the changes, when the API says (the job's owner): shown in the change history.
+  changedBy?: string;
+  // The workspace row's two slots for the decision (DIAAT-545, SD-11): `actions` sits before the
+  // passage menu (the Quote button), `badges` ends the header line (the "In decision" badge).
+  // The legacy row ignores both.
+  actions?: ReactNode;
+  badges?: ReactNode;
   fromAsk?: boolean;
 }
 
@@ -917,6 +983,13 @@ export function TranscriptSegment({
   syncHighlight = true,
   lowConfidenceThreshold = LOW_CONFIDENCE_THRESHOLD,
   searchMarks,
+  variant = "legacy",
+  speakerPassageCount = 1,
+  multiDay = false,
+  dayName,
+  changedBy,
+  actions,
+  badges,
   fromAsk = false,
 }: TranscriptSegmentProps) {
   const [editing, setEditing] = useState(false);
@@ -931,6 +1004,10 @@ export function TranscriptSegment({
   const [speakerError, setSpeakerError] = useState<string | null>(null);
   const [savingSpeaker, setSavingSpeaker] = useState(false);
   const speakerInputId = useId();
+  const editTextId = useId();
+  const historyHeadingId = useId();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const focusMenuButton = useRef(false);
   const renameSpeakerButtonRef = useRef<HTMLButtonElement>(null);
   const restoreSpeakerFocus = useRef(false);
   const savingSpeakerRef = useRef(false);
@@ -1064,14 +1141,13 @@ export function TranscriptSegment({
   };
 
   const focusBack = useFocusBackAfterFailure(marking || markPending);
-  const markAnnouncement = async (event: MouseEvent<HTMLButtonElement>) => {
-    const control = event.currentTarget;
+  const markAnnouncement = async (control: HTMLElement | null) => {
     setMarking(true);
     try {
       await onMarkAnnouncement?.();
     } catch {
       // The page reports the failure.
-      focusBack(control);
+      if (control) focusBack(control);
     } finally {
       setMarking(false);
     }
@@ -1085,22 +1161,361 @@ export function TranscriptSegment({
     !editingWords &&
     !renamingSpeaker;
 
+  // The workspace row has a button to come back to: when the editor closes, whether it saved or
+  // not, focus goes to the passage menu button, not to the top of the page (DIAAT-557).
+  const stopEditing = () => {
+    focusMenuButton.current = variant === "workspace";
+    setEditing(false);
+  };
+  // Unless the person has moved on while a save was in flight: then focus stays where it is.
+  useEffect(() => {
+    if (editing || !focusMenuButton.current) return;
+    focusMenuButton.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) menuButtonRef.current?.focus();
+  }, [editing]);
+
   const save = async () => {
     const trimmed = draft.trim();
     if (!trimmed || trimmed === displayText) {
-      setEditing(false);
+      stopEditing();
       return;
     }
     setSaving(true);
     try {
       await onCorrect?.(trimmed);
-      setEditing(false);
+      stopEditing();
     } catch {
       // The page reports the failure; the editor stays open with the draft.
     } finally {
       setSaving(false);
     }
   };
+
+  if (variant === "workspace") {
+    const time = formatTime(segment.startTime);
+    const timeName = dayName ? `${time}, ${dayName}` : time;
+    const hasMenuHistory = hasHistory && !!segment.correctionHistory;
+    return (
+      <div
+        id={segment.id}
+        data-slot="passage-row"
+        aria-current={isActive ? "true" : undefined}
+        className={cn(
+          "grid grid-cols-[4rem_minmax(0,1fr)_auto] gap-x-3.5 rounded-[var(--bn-r,0.375rem)] px-3 py-3 transition-colors scroll-mt-20",
+          // Up to 760 px the timestamp sits above the text (S-3.13): the time and the actions share
+          // the first row, the text takes the full width of the second.
+          "max-[761px]:grid-cols-[minmax(0,1fr)_auto] max-[761px]:gap-y-1",
+          "hover:bg-[color:var(--bn-surface-2,hsl(var(--muted)/0.4))]",
+          segment.flaggedForReview &&
+            !isActive &&
+            "bg-[color:var(--bn-warning-soft,#fefce8)]",
+          // A transparent border on every row, so the playing row does not shift the text.
+          "border-l-2 border-l-transparent",
+          isActive &&
+            "border-l-primary bg-[color:var(--bn-accent-soft,hsl(var(--primary)/0.05))]",
+          fromAsk &&
+            "ring-2 ring-inset ring-[color:var(--bn-accent,hsl(var(--primary)))]"
+        )}
+      >
+        {/* Timestamp: a button that plays from here */}
+        <div className="pt-0.5 max-[761px]:flex max-[761px]:items-baseline max-[761px]:gap-2">
+          {onSeek ? (
+            <button
+              type="button"
+              onClick={() => onSeek(segment.startTime)}
+              aria-label={`Play from ${timeName}`}
+              className="min-h-6 min-w-6 rounded-sm text-left font-mono text-xs text-[color:var(--bn-text-3,hsl(var(--muted-foreground)))] hover:text-[color:var(--bn-accent-text,hsl(var(--primary)))] hover:underline"
+            >
+              {time}
+            </button>
+          ) : (
+            <span className="font-mono text-xs text-[color:var(--bn-text-3,hsl(var(--muted-foreground)))]">
+              {time}
+            </span>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {Math.round(segment.duration)}s
+          </div>
+        </div>
+
+        {/* Content */}
+        <div className="min-w-0 max-[761px]:col-span-2 max-[761px]:row-start-2">
+          <TooltipProvider delayDuration={200}>
+            <div className="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span
+                aria-hidden="true"
+                className="inline-block size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: segment.speakerColor }}
+              />
+              <span className="text-[12.5px] font-semibold">
+                {segment.speaker}
+              </span>
+              {onRenameSpeaker && (
+                <IconButton
+                  ref={renameSpeakerButtonRef}
+                  onClick={startRenamingSpeaker}
+                  disabled={marking || editsPaused}
+                  label="Rename speaker"
+                  aria-label={`Rename speaker ${segment.speaker}`}
+                  className="inline-flex min-h-6 min-w-6 items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  <UserPen className="size-3.5" />
+                </IconButton>
+              )}
+              {fromAsk && (
+                <Badge
+                  as="span"
+                  variant="neutral"
+                  className="h-[18px] py-0 text-[11px]"
+                >
+                  From Ask
+                </Badge>
+              )}
+              {pct !== undefined && (
+                <span
+                  className={cn(
+                    "text-xs tabular-nums",
+                    isLowConf
+                      ? "font-semibold text-[color:var(--bn-warning,#9a3412)]"
+                      : "text-muted-foreground"
+                  )}
+                  title="Average word confidence"
+                >
+                  {pct}%<span className="sr-only"> confidence</span>
+                  {isLowConf ? <span> · low</span> : null}
+                </span>
+              )}
+              {hasCorrections && (
+                <Badge
+                  as="span"
+                  variant="neutral"
+                  className="h-[18px] py-0 text-[11px]"
+                >
+                  Edited
+                </Badge>
+              )}
+              {accepted && !hasCorrections && (
+                <Badge
+                  as="span"
+                  variant="green"
+                  className="h-[18px] py-0 text-[11px]"
+                >
+                  <Check aria-hidden="true" className="size-3" />
+                  Accepted
+                </Badge>
+              )}
+              {markedAsSpeech && (
+                <Badge
+                  as="span"
+                  variant="neutral"
+                  className="h-[18px] py-0 text-[11px]"
+                >
+                  Marked as speech
+                </Badge>
+              )}
+              {markedAsSpeech && canMark && (
+                <button
+                  type="button"
+                  onClick={() => markAnnouncement(menuButtonRef.current)}
+                  disabled={marking || markPending}
+                  className="min-h-6 text-xs text-foreground/70 underline hover:text-foreground disabled:opacity-50"
+                >
+                  Mark as announcement
+                </button>
+              )}
+              {badges}
+            </div>
+          </TooltipProvider>
+
+          {/* Text / edit form */}
+          {editing ? (
+            <div className="space-y-2">
+              <label
+                htmlFor={editTextId}
+                className="block text-xs font-semibold"
+              >
+                {segment.speaker} · editing
+              </label>
+              <Textarea
+                id={editTextId}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (saving) return;
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stopEditing();
+                  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    if (!editsPaused) save();
+                  }
+                }}
+                aria-describedby={`${editTextId}-hint`}
+                rows={3}
+                autoFocus
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={save}
+                  disabled={saving || editsPaused}
+                >
+                  Save
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={stopEditing}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+                <span
+                  id={`${editTextId}-hint`}
+                  className="text-xs text-muted-foreground"
+                >
+                  Ctrl+Enter saves · Esc cancels
+                </span>
+              </div>
+            </div>
+          ) : drawsWords(segment) ? (
+            <Words
+              text={segment.text}
+              words={segment.words}
+              wordCorrections={segment.wordCorrections}
+              alternatives={segment.alternatives}
+              lowConfidenceThreshold={lowConfidenceThreshold}
+              isActive={isActive}
+              getCurrentTime={getCurrentTime}
+              syncHighlight={syncHighlight}
+              onCorrectRange={onCorrectRange}
+              onCorrectSegment={onCorrect}
+              highlightRange={highlightRange}
+              accepted={accepted}
+              paused={editsPaused}
+              onEditingChange={setEditingWords}
+              searchMarks={searchMarks}
+              workspace
+              onSeek={onSeek}
+            />
+          ) : (
+            <p className={WORKSPACE_TEXT}>
+              {searchMarks ? (
+                <MarkedText text={displayText} at={0} marks={searchMarks} />
+              ) : (
+                displayText
+              )}
+            </p>
+          )}
+
+          {showHistory && hasMenuHistory && segment.correctionHistory ? (
+            <PassageHistory
+              id={historyHeadingId}
+              history={segment.correctionHistory}
+              hasCorrections={hasCorrections}
+              onRollback={onRollback}
+              onRollbackToHistory={onRollbackToHistory}
+              onHoverRange={setHighlightRange}
+              paused={editsPaused}
+              changedBy={changedBy}
+            />
+          ) : null}
+
+          {segment.flaggedForReview && (
+            <div className="mt-1 flex items-center gap-1 text-xs font-medium text-[color:var(--bn-warning,#92400e)]">
+              <AlertTriangle aria-hidden="true" className="size-3" />
+              Flagged for clerk review
+            </div>
+          )}
+        </div>
+
+        {/* Actions. The Quote button of the decision (DIAAT-545, SD-11) sits before the menu. */}
+        <div
+          className="flex items-start gap-0.5 max-[761px]:col-start-2 max-[761px]:row-start-1"
+          data-slot="passage-actions"
+        >
+          {actions}
+          <PassageMenu
+            time={timeName}
+            triggerRef={menuButtonRef}
+            edit={
+              onCorrect
+                ? {
+                    onSelect: startEditing,
+                    disabled: marking || editsPaused || editing,
+                  }
+                : undefined
+            }
+            accept={
+              canAccept
+                ? {
+                    onSelect: accept,
+                    disabled: accepting || editsPaused || editing,
+                  }
+                : undefined
+            }
+            combineAbove={
+              onCombinePrevious
+                ? {
+                    onSelect: () => {
+                      onCombinePrevious();
+                    },
+                    disabled: combinePending || editing,
+                  }
+                : undefined
+            }
+            combineBelow={
+              onCombineNext
+                ? {
+                    onSelect: () => {
+                      onCombineNext();
+                    },
+                    disabled: combinePending || editing,
+                  }
+                : undefined
+            }
+            announce={
+              canMark && !markedAsSpeech
+                ? {
+                    onSelect: () => markAnnouncement(menuButtonRef.current),
+                    disabled: marking || markPending,
+                  }
+                : undefined
+            }
+            history={
+              hasMenuHistory
+                ? {
+                    open: showHistory,
+                    onSelect: () => setShowHistory((v) => !v),
+                  }
+                : undefined
+            }
+          />
+        </div>
+
+        {renamingSpeaker && (
+          <SpeakerRenameDialog
+            open
+            speaker={segment.speaker}
+            value={speakerDraft}
+            onChange={(value) => {
+              setSpeakerDraft(value);
+              setSpeakerError(null);
+            }}
+            onReplace={renameSpeaker}
+            onCancel={cancelRenamingSpeaker}
+            error={speakerError}
+            saving={savingSpeaker}
+            paused={editsPaused}
+            count={speakerPassageCount}
+            multiDay={multiDay}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1200,7 +1615,9 @@ export function TranscriptSegment({
             {markedAsSpeech && canMark && (
               <button
                 type="button"
-                onClick={markAnnouncement}
+                onClick={(event: MouseEvent<HTMLButtonElement>) =>
+                  markAnnouncement(event.currentTarget)
+                }
                 disabled={marking || markPending}
                 className="text-xs text-foreground/70 underline hover:text-foreground disabled:opacity-50"
               >
@@ -1262,7 +1679,9 @@ export function TranscriptSegment({
               )}
               {canMark && !markedAsSpeech && (
                 <IconButton
-                  onClick={markAnnouncement}
+                  onClick={(event: MouseEvent<HTMLButtonElement>) =>
+                    markAnnouncement(event.currentTarget)
+                  }
                   disabled={marking || markPending}
                   label="Mark as announcement"
                   className="text-muted-foreground hover:text-foreground disabled:opacity-50"

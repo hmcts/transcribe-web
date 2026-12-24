@@ -1,4 +1,4 @@
-import { Badge } from "@/components/recording/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import type { JobStatus } from "@/lib/recording/types";
 
 const STATUS_CONFIG: Record<
@@ -9,14 +9,14 @@ const STATUS_CONFIG: Record<
       | "default"
       | "secondary"
       | "destructive"
-      | "success"
-      | "warning"
+      | "green"
+      | "amber"
       | "outline";
   }
 > = {
   PENDING: { label: "Pending", variant: "secondary" },
-  PROCESSING: { label: "Processing…", variant: "warning" },
-  COMPLETED: { label: "Completed", variant: "success" },
+  PROCESSING: { label: "Processing…", variant: "amber" },
+  COMPLETED: { label: "Completed", variant: "green" },
   FAILED: { label: "Failed", variant: "destructive" },
 };
 
