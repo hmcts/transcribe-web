@@ -51,8 +51,7 @@ vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => ({
     current: { name: "Immigration and Asylum Chamber" },
     hasHearingRecordings,
-    wording: (key: string) =>
-      key === "records.column_title" ? columnTitle : key,
+    settings: { caseReferenceName: columnTitle },
   }),
 }));
 

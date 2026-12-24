@@ -2,6 +2,7 @@
 
 import { notFound } from "next/navigation";
 import type React from "react";
+import { CouldNotLoad } from "@/components/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRedesignFlag, useRuntimeFlags } from "@/providers/runtime-flags";
 
@@ -10,15 +11,16 @@ import { useRedesignFlag, useRuntimeFlags } from "@/providers/runtime-flags";
 // `/recording` are as they were. It is not `NotAvailableInRole`, which is about
 // permissions. Until the runtime flags have been read the deploy default is all
 // there is, so a direct visit waits rather than flash a not-found page.
-// `redesignManageLoaded` is the provider's "a read of the flags has succeeded"
-// marker (not specific to Manage). Same shape as `TodayFlagGate`.
+// After a failed first read nobody has said that it is off, so the page says it could
+// not load, and Try again reads the flags. Same shape as `TodayFlagGate`.
 
 export function HearingsFlagGate({ children }: { children: React.ReactNode }) {
   const on = useRedesignFlag("redesign_hearings");
-  const { redesignManageLoaded: flagsRead } = useRuntimeFlags();
+  const { redesignManageLoaded, redesignManageSettled, reload } =
+    useRuntimeFlags();
 
   if (on) return children;
-  if (!flagsRead) {
+  if (!redesignManageSettled) {
     return (
       <div
         role="status"
@@ -32,5 +34,7 @@ export function HearingsFlagGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  if (!redesignManageLoaded)
+    return <CouldNotLoad onRetry={() => void reload()} />;
   notFound();
 }

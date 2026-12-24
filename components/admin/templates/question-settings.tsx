@@ -235,7 +235,7 @@ function ChoiceSettings({
               <option value={field.content_list ?? ""}>
                 {listsReady
                   ? "A list this jurisdiction no longer has"
-                  : "A content list (loading)"}
+                  : "A content list (not loaded yet)"}
               </option>
             )}
           </SettingSelect>

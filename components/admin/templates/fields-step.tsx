@@ -9,6 +9,8 @@ import { ProblemsSummary } from "@/components/admin/templates/problems-summary";
 import { SaveBar } from "@/components/admin/templates/save-bar";
 import { useTemplates } from "@/components/admin/templates/template-provider";
 import { UnsetBoxPane } from "@/components/admin/templates/unset-box-pane";
+import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { useContentLists } from "@/hooks/use-content-lists";
 import { useVersionState } from "@/hooks/use-template-versioning";
 import { announce } from "@/lib/announce";
@@ -84,7 +86,12 @@ export function FieldsStep() {
     boxFocus,
     setBoxFocus,
   } = useTemplates();
-  const { lists, ready: listsReady } = useContentLists(code);
+  const {
+    lists,
+    ready: listsReady,
+    failure: listsFailure,
+    retry: retryLists,
+  } = useContentLists(code);
   // Under `template_versioning` (unit 25): what judges keep while this is saved as a version.
   const versionState = useVersionState(current);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -207,6 +214,24 @@ export function FieldsStep() {
       }
     }
   }, [aim, focusRow]);
+
+  // Try again for the content lists. The message goes when they load, so focus moves on from its
+  // button to the chosen row; if they fail again it stays, and the failure is said again.
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const [retrying, setRetrying] = useState(false);
+  async function retryContentLists() {
+    if (retrying) return;
+    setRetrying(true);
+    const hadFocus = document.activeElement === retryButton.current;
+    const loaded = await retryLists();
+    setRetrying(false);
+    announce(
+      loaded
+        ? "Content lists loaded"
+        : "The content lists still could not be loaded"
+    );
+    if (loaded && hadFocus) setRefocus((n) => n + 1);
+  }
 
   if (!current || !working) return null;
 
@@ -429,6 +454,27 @@ export function FieldsStep() {
         <b className="font-semibold text-foreground">Dictated sections</b>{" "}
         become the sections in Notes. BenchNotes fills the rest.
       </p>
+
+      {listsFailure !== null ? (
+        <Notice
+          variant="red"
+          title="The content lists could not be loaded."
+          actions={
+            <Button
+              ref={retryButton}
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-disabled={retrying}
+              onClick={() => void retryContentLists()}
+            >
+              Try again
+            </Button>
+          }
+        >
+          {listsFailure}
+        </Notice>
+      ) : null}
 
       {/* Nothing can be edited while a save is under way (the editor then reopens from the
           API's copy, which would drop it). */}

@@ -731,18 +731,15 @@ describe("the live dictation, /hearing/current", () => {
     ).toBeInTheDocument();
   });
 
-  it("gives a template too large to show its own sentence, with no Try again", async () => {
+  it.each([
+    ["template_too_large_to_show", "This template is too large to show here."],
+    ["notes_too_long", "Your notes are too long to go in the decision."],
+  ])("gives %s its own sentence, with no Try again", async (code, message) => {
     h.previewDecision.mockRejectedValue(
-      new DecisionError({
-        status: 422,
-        code: "template_too_large_to_show",
-        message: "This template is too large to show here.",
-      })
+      new DecisionError({ status: 422, code, message })
     );
     renderTab({ subject: "current" });
-    expect(
-      await screen.findByText("This template is too large to show here.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     await waitFor(() => expect(h.previewDecision).toHaveBeenCalledTimes(1));
   });

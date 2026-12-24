@@ -40,10 +40,16 @@ vi.mock("@/providers/jurisdiction", () => ({
 let dictationEnabled = true;
 let flags = new Set<string>();
 let flagsRead = true;
+let flagsFailed = false;
+const reloadFlags = vi.fn(async () => undefined);
 vi.mock("@/providers/runtime-flags", () => ({
   useDictationEnabled: () => dictationEnabled,
   useRedesignFlag: (name: string) => flags.has(name),
-  useRuntimeFlags: () => ({ redesignManageLoaded: flagsRead }),
+  useRuntimeFlags: () => ({
+    redesignManageLoaded: flagsRead,
+    redesignManageSettled: flagsRead || flagsFailed,
+    reload: reloadFlags,
+  }),
   // The link helpers read it (hearing_workspace, D18): a flag name in `flags`, off by default.
   useHearingWorkspace: () => flags.has("hearing_workspace"),
   useDecisionTab: () => flags.has("decision_tab"),
@@ -161,6 +167,8 @@ beforeEach(() => {
   dictationEnabled = true;
   flags = new Set();
   flagsRead = true;
+  flagsFailed = false;
+  reloadFlags.mockClear();
   email = "alice.smith@example.test";
   getLiveDraft.mockResolvedValue(null);
   ready([]);
@@ -760,6 +768,21 @@ describe("the /today flag gate", () => {
     );
     expect(screen.queryByText("Today content")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Loading");
+  });
+
+  it("says it could not load when the flags cannot be read, and Try again reads them", () => {
+    flagsRead = false;
+    flagsFailed = true;
+    render(
+      <TodayFlagGate>
+        <p>Today content</p>
+      </TodayFlagGate>
+    );
+    expect(screen.queryByText("Today content")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("couldn’t load");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(reloadFlags).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -33,7 +33,9 @@ export function DecisionCouldNotLoad({
   retrying: boolean;
 }) {
   // A refusal that a second try cannot change: the API's own sentence, and no connection advice.
-  const refused = error?.code === "template_too_large_to_show";
+  const refused =
+    error?.code === "template_too_large_to_show" ||
+    error?.code === "notes_too_long";
   return (
     <section
       aria-labelledby="decision-error-heading"

@@ -2,6 +2,7 @@
 
 import { notFound } from "next/navigation";
 import type React from "react";
+import { CouldNotLoad } from "@/components/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRedesignFlag, useRuntimeFlags } from "@/providers/runtime-flags";
 
@@ -11,15 +12,18 @@ import { useRedesignFlag, useRuntimeFlags } from "@/providers/runtime-flags";
 // runtime flag is on and the deploy default is off, a direct visit must wait
 // rather than flash a not-found page.
 //
-// `redesignManageLoaded` is the provider's "a read of the flags has
-// succeeded" (DIAAT-564); it is not specific to Manage.
+// `redesignManageSettled` is the provider's "a read has succeeded or failed" and
+// `redesignManageLoaded` its "a read has succeeded" (DIAAT-564); neither is specific
+// to Manage. After a failed first read nobody has said that Today is off, so it is
+// not called not found: the page says it could not load, and Try again reads the flags.
 
 export function TodayFlagGate({ children }: { children: React.ReactNode }) {
   const on = useRedesignFlag("redesign_today");
-  const { redesignManageLoaded: flagsRead } = useRuntimeFlags();
+  const { redesignManageLoaded, redesignManageSettled, reload } =
+    useRuntimeFlags();
 
   if (on) return children;
-  if (!flagsRead) {
+  if (!redesignManageSettled) {
     return (
       <div
         role="status"
@@ -33,5 +37,7 @@ export function TodayFlagGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  if (!redesignManageLoaded)
+    return <CouldNotLoad onRetry={() => void reload()} />;
   notFound();
 }

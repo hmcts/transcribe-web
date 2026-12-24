@@ -108,7 +108,7 @@ export function PrintSettings({
           <option value={part}>
             {listsReady
               ? "A part the list no longer has"
-              : "A part of the list (loading)"}
+              : "A part of the list (not loaded yet)"}
           </option>
         ) : null}
       </SettingSelect>

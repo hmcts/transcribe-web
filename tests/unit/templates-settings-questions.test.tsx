@@ -656,7 +656,7 @@ describe("Choose one and Choose several", () => {
       () => held
     );
     await open("Venue");
-    expect(optionsOf("te-list")).toEqual(["A content list (loading)"]);
+    expect(optionsOf("te-list")).toEqual(["A content list (not loaded yet)"]);
     expect(screen.queryByText(/no longer has/)).toBeNull();
     await act(async () => {
       release({ data: LISTS });
@@ -666,6 +666,52 @@ describe("Choose one and Choose several", () => {
       expect(optionsOf("te-list")).toEqual(["Legal frameworks", "Hearings"])
     );
     expect((byId("te-list") as HTMLSelectElement).value).toBe("hearings");
+  });
+
+  it("keeps saying that the lists could not be loaded, until Try again loads them", async () => {
+    let answers = 0;
+    serve(
+      [
+        field("Venue", {
+          label: "Venue",
+          type: "dropdown",
+          content_list: "hearings",
+        }),
+      ],
+      () => {
+        answers += 1;
+        if (answers < 3) throw new Error("The service is down");
+        return { data: LISTS };
+      }
+    );
+    await open("Venue");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The content lists could not be loaded. The service is down"
+    );
+    expect(optionsOf("te-list")).toEqual(["A content list (not loaded yet)"]);
+
+    // It fails again: the message and its button stay, and focus stays on the button.
+    const again = screen.getByRole("button", { name: "Try again" });
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(document.getElementById("sr-status")?.textContent).toBe(
+        "The content lists still could not be loaded"
+      )
+    );
+    expect(document.activeElement).toBe(again);
+
+    // It loads: the message goes, the lists can be chosen, and focus is on the chosen box.
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(optionsOf("te-list")).toEqual(["Legal frameworks", "Hearings"])
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await waitFor(() =>
+      expect((document.activeElement as HTMLElement).dataset.tag).toBe("Venue")
+    );
+    expect(answers).toBe(3);
   });
 
   it("says when the list the question names is not the jurisdiction's any more", async () => {
