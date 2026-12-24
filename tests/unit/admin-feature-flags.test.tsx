@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPage from "@/app/admin/page";
@@ -7,14 +7,35 @@ import type { MeResponse } from "@/lib/access/types";
 import type { FeatureFlag } from "@/lib/admin-feature-flags-api";
 import { apiClient } from "@/lib/api-client";
 import { jurisdictionContextValue } from "@/lib/jurisdiction-context";
-import { DT } from "../jurisdiction-helpers";
+import { setFlash, takeFlash } from "@/lib/manage/flash";
+import { REDESIGN_OFF_ARRIVAL } from "@/lib/manage/flag-names";
 import { ME } from "../access-helpers";
+import { DT } from "../jurisdiction-helpers";
 
 // DIAAT-392: Admin > Feature flags, for feature_flags.manage.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/admin",
+}));
+vi.mock("@/hooks/use-legacy-redirect", () => ({
+  focusMainWhenArrived: vi.fn(),
+}));
+const pinRedesign = vi.fn();
+const reload = vi.fn();
+vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/runtime-flags")>()),
+  useRuntimeFlags: () => ({ reload, pinRedesign }),
+}));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 let persona: MeResponse = ME.sysadminOnly;
+// DIAAT-564: /admin shows the tabs once the runtime flags have been read and redesign_manage is off.
+vi.mock("@/hooks/use-manage-flag", () => ({
+  useManageFlag: () => ({ enabled: false, loaded: true }),
+}));
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );
@@ -31,7 +52,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   removeEventListener: vi.fn(),
 }));
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const request = vi.mocked(apiClient.request);
 
@@ -62,6 +83,10 @@ function serve(initial: FeatureFlag[] = [dictation(true)]) {
 beforeEach(() => {
   persona = ME.sysadminOnly;
   request.mockReset();
+  push.mockReset();
+  pinRedesign.mockReset();
+  reload.mockReset();
+  takeFlash("");
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -211,6 +236,54 @@ describe("a flag that is on but has no effect (DIAAT-433)", () => {
   });
 });
 
+describe("the template flags (DIAAT-563)", () => {
+  const templateFlags = (redesign: boolean, versioning: boolean): FeatureFlag[] => [
+    {
+      name: "templates_redesign",
+      value: redesign,
+      description: "Use the redesigned Templates pages in Admin",
+      updated_at: null,
+      updated_by: null,
+      requires: [],
+      in_effect: redesign,
+    },
+    {
+      name: "template_versioning",
+      value: versioning,
+      description: "Changing a live template makes a new version in draft",
+      updated_at: null,
+      updated_by: null,
+      requires: ["templates_redesign"],
+      in_effect: versioning && redesign,
+    },
+  ];
+
+  it("says template_versioning has no effect until templates_redesign is on, with no web change for the names", async () => {
+    serve(templateFlags(false, true));
+    render(<FeatureFlagsPanel />);
+
+    const shown = await screen.findByText("No effect until templates_redesign is turned on.");
+    expect(
+      screen.getByRole("switch", { name: "template_versioning" }).getAttribute("aria-describedby")
+    ).toBe(shown.id);
+    expect(screen.getByRole("switch", { name: "templates_redesign" })).toBeTruthy();
+    expect(screen.getAllByText(/No effect/)).toHaveLength(1);
+  });
+
+  it("says nothing when both are on, or when versioning is off", async () => {
+    serve(templateFlags(true, true));
+    const { unmount } = render(<FeatureFlagsPanel />);
+    await screen.findByText("template_versioning");
+    expect(screen.queryByText(/No effect/)).toBeNull();
+    unmount();
+
+    serve(templateFlags(false, false));
+    render(<FeatureFlagsPanel />);
+    await screen.findByText("template_versioning");
+    expect(screen.queryByText(/No effect/)).toBeNull();
+  });
+});
+
 describe("the Feature flags tab", () => {
   it("is there for feature_flags.manage and for nobody else", async () => {
     serve();
@@ -248,5 +321,179 @@ describe("the Feature flags tab", () => {
       method: "GET",
       cache: "no-store",
     });
+  });
+});
+
+// DIAAT-547: the "Redesign" section of the live panel: the one redesign switch, then the other flags.
+describe("the Redesign section (DIAAT-547)", () => {
+  const NAME = "The redesign (all screens)";
+  const f = (name: string, value: boolean, over: Partial<FeatureFlag> = {}): FeatureFlag => ({
+    name,
+    value,
+    description: `About ${name}`,
+    updated_at: null,
+    updated_by: null,
+    ...over,
+  });
+  const SIXTEEN_NAMES = [
+    "redesign_shell",
+    "redesign_front_door",
+    "redesign_hearings",
+    "redesign_today",
+    "redesign_add_recording",
+    "redesign_new_hearing",
+    "redesign_manage",
+    "hearing_workspace",
+    "templates_redesign",
+    "hearing_records",
+    "union_roles",
+    "hearing_draft_routes",
+    "transcript_export",
+    "decision_tab",
+    "hearing_assistant",
+    "template_versioning",
+  ];
+  const all = (redesign: boolean) => [
+    f("dictation_enabled", true),
+    f("multi_day_hearings", false),
+    f("redesign", redesign, { description: "The redesign of BenchNotes." }),
+  ];
+  function serveAll(initial: FeatureFlag[]) {
+    let flags = initial;
+    request.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? "GET";
+      if (endpoint === "/admin/feature-flags") return { data: { flags } };
+      const put = /^\/admin\/feature-flags\/(.+)$/.exec(endpoint);
+      if (put && method === "PUT") {
+        const { value } = JSON.parse(String(options?.body));
+        flags = flags.map((x) => (x.name === put[1] ? { ...x, value } : x));
+        return { data: { flags } };
+      }
+      if (endpoint === "/flags") return { data: { dictation_enabled: true } };
+      throw new Error(`Unexpected ${method} ${endpoint}`);
+    });
+  }
+  const puts = () => request.mock.calls.filter(([, o]) => o?.method === "PUT");
+
+  it("puts a Redesign section first with the one switch, then Other feature flags with the rest under their keys", async () => {
+    serveAll(all(false));
+    render(<FeatureFlagsPanel />);
+    const heading = await screen.findByRole("heading", { level: 3, name: "Redesign" });
+    const list = screen.getByRole("list", { name: "Redesign" });
+    expect(heading.closest("section")?.contains(list)).toBe(true);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByRole("heading", { level: 4, name: NAME })).toBeTruthy();
+    expect(within(list).getByText("redesign")).toBeTruthy();
+    expect(within(list).getByText("The redesign of BenchNotes.")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: NAME }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: NAME }).className).toMatch(/\bh-6\b/);
+    expect(screen.getByRole("heading", { level: 3, name: "Other feature flags" })).toBeTruthy();
+    const others = screen.getByRole("list", { name: "Other feature flags" });
+    expect(within(others).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(others).getByRole("switch", { name: "dictation_enabled" })).toBeTruthy();
+  });
+
+  it("shows exactly one redesign switch and none of the 16 pieces", async () => {
+    serveAll(all(true));
+    render(<FeatureFlagsPanel />);
+    await screen.findByText("dictation_enabled");
+    expect(screen.getAllByRole("switch")).toHaveLength(3);
+    expect(screen.getAllByRole("switch", { name: /redesign/i })).toHaveLength(1);
+    for (const name of SIXTEEN_NAMES) expect(screen.queryByText(name)).toBeNull();
+    expect(screen.queryByText(/old version/i)).toBeNull();
+  });
+
+  it("is the one flat list it was when the API does not list the redesign switch", async () => {
+    serveAll([f("dictation_enabled", true), f("multi_day_hearings", false)]);
+    render(<FeatureFlagsPanel />);
+    await screen.findByText("multi_day_hearings");
+    expect(screen.queryByRole("heading", { name: "Redesign" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Other feature flags" })).toBeNull();
+    expect(screen.getAllByRole("list")).toHaveLength(1);
+  });
+
+  it("asks before turning it on, saying what it does to every user, and Cancel changes nothing", async () => {
+    const user = userEvent.setup();
+    serveAll(all(false));
+    render(<FeatureFlagsPanel />);
+    await user.click(await screen.findByRole("switch", { name: NAME }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(`Turn on “${NAME}”?`)).toBeTruthy();
+    expect(within(dialog).getByText(/every user in every jurisdiction: everyone gets the redesigned screens/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(puts()).toHaveLength(0);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("turned ON here: saves it, pins the new value, and reads the flags again; the gate around the page makes the move (redesign-switch-journey.test.tsx)", async () => {
+    const user = userEvent.setup();
+    serveAll(all(false));
+    render(<FeatureFlagsPanel />);
+    await user.click(await screen.findByRole("switch", { name: NAME }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(pinRedesign).toHaveBeenCalledWith(true));
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0][0]).toBe("/admin/feature-flags/redesign");
+    expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({ value: true });
+    expect(reload).toHaveBeenCalled();
+    // A second move from here would race the gate's.
+    expect(push).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("The redesign is now on. Everyone gets the redesigned screens.");
+  });
+
+  it("turned OFF here (the panel showed a stale state): stays and says so, with no move", async () => {
+    const user = userEvent.setup();
+    serveAll(all(true));
+    render(<FeatureFlagsPanel />);
+    await user.click(await screen.findByRole("switch", { name: NAME }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Nothing saved is deleted/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Turn off" }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "The redesign is now off. Everyone gets the app as it was before; nothing saved was deleted."
+      )
+    );
+    expect(pinRedesign).toHaveBeenCalledWith(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("on a failed save it stays put, pins nothing, goes nowhere and says why", async () => {
+    const user = userEvent.setup();
+    serveAll(all(false));
+    const base = request.getMockImplementation() as typeof apiClient.request;
+    request.mockImplementation(async (endpoint, options) =>
+      options?.method === "PUT" ? { error: "Needs feature_flags.manage", status: 403 } : base(endpoint, options)
+    );
+    render(<FeatureFlagsPanel />);
+    await user.click(await screen.findByRole("switch", { name: NAME }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Needs feature_flags.manage"));
+    expect(push).not.toHaveBeenCalled();
+    expect(pinRedesign).not.toHaveBeenCalled();
+    expect(takeFlash("/admin?tab=feature-flags")).toBeNull();
+    expect(screen.getByRole("switch", { name: NAME }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getAllByRole("status").some((s) => s.textContent === "Needs feature_flags.manage")).toBe(true);
+  });
+
+  it("another flag is switched as before, with its key in the message, and no confirm, pin or move", async () => {
+    const user = userEvent.setup();
+    serveAll(all(true));
+    render(<FeatureFlagsPanel />);
+    await user.click(await screen.findByRole("switch", { name: "dictation_enabled" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("dictation_enabled is now off"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(pinRedesign).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("shows the message left by the page that sent the person here (the redesign was turned off on Manage)", async () => {
+    setFlash(REDESIGN_OFF_ARRIVAL, "/admin?tab=feature-flags");
+    serveAll(all(false));
+    render(<FeatureFlagsPanel />);
+    await screen.findByText("dictation_enabled");
+    expect(screen.getAllByRole("status").some((s) => s.textContent === REDESIGN_OFF_ARRIVAL)).toBe(true);
+    expect(takeFlash("/admin?tab=feature-flags")).toBeNull();
   });
 });

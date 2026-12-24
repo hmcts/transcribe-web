@@ -7,7 +7,6 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TemplatesEditor } from "@/components/admin/templates-editor";
 import { apiClient } from "@/lib/api-client";
@@ -17,6 +16,7 @@ import type {
   TemplateContentList,
   TemplateField,
 } from "@/lib/templates-api";
+import { toast } from "@/lib/toast";
 
 // DIAAT-344: a SystemAdministrator uploads a jurisdiction's Word template, gets a
 // field for each of its fill-in boxes, and sets their labels, types, whether they are
@@ -25,7 +25,7 @@ import type {
 // DIAAT-346: before any judge sees it, they preview it with sample details and get the
 // document a judge would; a failed preview says what went wrong in plain words.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 
 const request = vi.mocked(apiClient.request);
@@ -645,13 +645,17 @@ describe("TemplatesEditor", () => {
     await user.click(
       within(fields).getByRole("combobox", { name: "Type of Reference" })
     );
-    await user.click(await screen.findByRole("option", { name: "From a list" }));
+    await user.click(
+      await screen.findByRole("option", { name: "From a list" })
+    );
     await user.click(
       within(fields).getByRole("combobox", {
         name: "Question whose items Reference prints",
       })
     );
-    await user.click(await screen.findByRole("option", { name: "Party1Title" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Party1Title" })
+    );
     await user.click(
       within(fields).getByRole("combobox", { name: "What Reference prints" })
     );
@@ -674,10 +678,14 @@ describe("TemplatesEditor", () => {
     const reference = within(fields)
       .getByRole("combobox", { name: "What Reference prints" })
       .closest("td") as HTMLElement;
-    await user.click(within(reference).getByLabelText("Text before it (optional)"));
+    await user.click(
+      within(reference).getByLabelText("Text before it (optional)")
+    );
     await user.paste("The hearing:");
     await user.click(
-      within(reference).getByLabelText("When nothing is chosen, print (optional)")
+      within(reference).getByLabelText(
+        "When nothing is chosen, print (optional)"
+      )
     );
     await user.paste("No hearing.");
     await user.click(within(fields).getByRole("button", { name: "Save" }));
@@ -788,7 +796,10 @@ describe("TemplatesEditor", () => {
 
     await waitFor(() => expect(puts()).toHaveLength(1));
     const saved = puts()[0].fields[1];
-    expect(saved).toMatchObject({ type: "dropdown", options: ["Claimant", "Respondent"] });
+    expect(saved).toMatchObject({
+      type: "dropdown",
+      options: ["Claimant", "Respondent"],
+    });
     expect(saved).not.toHaveProperty("content_list");
     expect(saved).not.toHaveProperty("text_before");
   });
@@ -844,7 +855,9 @@ describe("TemplatesEditor", () => {
 
     // A short text has no options: no Other.
     expect(
-      within(fields).queryByRole("checkbox", { name: "Offer “Other” for Reference" })
+      within(fields).queryByRole("checkbox", {
+        name: "Offer “Other” for Reference",
+      })
     ).toBeNull();
     await user.click(
       within(fields).getByRole("checkbox", {
@@ -854,12 +867,14 @@ describe("TemplatesEditor", () => {
     await user.click(within(fields).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
     const saved = puts()[0].fields;
-    expect(saved.find((f: { tag: string }) => f.tag === "Party1Title")).toMatchObject({
+    expect(
+      saved.find((f: { tag: string }) => f.tag === "Party1Title")
+    ).toMatchObject({
       other: true,
     });
-    expect(saved.find((f: { tag: string }) => f.tag === "Reference")).not.toHaveProperty(
-      "other"
-    );
+    expect(
+      saved.find((f: { tag: string }) => f.tag === "Reference")
+    ).not.toHaveProperty("other");
   });
 
   it("shows a hidden title again when the box is unticked (DIAAT-438)", async () => {
@@ -950,7 +965,9 @@ describe("TemplatesEditor", () => {
       })
     );
     await user.click(
-      await screen.findByRole("option", { name: "When Party1Title is answered" })
+      await screen.findByRole("option", {
+        name: "When Party1Title is answered",
+      })
     );
     await user.click(
       within(fields).getByRole("combobox", {
@@ -998,7 +1015,13 @@ describe("TemplatesEditor", () => {
         ),
         fields: UPLOADED.fields.map((f) =>
           f.tag === "Party1Title"
-            ? { ...f, tag: "always", label: "Agreed", type: "yes_no", options: [] }
+            ? {
+                ...f,
+                tag: "always",
+                label: "Agreed",
+                type: "yes_no",
+                options: [],
+              }
             : f
         ),
       },
@@ -1177,7 +1200,9 @@ describe("TemplatesEditor", () => {
         name: "Add an answer or value to paragraph 1 of Reference",
       })
     );
-    await user.click(await screen.findByRole("option", { name: "Today's date" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Today's date" })
+    );
     expect(text.value).toBe("{{RepName}}{{Today}}, Counsel");
     await user.click(within(fields).getByRole("button", { name: "Save" }));
 
@@ -1504,7 +1529,10 @@ describe("TemplatesEditor", () => {
     let loaded: () => void = () => undefined;
     request.mockImplementation(
       async (endpoint: string, options?: RequestInit) => {
-        if (endpoint === "/admin/jurisdictions/ET/templates" && !options?.method)
+        if (
+          endpoint === "/admin/jurisdictions/ET/templates" &&
+          !options?.method
+        )
           await new Promise<void>((resolve) => (loaded = resolve));
         return fake?.(endpoint, options) as ReturnType<
           typeof apiClient.request
