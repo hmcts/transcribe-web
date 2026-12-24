@@ -2,8 +2,7 @@
 
 import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
 import React from "react";
-import { toast } from "sonner";
-import type { IacSectionedTranscript } from "@/components/audio/dictation/types";
+import { useTranscriptPreview } from "@/components/hearings/use-transcript-preview";
 import { MeetingsDataTable } from "@/components/meetings-table/data-table";
 import { TranscriptSheet } from "@/components/meetings-table/transcript-sheet";
 import {
@@ -33,71 +32,36 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { track } from "@/lib/analytics";
-import { apiClient } from "@/lib/api-client";
 import {
   addTagToTranscription,
-  getTranscriptionJobs,
   removeTagFromTranscription,
 } from "@/lib/database";
 import { downloadTranscriptDocument } from "@/lib/download";
+import { toast } from "@/lib/toast";
 import { DEFAULT_MEETING_TITLE } from "@/lib/utils";
-import { useTranscripts } from "@/providers/transcripts";
-import type { DialogueEntry } from "@/src/api/generated";
-import type { TranscriptionMetadata } from "@/src/api/generated/models/TranscriptionMetadata";
 import { useWording } from "@/providers/jurisdiction";
+import { useTranscripts } from "@/providers/transcripts";
+import type { TranscriptionMetadata } from "@/src/api/generated/models/TranscriptionMetadata";
 
 interface MeetingsListProps {
   isLoading: boolean;
   meetings: TranscriptionMetadata[];
 }
 
-interface TranscriptViewerResponse {
-  messages: IacSectionedTranscript;
-  appellantName?: string | null;
-}
-
-const EMPTY_SECTIONED_TRANSCRIPT: IacSectionedTranscript = {
-  background: [],
-  evidence: [],
-  facts: [],
+// The old list reports a failed preview through a toast and leaves the sheet's
+// usual "No saved transcript was found." line, as it always did.
+const reportPreviewLoadError = (message: string) => {
+  toast.error(message);
 };
-
-const buildFallbackTranscript = (
-  entries: DialogueEntry[]
-): IacSectionedTranscript => ({
-  background: entries.map((entry) => {
-    const timestampMs =
-      typeof entry.start_time === "number"
-        ? Math.round(entry.start_time * 1000)
-        : undefined;
-
-    return {
-      speaker: entry.speaker,
-      text: entry.text,
-      timestamp:
-        timestampMs && timestampMs > 0
-          ? format(new Date(timestampMs), "p")
-          : "",
-      timestampMs,
-    };
-  }),
-  evidence: [],
-  facts: [],
-});
 
 function MeetingsList({ isLoading, meetings }: MeetingsListProps) {
   const wording = useWording();
   const { deleteTranscription, renameTranscription, refreshMetadata } =
     useTranscripts();
 
-  const [meetingToPreview, setMeetingToPreview] =
-    React.useState<MeetingRow | null>(null);
-  const [previewTranscript, setPreviewTranscript] =
-    React.useState<IacSectionedTranscript>(EMPTY_SECTIONED_TRANSCRIPT);
-  const [previewAppellantName, setPreviewAppellantName] = React.useState<
-    string | null
-  >(null);
-  const [isPreviewLoading, setIsPreviewLoading] = React.useState(false);
+  const { openMeeting: handleOpenMeeting, sheetProps } = useTranscriptPreview({
+    onLoadError: reportPreviewLoadError,
+  });
   const [meetingToDelete, setMeetingToDelete] =
     React.useState<MeetingRow | null>(null);
   const [meetingToRename, setMeetingToRename] =
@@ -165,68 +129,6 @@ function MeetingsList({ isLoading, meetings }: MeetingsListProps) {
         };
       }),
     [visibleMeetings, formatExactDate, formatReadableDate]
-  );
-
-  const extractAppellantNameFromTitle = React.useCallback((title: string) => {
-    const [appellantName] = title.split(/\s+v\s+/i);
-    return appellantName?.trim() || null;
-  }, []);
-
-  const handleOpenMeeting = React.useCallback(
-    async (meeting: MeetingRow) => {
-      track("opened_existing_transcript", {
-        transcriptId: meeting.id,
-      });
-
-      setMeetingToPreview(meeting);
-      setPreviewTranscript(EMPTY_SECTIONED_TRANSCRIPT);
-      setPreviewAppellantName(extractAppellantNameFromTitle(meeting.title));
-      setIsPreviewLoading(true);
-
-      try {
-        const sectionedTranscriptResponse = await apiClient.request<
-          IacSectionedTranscript | TranscriptViewerResponse
-        >(`/transcriptions/${meeting.id}/sectioned-transcript`);
-
-        if (sectionedTranscriptResponse.data) {
-          if ("messages" in sectionedTranscriptResponse.data) {
-            setPreviewTranscript(sectionedTranscriptResponse.data.messages);
-            setPreviewAppellantName(
-              sectionedTranscriptResponse.data.appellantName ??
-                extractAppellantNameFromTitle(meeting.title)
-            );
-          } else {
-            setPreviewTranscript(sectionedTranscriptResponse.data);
-          }
-          return;
-        }
-
-        const jobs = await getTranscriptionJobs(meeting.id);
-        const latestJob = [...jobs]
-          .filter((job) => job.dialogue_entries.length > 0)
-          .sort((a, b) => {
-            const aTime = a.created_datetime
-              ? new Date(a.created_datetime).getTime()
-              : 0;
-            const bTime = b.created_datetime
-              ? new Date(b.created_datetime).getTime()
-              : 0;
-            return bTime - aTime;
-          })[0];
-
-        setPreviewTranscript(
-          buildFallbackTranscript(latestJob?.dialogue_entries ?? [])
-        );
-      } catch (error) {
-        console.error("Error loading saved transcript:", error);
-        toast.error("Failed to load saved transcript");
-        setPreviewTranscript(EMPTY_SECTIONED_TRANSCRIPT);
-        setPreviewAppellantName(extractAppellantNameFromTitle(meeting.title));
-      } finally {
-        setIsPreviewLoading(false);
-      }
-    },
-    [extractAppellantNameFromTitle]
   );
 
   const deleteMeetings = React.useCallback(
@@ -381,21 +283,7 @@ function MeetingsList({ isLoading, meetings }: MeetingsListProps) {
 
   return (
     <>
-      <TranscriptSheet
-        meeting={meetingToPreview}
-        transcript={previewTranscript}
-        appellantName={previewAppellantName}
-        isLoading={isPreviewLoading}
-        open={Boolean(meetingToPreview)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setMeetingToPreview(null);
-            setPreviewTranscript(EMPTY_SECTIONED_TRANSCRIPT);
-            setPreviewAppellantName(null);
-            setIsPreviewLoading(false);
-          }
-        }}
-      />
+      <TranscriptSheet {...sheetProps} />
 
       <div className="mb-4">
         <h2 className="text-2xl font-semibold text-foreground">
