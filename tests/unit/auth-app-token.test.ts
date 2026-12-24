@@ -15,7 +15,9 @@ const oidc = vi.hoisted(() => ({
   calculatePKCECodeChallenge: vi.fn(async () => "challenge-1"),
   randomState: vi.fn(() => "state-1"),
   randomNonce: vi.fn(() => "nonce-1"),
-  buildAuthorizationUrl: vi.fn(() => new URL("https://login.example/authorize")),
+  buildAuthorizationUrl: vi.fn(
+    () => new URL("https://login.example/authorize")
+  ),
   buildEndSessionUrl: vi.fn(() => new URL("https://login.example/logout")),
   allowInsecureRequests: vi.fn(),
 }));
@@ -24,8 +26,14 @@ vi.mock("openid-client", () => oidc);
 const API = "http://api.internal";
 const api = vi.fn();
 
-type Pair = { jurisdiction: { code: string; name: string } | null; role: string };
-const ET: Pair = { jurisdiction: { code: "ET", name: "Employment Tribunal" }, role: "Judge" };
+type Pair = {
+  jurisdiction: { code: string; name: string } | null;
+  role: string;
+};
+const ET: Pair = {
+  jurisdiction: { code: "ET", name: "Employment Tribunal" },
+  role: "Judge",
+};
 
 function me(active: Pair | null, status = active ? "ready" : "choose") {
   return {
@@ -52,7 +60,15 @@ const json = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
-function req(path: string, cookies: Record<string, string> = {}, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) {
+function req(
+  path: string,
+  cookies: Record<string, string> = {},
+  init: {
+    method?: string;
+    body?: string;
+    headers?: Record<string, string>;
+  } = {}
+) {
   const cookie = Object.entries(cookies)
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
@@ -81,7 +97,8 @@ async function stored(id = "sess-1") {
   return (await import("@/lib/auth/session-store")).readSession(id);
 }
 
-const headersOf = (call: unknown[]) => new Headers((call[1] as RequestInit).headers);
+const headersOf = (call: unknown[]) =>
+  new Headers((call[1] as RequestInit).headers);
 
 beforeEach(async () => {
   api.mockReset();
@@ -105,7 +122,9 @@ describe("what the API is sent", () => {
   it("is the BenchNotes token, never the Entra token", async () => {
     await seed();
     const { GET } = await import("@/app/auth/forward/route");
-    const res = await GET(req("/auth/forward", { transcribe_session: "sess-1" }));
+    const res = await GET(
+      req("/auth/forward", { transcribe_session: "sess-1" })
+    );
 
     expect(res.headers.get("authorization")).toBe("Bearer app-token-1");
     expect(res.headers.get("authorization")).not.toContain("entra-id-token");
@@ -114,7 +133,9 @@ describe("what the API is sent", () => {
 
   it("is the same for the recording route handlers", async () => {
     await seed();
-    const { getBackendAuthContext } = await import("@/lib/recording/auth-utils");
+    const { getBackendAuthContext } = await import(
+      "@/lib/recording/auth-utils"
+    );
     const ctx = await getBackendAuthContext({
       headers: new Headers({
         cookie: "transcribe_session=sess-1",
@@ -123,7 +144,11 @@ describe("what the API is sent", () => {
       }),
     });
 
-    expect(ctx).toEqual({ bearerToken: "app-token-1", jurisdiction: "ET", role: "Judge" });
+    expect(ctx).toEqual({
+      bearerToken: "app-token-1",
+      jurisdiction: "ET",
+      role: "Judge",
+    });
   });
 });
 
@@ -143,7 +168,9 @@ describe("minting at sign-in", () => {
     });
     const { GET } = await import("@/app/auth/callback/route");
     return GET(
-      req("/auth/callback?code=abc&state=state-1", { transcribe_login_state: "state-1" })
+      req("/auth/callback?code=abc&state=state-1", {
+        transcribe_login_state: "state-1",
+      })
     );
   }
 
@@ -154,7 +181,9 @@ describe("minting at sign-in", () => {
     expect(res.status).toBe(307);
     expect(api.mock.calls[0][0]).toBe(`${API}/api/auth/session`);
     expect((api.mock.calls[0][1] as RequestInit).method).toBe("POST");
-    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe("Bearer entra-id-token");
+    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe(
+      "Bearer entra-id-token"
+    );
     expect(headersOf(api.mock.calls[0]).get("x-requested-context")).toBeNull();
     const session = await stored(res.cookies.get("transcribe_session")?.value);
     expect(session?.appToken).toBe("app-token-9");
@@ -211,7 +240,12 @@ describe("minting again near expiry", () => {
       context: { jurisdiction: null, role: "JurisdictionSuperAdministrator" },
     });
     api.mockResolvedValue(
-      json(tokenBody("app-token-2", { jurisdiction: null, role: "JurisdictionSuperAdministrator" }))
+      json(
+        tokenBody("app-token-2", {
+          jurisdiction: null,
+          role: "JurisdictionSuperAdministrator",
+        })
+      )
     );
     const { bearerForSession } = await import("@/lib/auth/session");
     await bearerForSession("sess-1");
@@ -247,13 +281,20 @@ describe("minting again near expiry", () => {
     oidc.refreshTokenGrant.mockResolvedValue({
       id_token: "entra-id-token-2",
       refresh_token: "refresh-2",
-      claims: () => ({ oid: "oid-1", name: "A", email: "a@localhost.test", exp: Math.floor(Date.now() / 1000) + 3600 }),
+      claims: () => ({
+        oid: "oid-1",
+        name: "A",
+        email: "a@localhost.test",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }),
     });
     api.mockResolvedValue(json(tokenBody("app-token-2", ET)));
     const { bearerForSession } = await import("@/lib/auth/session");
     await bearerForSession("sess-1");
 
-    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe("Bearer entra-id-token-2");
+    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe(
+      "Bearer entra-id-token-2"
+    );
   });
 
   it("keeps the chosen context and the BenchNotes token when Entra refreshes the ID token", async () => {
@@ -267,7 +308,12 @@ describe("minting again near expiry", () => {
     oidc.refreshTokenGrant.mockResolvedValue({
       id_token: "entra-id-token-2",
       refresh_token: "refresh-2",
-      claims: () => ({ oid: "oid-1", name: "A", email: "a@localhost.test", exp: Math.floor(Date.now() / 1000) + 3600 }),
+      claims: () => ({
+        oid: "oid-1",
+        name: "A",
+        email: "a@localhost.test",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }),
     });
     const { getActiveSession } = await import("@/lib/auth/session");
 
@@ -275,7 +321,10 @@ describe("minting again near expiry", () => {
 
     const session = await stored();
     expect(session?.idToken).toBe("entra-id-token-2");
-    expect(session?.context).toEqual({ jurisdiction: "IAC", role: "JurisdictionAdministrator" });
+    expect(session?.context).toEqual({
+      jurisdiction: "IAC",
+      role: "JurisdictionAdministrator",
+    });
     expect(session?.appToken).toBe("app-token-1");
     expect(api).not.toHaveBeenCalled(); // still plenty of life on the BenchNotes token
 
@@ -286,13 +335,17 @@ describe("minting again near expiry", () => {
     });
     api.mockResolvedValue(json(tokenBody("app-token-2", ET)));
     await getActiveSession("sess-1");
-    expect(headersOf(api.mock.calls[0]).get("x-requested-context")).toBe("IAC:JurisdictionAdministrator");
+    expect(headersOf(api.mock.calls[0]).get("x-requested-context")).toBe(
+      "IAC:JurisdictionAdministrator"
+    );
   });
 
   it("does not undo a context switch made while a slower re-mint was in flight", async () => {
     await seed({ appTokenExpiresAt: Date.now() + 30_000 }); // context ET:Judge, due for a re-mint
     let release!: (response: Response) => void;
-    api.mockReturnValueOnce(new Promise<Response>((resolve) => (release = resolve)));
+    api.mockReturnValueOnce(
+      new Promise<Response>((resolve) => (release = resolve))
+    );
     const { getActiveSession } = await import("@/lib/auth/session");
 
     const slow = getActiveSession("sess-1"); // starts from context ET:Judge ...
@@ -308,7 +361,10 @@ describe("minting again near expiry", () => {
     const result = await slow;
 
     const session = await stored();
-    expect(session?.context).toEqual({ jurisdiction: "IAC", role: "JurisdictionAdministrator" });
+    expect(session?.context).toEqual({
+      jurisdiction: "IAC",
+      role: "JurisdictionAdministrator",
+    });
     expect(session?.appToken).toBe("app-token-switched");
     expect(result?.appToken).toBe("app-token-switched");
   });
@@ -316,7 +372,9 @@ describe("minting again near expiry", () => {
   it("does not bring back a session that was signed out while a re-mint was in flight", async () => {
     await seed({ appTokenExpiresAt: Date.now() + 30_000 });
     let release!: (response: Response) => void;
-    api.mockReturnValueOnce(new Promise<Response>((resolve) => (release = resolve)));
+    api.mockReturnValueOnce(
+      new Promise<Response>((resolve) => (release = resolve))
+    );
     const { getActiveSession } = await import("@/lib/auth/session");
     const { deleteSession } = await import("@/lib/auth/session-store");
 
@@ -347,12 +405,16 @@ describe("minting again near expiry", () => {
     expect(api).toHaveBeenCalledTimes(1);
   });
 
-  it.each([401, 403])("ends the session when the API answers %s, as for an ID token it refuses", async (status) => {
+  it.each([
+    401, 403,
+  ])("ends the session when the API answers %s, as for an ID token it refuses", async (status) => {
     await seed({ appTokenExpiresAt: Date.now() + 1_000 });
     api.mockResolvedValue(json({ detail: { code: "x" } }, status));
     const { GET } = await import("@/app/auth/forward/route");
 
-    const res = await GET(req("/auth/forward", { transcribe_session: "sess-1" }));
+    const res = await GET(
+      req("/auth/forward", { transcribe_session: "sess-1" })
+    );
 
     expect(res.status).toBe(401);
     expect(res.headers.get("authorization")).toBeNull();
@@ -378,7 +440,11 @@ describe("minting again near expiry", () => {
   });
 
   it("mints for a session saved before there was a BenchNotes token", async () => {
-    await seed({ appToken: undefined, appTokenExpiresAt: undefined, context: undefined });
+    await seed({
+      appToken: undefined,
+      appTokenExpiresAt: undefined,
+      context: undefined,
+    });
     api.mockResolvedValue(json(tokenBody("app-token-2", null)));
     const { bearerForSession } = await import("@/lib/auth/session");
 
@@ -387,7 +453,10 @@ describe("minting again near expiry", () => {
 });
 
 describe("POST /auth/context", () => {
-  const post = (body: unknown, cookies: Record<string, string> = { transcribe_session: "sess-1" }) =>
+  const post = (
+    body: unknown,
+    cookies: Record<string, string> = { transcribe_session: "sess-1" }
+  ) =>
     req("/auth/context", cookies, {
       method: "POST",
       body: JSON.stringify(body),
@@ -403,8 +472,12 @@ describe("POST /auth/context", () => {
 
     expect(api.mock.calls[0][0]).toBe(`${API}/api/me/context`);
     expect((api.mock.calls[0][1] as RequestInit).method).toBe("PUT");
-    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe("Bearer app-token-1");
-    expect(JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))).toEqual({
+    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe(
+      "Bearer app-token-1"
+    );
+    expect(
+      JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))
+    ).toEqual({
       jurisdiction: "ET",
       role: "Judge",
     });
@@ -418,25 +491,31 @@ describe("POST /auth/context", () => {
     expect(session?.context).toEqual({ jurisdiction: "ET", role: "Judge" });
   });
 
-  it.each([["null", "null"], ["a number", "5"], ["an array", "[]"], ["no body", ""]])(
-    "is a 400, not a 500, for %s as the body",
-    async (_name, raw) => {
-      await seed({ context: null });
-      const { POST } = await import("@/app/auth/context/route");
+  it.each([
+    ["null", "null"],
+    ["a number", "5"],
+    ["an array", "[]"],
+    ["no body", ""],
+  ])("is a 400, not a 500, for %s as the body", async (_name, raw) => {
+    await seed({ context: null });
+    const { POST } = await import("@/app/auth/context/route");
 
-      const res = await POST(
-        req("/auth/context", { transcribe_session: "sess-1" }, {
+    const res = await POST(
+      req(
+        "/auth/context",
+        { transcribe_session: "sess-1" },
+        {
           method: "POST",
           body: raw || undefined,
           headers: { "Content-Type": "application/json" },
-        })
-      );
+        }
+      )
+    );
 
-      expect(res.status).toBe(400);
-      expect((await res.json()).detail.code).toBe("invalid_context");
-      expect(api).not.toHaveBeenCalled();
-    }
-  );
+    expect(res.status).toBe(400);
+    expect((await res.json()).detail.code).toBe("invalid_context");
+    expect(api).not.toHaveBeenCalled();
+  });
 
   it("chooses a global role, which has no jurisdiction", async () => {
     await seed({ context: null });
@@ -444,9 +523,13 @@ describe("POST /auth/context", () => {
     api.mockResolvedValue(json(tokenBody("app-token-ctx", pair)));
     const { POST } = await import("@/app/auth/context/route");
 
-    await POST(post({ jurisdiction: null, role: "JurisdictionSuperAdministrator" }));
+    await POST(
+      post({ jurisdiction: null, role: "JurisdictionSuperAdministrator" })
+    );
 
-    expect(JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))).toEqual({
+    expect(
+      JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))
+    ).toEqual({
       jurisdiction: null,
       role: "JurisdictionSuperAdministrator",
     });
@@ -456,10 +539,78 @@ describe("POST /auth/context", () => {
     });
   });
 
+  // DIAAT-555 (D1, shell-28-union-roles-web): a jurisdiction chosen with no role.
+  it("with union_roles: true forwards the jurisdiction alone, and never a role", async () => {
+    await seed({ context: null });
+    api.mockResolvedValue(json(tokenBody("app-token-ctx", ET)));
+    const { POST } = await import("@/app/auth/context/route");
+
+    const res = await POST(post({ jurisdiction: "ET", union_roles: true }));
+
+    expect(res.status).toBe(200);
+    expect(
+      JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))
+    ).toEqual({
+      jurisdiction: "ET",
+    });
+  });
+
+  it("with union_roles: true drops a role that came with the jurisdiction", async () => {
+    await seed({ context: null });
+    api.mockResolvedValue(json(tokenBody("app-token-ctx", ET)));
+    const { POST } = await import("@/app/auth/context/route");
+
+    await POST(post({ jurisdiction: "ET", role: "Judge", union_roles: true }));
+
+    expect(
+      JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))
+    ).toEqual({
+      jurisdiction: "ET",
+    });
+  });
+
+  it.each([
+    [{ jurisdiction: null, union_roles: true }],
+    [{ jurisdiction: "", union_roles: true }],
+    [{ jurisdiction: "ET", union_roles: "yes" }],
+    [{ jurisdiction: "ET", role: 5, union_roles: true }],
+  ])("is still 400 for %j: the role is left out only for a named jurisdiction, by the union", async (body) => {
+    await seed();
+    const { POST } = await import("@/app/auth/context/route");
+
+    expect((await POST(post(body))).status).toBe(400);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("with union_roles: true still sends the role for the global roles (null jurisdiction)", async () => {
+    await seed({ context: null });
+    const pair = { jurisdiction: null, role: "JurisdictionSuperAdministrator" };
+    api.mockResolvedValue(json(tokenBody("app-token-ctx", pair)));
+    const { POST } = await import("@/app/auth/context/route");
+
+    await POST(
+      post({
+        jurisdiction: null,
+        role: "JurisdictionSuperAdministrator",
+        union_roles: true,
+      })
+    );
+
+    expect(
+      JSON.parse(String((api.mock.calls[0][1] as RequestInit).body))
+    ).toEqual({
+      jurisdiction: null,
+      role: "JurisdictionSuperAdministrator",
+    });
+  });
+
   it("passes the API's refusal on and changes nothing", async () => {
     await seed();
     api.mockResolvedValue(
-      json({ detail: { code: "context_not_available", message: "Not yours" } }, 403)
+      json(
+        { detail: { code: "context_not_available", message: "Not yours" } },
+        403
+      )
     );
     const { POST } = await import("@/app/auth/context/route");
 
@@ -477,13 +628,17 @@ describe("POST /auth/context", () => {
     api.mockRejectedValue(new Error("down"));
     const { POST } = await import("@/app/auth/context/route");
 
-    expect((await POST(post({ jurisdiction: "ET", role: "Judge" }))).status).toBe(502);
+    expect(
+      (await POST(post({ jurisdiction: "ET", role: "Judge" }))).status
+    ).toBe(502);
   });
 
   it("is 401 without a session, and calls nothing", async () => {
     const { POST } = await import("@/app/auth/context/route");
 
-    expect((await POST(post({ jurisdiction: "ET", role: "Judge" }, {}))).status).toBe(401);
+    expect(
+      (await POST(post({ jurisdiction: "ET", role: "Judge" }, {}))).status
+    ).toBe(401);
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -506,13 +661,20 @@ describe("POST /auth/context", () => {
 
 describe("a context change whose token chain has ended (API sess_exp)", () => {
   const post = (body: unknown) =>
-    req("/auth/context", { transcribe_session: "sess-1" }, {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-    });
+    req(
+      "/auth/context",
+      { transcribe_session: "sess-1" },
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }
+    );
   const expired = () =>
-    json({ detail: { code: "invalid_token", message: "The token has expired." } }, 401);
+    json(
+      { detail: { code: "invalid_token", message: "The token has expired." } },
+      401
+    );
 
   it("mints again from Entra, keeping the context, and repeats the call once: the user is not bounced", async () => {
     await seed();
@@ -533,11 +695,15 @@ describe("a context change whose token chain has ended (API sess_exp)", () => {
     const mint = headersOf(api.mock.calls[1]);
     expect(mint.get("authorization")).toBe("Bearer entra-id-token");
     expect(mint.get("x-requested-context")).toBe("ET:Judge");
-    expect(headersOf(api.mock.calls[2]).get("authorization")).toBe("Bearer app-token-remint");
+    expect(headersOf(api.mock.calls[2]).get("authorization")).toBe(
+      "Bearer app-token-remint"
+    );
     const session = await stored();
     expect(session?.appToken).toBe("app-token-ctx");
     // The bounded expiry the API gave is the one kept.
-    expect((session?.appTokenExpiresAt ?? 0) - Date.now()).toBeLessThan(121_000);
+    expect((session?.appTokenExpiresAt ?? 0) - Date.now()).toBeLessThan(
+      121_000
+    );
     expect(await res.text()).not.toContain("app-token");
   });
 
@@ -549,9 +715,16 @@ describe("a context change whose token chain has ended (API sess_exp)", () => {
       .mockResolvedValueOnce(json(tokenBody("app-token-left", ET)));
     const { DELETE } = await import("@/app/auth/jurisdictions/[code]/route");
 
-    const res = await DELETE(req("/auth/jurisdictions/IAC", { transcribe_session: "sess-1" }, { method: "DELETE" }), {
-      params: Promise.resolve({ code: "IAC" }),
-    });
+    const res = await DELETE(
+      req(
+        "/auth/jurisdictions/IAC",
+        { transcribe_session: "sess-1" },
+        { method: "DELETE" }
+      ),
+      {
+        params: Promise.resolve({ code: "IAC" }),
+      }
+    );
 
     expect(res.status).toBe(200);
     expect(api).toHaveBeenCalledTimes(3);
@@ -574,10 +747,17 @@ describe("a context change whose token chain has ended (API sess_exp)", () => {
 
   it("is not retried for a refusal that is not a 401", async () => {
     await seed();
-    api.mockResolvedValueOnce(json({ detail: { code: "context_not_available", message: "Not yours" } }, 403));
+    api.mockResolvedValueOnce(
+      json(
+        { detail: { code: "context_not_available", message: "Not yours" } },
+        403
+      )
+    );
     const { POST } = await import("@/app/auth/context/route");
 
-    expect((await POST(post({ jurisdiction: "IAC", role: "Judge" }))).status).toBe(403);
+    expect(
+      (await POST(post({ jurisdiction: "IAC", role: "Judge" }))).status
+    ).toBe(403);
     expect(api).toHaveBeenCalledTimes(1);
   });
 });
@@ -589,7 +769,11 @@ describe("DELETE /auth/jurisdictions/{code}", () => {
     const { DELETE } = await import("@/app/auth/jurisdictions/[code]/route");
 
     const res = await DELETE(
-      req("/auth/jurisdictions/ET", { transcribe_session: "sess-1" }, { method: "DELETE" }),
+      req(
+        "/auth/jurisdictions/ET",
+        { transcribe_session: "sess-1" },
+        { method: "DELETE" }
+      ),
       { params: Promise.resolve({ code: "ET" }) }
     );
 
@@ -604,9 +788,12 @@ describe("DELETE /auth/jurisdictions/{code}", () => {
 
   it("is 401 without a session", async () => {
     const { DELETE } = await import("@/app/auth/jurisdictions/[code]/route");
-    const res = await DELETE(req("/auth/jurisdictions/ET", {}, { method: "DELETE" }), {
-      params: Promise.resolve({ code: "ET" }),
-    });
+    const res = await DELETE(
+      req("/auth/jurisdictions/ET", {}, { method: "DELETE" }),
+      {
+        params: Promise.resolve({ code: "ET" }),
+      }
+    );
     expect(res.status).toBe(401);
   });
 });
@@ -617,17 +804,25 @@ describe("POST /auth/session", () => {
     api.mockResolvedValue(json(tokenBody("app-token-now", ET)));
     const { POST } = await import("@/app/auth/session/route");
 
-    const res = await POST(req("/auth/session", { transcribe_session: "sess-1" }, { method: "POST" }));
+    const res = await POST(
+      req("/auth/session", { transcribe_session: "sess-1" }, { method: "POST" })
+    );
 
-    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe("Bearer entra-id-token");
-    expect(headersOf(api.mock.calls[0]).get("x-requested-context")).toBe("ET:Judge");
+    expect(headersOf(api.mock.calls[0]).get("authorization")).toBe(
+      "Bearer entra-id-token"
+    );
+    expect(headersOf(api.mock.calls[0]).get("x-requested-context")).toBe(
+      "ET:Judge"
+    );
     expect(await res.text()).not.toContain("app-token-now");
     expect((await stored())?.appToken).toBe("app-token-now");
   });
 
   it("is 401 without a session", async () => {
     const { POST } = await import("@/app/auth/session/route");
-    expect((await POST(req("/auth/session", {}, { method: "POST" }))).status).toBe(401);
+    expect(
+      (await POST(req("/auth/session", {}, { method: "POST" }))).status
+    ).toBe(401);
   });
 });
 
@@ -641,8 +836,15 @@ describe("the browser cannot reach the routes that return the token", () => {
     expect(refusal).toBeGreaterThan(-1);
     // Before the catch-all for the API, or it would never apply.
     expect(refusal).toBeLessThan(backend);
-    const block = caddy.slice(refusal, caddy.indexOf("}", caddy.indexOf("handle @token_routes")));
-    for (const path of ["/api/auth/session", "/api/me/context", "/api/me/jurisdictions/*"]) {
+    const block = caddy.slice(
+      refusal,
+      caddy.indexOf("}", caddy.indexOf("handle @token_routes"))
+    );
+    for (const path of [
+      "/api/auth/session",
+      "/api/me/context",
+      "/api/me/jurisdictions/*",
+    ]) {
       expect(block).toContain(path);
     }
     expect(block).toContain("respond 404");

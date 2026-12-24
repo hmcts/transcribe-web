@@ -1,9 +1,9 @@
 "use client";
 
 import { Download, FileText } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { downloadTranscriptDocument } from "@/lib/download";
+import { toast } from "@/lib/toast";
 
 interface HearingSubmissionData {
   document_download_url?: string;

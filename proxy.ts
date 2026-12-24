@@ -6,8 +6,10 @@ import {
   DICTATION_BASE_PATH,
   DICTATION_UPLOAD_PATH,
   isPathActive,
-  SPEECH_DEMO_PATH,
+  WORKSPACE_CURRENT_PATH,
 } from "@/lib/navigation";
+import { isPublicContentPage } from "@/lib/public-pages";
+import { redirectFor } from "@/lib/routes/redirects";
 
 /**
  * Next.js 16 proxy — runs on every non-static request except the recording
@@ -17,8 +19,17 @@ import {
  * Responsibilities:
  *  1. Generate a per-response CSP nonce and forward it to Server Components via
  *     the x-nonce request header (used for the next-themes inline script).
- *  2. Send anyone without a session to the login (/auth/login).
- *  3. Send Dictation pages home when the feature is switched off (DIAAT-366):
+ *  2. Send anyone without a session to the login (/auth/login), except for
+ *     the pages that open before sign-in (lib/public-pages.ts, D26): those
+ *     pass, and when login is on and there is no session they are marked
+ *     `x-signed-out: 1` so the root layout renders no provider that calls the
+ *     API (the shared client sends any 401 to sign-in).
+ *  3. Send a retired address to its replacement with a 307 (lib/routes/redirects.ts,
+ *     DIAAT-553): only the rows with no flag. A 307, not a 301 or 308: browsers
+ *     cache those, which would defeat a rollback. Switching to 308 after cutover
+ *     is a person's call. After the login gate, so a signed-out visitor signs in
+ *     and `returnTo` brings them back to the old address, which then redirects.
+ *  4. Send Dictation pages home when the feature is switched off (DIAAT-366):
  *     by the runtime flag (`GET /api/flags`, DIAAT-392), else the deploy-time
  *     NEXT_PUBLIC_DICTATION_ENABLED when the flag cannot be read.
  *
@@ -29,6 +40,10 @@ import {
 // Kept in step with lib/auth/session.ts. Duplicated rather than imported:
 // that module is server-only and pulls in Redis and the OIDC client.
 const SESSION_COOKIE = "transcribe_session";
+
+// Request header from this proxy to the root layout (app/layout.tsx): "1" on a
+// page open before sign-in when the visitor has no session.
+const SIGNED_OUT_HEADER = "x-signed-out";
 
 // Paths reachable without a session. Mirrors what courtstranscribe excluded
 // from Easy Auth (static assets, health), plus the login routes themselves.
@@ -106,6 +121,8 @@ export async function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // Set only below, by this proxy: never trust one a client sent.
+  requestHeaders.delete(SIGNED_OUT_HEADER);
 
   // ── 2. Login gate ─────────────────────────────────────────────────────────
   //
@@ -117,7 +134,18 @@ export async function proxy(request: NextRequest) {
   // preview environments; a preview (PREVIEW_USER_SIGN_IN) signs the API's
   // preview user in instead of sending anyone to Entra.
   const loginOn = process.env.AUTH_ENABLED === "true";
-  if ((loginOn || isPreviewSignInEnabled()) && !isPublicPath(pathname)) {
+  const loginGateOn = loginOn || isPreviewSignInEnabled();
+  const publicContentPage = isPublicContentPage(pathname);
+  if (
+    loginGateOn &&
+    publicContentPage &&
+    !request.cookies.get(SESSION_COOKIE)
+  ) {
+    // With login off (local development) this is never set: the persona flow
+    // needs the signed-in layout.
+    requestHeaders.set(SIGNED_OUT_HEADER, "1");
+  }
+  if (loginGateOn && !isPublicPath(pathname) && !publicContentPage) {
     if (!request.cookies.get(SESSION_COOKIE)) {
       // Fetches from the recording area to its own /api/* route handlers get
       // a 401 they can act on, not an HTML redirect.
@@ -136,14 +164,27 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // ── 3. Dictation feature flag ─────────────────────────────────────────────
+  // ── 3. Retired addresses (static rows of the legacy route registry) ───────
+  // Before the dictation check, so a retired address (/speech-demo) goes to its
+  // replacement whatever the flag says. Rows that depend on a flag are redirected by their pages.
+  const legacy = redirectFor(pathname, request.nextUrl.search);
+  if (legacy) {
+    return NextResponse.redirect(
+      new URL(legacy.location, publicOrigin(request)),
+      307
+    );
+  }
+
+  // ── 4. Dictation feature flag ─────────────────────────────────────────────
   // The flag is read only for the pages it guards. When it cannot be read the
   // deploy-time value decides (lib/flags/proxy-flags.ts).
   if (
     (isPathActive(pathname, DECISIONS_HREF) ||
       isPathActive(pathname, DICTATION_BASE_PATH) ||
       isPathActive(pathname, DICTATION_UPLOAD_PATH) ||
-      isPathActive(pathname, SPEECH_DEMO_PATH)) &&
+      // DIAAT-556: the workspace on the live dictation draft. Any other /hearing/... path is
+      // left to the page: its tab rule hides Notes and Details, and Transcript needs no flag.
+      isPathActive(pathname, WORKSPACE_CURRENT_PATH)) &&
     !(await isDictationEnabledAtRuntime(request.headers.get("cookie")))
   ) {
     return NextResponse.redirect(new URL("/", publicOrigin(request)));

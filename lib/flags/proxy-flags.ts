@@ -3,7 +3,7 @@ import { parseRuntimeFlags } from "@/lib/flags/runtime-flags";
 
 /**
  * The runtime dictation flag for `proxy.ts` (DIAAT-392), which turns away
- * `/record` and `/speech-demo` when dictation is off.
+ * `/decisions`, `/record` and `/upload` when dictation is off.
  *
  * The proxy cannot call the API itself: it has no BenchNotes token, which lives in
  * the server-side session. So it asks this app's own `/auth/runtime-flags` route
@@ -53,7 +53,8 @@ async function readRuntimeDictationFlag(
       signal: AbortSignal.timeout(FLAG_TIMEOUT_MS),
     });
     if (response.ok) {
-      value = parseRuntimeFlags(await response.json())?.dictation_enabled ?? null;
+      value =
+        parseRuntimeFlags(await response.json())?.dictation_enabled ?? null;
     } else if (response.status === 401 || response.status === 403) {
       // Only this browser's session was refused (expired, deactivated): not an answer about the
       // flag, and not for other users to inherit from the shared cache.

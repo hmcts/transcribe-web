@@ -242,7 +242,11 @@ describe("the record page's draft (DIAAT-414)", () => {
 });
 
 describe("inOneSection: a transcript dictated without a template", () => {
-  const entry = (text: string) => ({ speaker: "Judge", text, timestamp: "00:00" });
+  const entry = (text: string) => ({
+    speaker: "Judge",
+    text,
+    timestamp: "00:00",
+  });
 
   it("joins a retired IAC draft's sections in their order, whatever the order saved", () => {
     expect(
@@ -262,5 +266,77 @@ describe("inOneSection: a transcript dictated without a template", () => {
       inOneSection({ other: [entry("O")], background: [entry("B")] })
     ).toEqual({ background: [entry("B"), entry("O")] });
     expect(inOneSection({})).toEqual({ background: [] });
+  });
+});
+
+// DIAAT-559, workspace-17 (SD-15): answers kept when the judge changed template are saved beside
+// the template, never inside it (the API reads `template.values` as the answers to submit).
+describe("answers kept from other templates (SD-15)", () => {
+  const kept = { Appellant: "A Person", Agreed: true, Issues: ["a", "b"] };
+
+  it("writes keptAnswers beside the template and reads them back, only when there are any", () => {
+    const work = {
+      ...BLANK,
+      templateId: "t1",
+      templateValues: { Reference: "1/2026" },
+      keptAnswers: kept,
+    };
+    const saved = draftFormData(work);
+    expect(saved).toEqual({
+      template: { id: "t1", values: { Reference: "1/2026" } },
+      keptAnswers: kept,
+    });
+    expect(
+      (saved.template as { values: Record<string, unknown> }).values
+    ).not.toHaveProperty("Appellant");
+    expect(fromDraftFormData(saved)).toEqual({
+      notes: null,
+      template: { id: "t1", values: { Reference: "1/2026" } },
+      keptAnswers: kept,
+    });
+    // None kept (or only empty ones): no key, as before.
+    expect(
+      draftFormData({ ...work, keptAnswers: {} }).keptAnswers
+    ).toBeUndefined();
+    expect(
+      draftFormData({ ...work, keptAnswers: { A: "  ", B: [] } }).keptAnswers
+    ).toBeUndefined();
+  });
+
+  it("is work to keep: a page holding only kept answers does not delete the draft", () => {
+    expect(hasWork({ ...BLANK, keptAnswers: {} })).toBe(false);
+    const only = { ...BLANK, templateId: "t1", keptAnswers: kept };
+    expect(hasWork(only)).toBe(true);
+    // The template is saved with them, so the draft says which template the judge was on.
+    expect(draftFormData(only).template).toEqual({ id: "t1", values: {} });
+    expect(hasRestorableWork({}, draftFormData(only))).toBe(true);
+  });
+
+  it("reads past anything in keptAnswers a form could not hold", () => {
+    const read = fromDraftFormData({
+      template: { id: "t1", values: {} },
+      keptAnswers: { Good: "x", Bad: 3, Worse: { nested: 1 }, List: ["a", 2] },
+    } as never);
+    expect(read.keptAnswers).toEqual({ Good: "x" });
+    for (const bad of [null, "text", 7, ["a"], {}, { E: "" }]) {
+      expect(
+        fromDraftFormData({ keptAnswers: bad } as never).keptAnswers
+      ).toBeUndefined();
+    }
+  });
+
+  it("keeps a tag called __proto__ as an own entry in both directions", () => {
+    const risky = JSON.parse('{"__proto__": "p", "constructor": "c"}');
+    const saved = draftFormData({
+      ...BLANK,
+      templateId: "t1",
+      keptAnswers: risky,
+    });
+    const read = fromDraftFormData(JSON.parse(JSON.stringify(saved)));
+    expect(Object.keys(read.keptAnswers ?? {}).sort()).toEqual([
+      "__proto__",
+      "constructor",
+    ]);
+    expect(Object.getPrototypeOf(read.keptAnswers)).toBe(Object.prototype);
   });
 });

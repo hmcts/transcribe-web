@@ -1,17 +1,14 @@
+import type { Metadata } from "next";
 import MainParentComponent from "@/components/main-component";
+import { pageTitle } from "@/lib/product";
+
+// WCAG 2.4.2: "Home – BenchNotes". The root layout's title template does not apply to a page in
+// the layout's own segment (Next.js), so the whole title is given here.
+export const metadata: Metadata = { title: { absolute: pageTitle("Home") } };
 
 export default function Home() {
   return (
-    <>
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground focus:shadow-lg"
-      >
-        Skip to main content
-      </a>
-      <div id="main-content" tabIndex={-1}>
-        <MainParentComponent />
-      </div>
-    </>
+    // The layout supplies the one <main id="main-content"> and the skip link.
+    <MainParentComponent />
   );
 }

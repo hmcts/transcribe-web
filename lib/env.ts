@@ -7,6 +7,20 @@ const preset: Partial<Record<string, string>> = {
   NEXT_PUBLIC_PREPOPULATE_LOCAL_TRANSCRIPT:
     process.env.NEXT_PUBLIC_PREPOPULATE_LOCAL_TRANSCRIPT || "false",
   NEXT_PUBLIC_DICTATION_ENABLED: process.env.NEXT_PUBLIC_DICTATION_ENABLED,
+  // The single support contact (D21): an email address or an https link.
+  // Unset means lib/support-contact.ts uses its default address.
+  NEXT_PUBLIC_SUPPORT_CONTACT: process.env.NEXT_PUBLIC_SUPPORT_CONTACT,
+  // The redesign (DIAAT-547): the deploy-time default of the one redesign switch, off unless "true"
+  // (lib/flags/redesign-flags.ts). The nine page flags follow it and have no variable of their own.
+  // Literal references, so `next dev` inlines them too.
+  NEXT_PUBLIC_REDESIGN: process.env.NEXT_PUBLIC_REDESIGN,
+  // The seven flags that each need a sign-off (D1, D8, D30/D38, D32, D33, D34): off unless "true", and each
+  // is on only while NEXT_PUBLIC_REDESIGN is "true" too.
+  NEXT_PUBLIC_UNION_ROLES: process.env.NEXT_PUBLIC_UNION_ROLES,
+  NEXT_PUBLIC_DECISION_TAB: process.env.NEXT_PUBLIC_DECISION_TAB,
+  NEXT_PUBLIC_HEARING_RECORDS: process.env.NEXT_PUBLIC_HEARING_RECORDS,
+  NEXT_PUBLIC_TRANSCRIPT_EXPORT: process.env.NEXT_PUBLIC_TRANSCRIPT_EXPORT,
+  NEXT_PUBLIC_TEMPLATE_VERSIONING: process.env.NEXT_PUBLIC_TEMPLATE_VERSIONING,
   // Local development only: sign in as a seeded persona (see isDevLoginMode).
   NEXT_PUBLIC_DEV_LOGIN: process.env.NEXT_PUBLIC_DEV_LOGIN,
   // Live dictation health and autosave (DIAAT-297, DIAAT-296). Next.js inlines

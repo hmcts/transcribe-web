@@ -16,7 +16,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock("sonner", () => ({ toast: { error: toastError } }));
+vi.mock("@/lib/toast", () => ({ toast: { error: toastError } }));
 const api = vi.hoisted(() => ({
   fetchMe: vi.fn(),
   postContext: vi.fn(),

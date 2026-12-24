@@ -57,4 +57,46 @@ describe("ThemeToggle", () => {
     );
     expect(mockSetTheme).toHaveBeenCalledWith("light");
   });
+
+  describe('variant="shell" (the redesigned header)', () => {
+    const dark = (resolvedTheme: "light" | "dark") =>
+      vi.mocked(useTheme).mockReturnValue({
+        theme: resolvedTheme,
+        setTheme: mockSetTheme,
+        themes: [],
+        systemTheme: undefined,
+        resolvedTheme,
+        forcedTheme: undefined,
+      });
+
+    it("is named for what it does, with no aria-pressed, and toggles", () => {
+      dark("light");
+      render(<ThemeToggle variant="shell" />);
+      const button = screen.getByRole("button", {
+        name: "Use dark appearance",
+      });
+      expect(button.hasAttribute("aria-pressed")).toBe(false);
+      fireEvent.click(button);
+      expect(mockSetTheme).toHaveBeenLastCalledWith("dark");
+    });
+
+    it("says 'Use light appearance' in the dark theme", () => {
+      dark("dark");
+      render(<ThemeToggle variant="shell" />);
+      const button = screen.getByRole("button", {
+        name: "Use light appearance",
+      });
+      fireEvent.click(button);
+      expect(mockSetTheme).toHaveBeenLastCalledWith("light");
+    });
+
+    it("leaves the live variant as it was: 'Switch to ... theme' and aria-pressed", () => {
+      dark("dark");
+      render(<ThemeToggle />);
+      const button = screen.getByRole("button", {
+        name: "Switch to light theme",
+      });
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+    });
+  });
 });

@@ -97,6 +97,24 @@ export const deleteTranscription = async (id: string): Promise<void> => {
   }
 };
 
+/**
+ * Deletes a transcription by ID and THROWS when the call fails.
+ *
+ * `deleteTranscription` above catches every error and returns normally, so a
+ * caller cannot tell a failed delete from a successful one (DIAAT-548b,
+ * parity P-5). Callers that must report failure (the Hearings list, D4) use
+ * this one; the old export keeps its behaviour for its other callers.
+ */
+export const deleteTranscriptionStrict = async (id: string): Promise<void> => {
+  const result = await apiClient.request(`/transcriptions/${id}`, {
+    method: "DELETE",
+  });
+
+  if (result.error) {
+    throw new Error(`Error deleting transcription: ${result.error}`);
+  }
+};
+
 export const getMinuteVersions = async (
   transcriptionId: string
 ): Promise<MinuteVersion[]> => {
@@ -290,6 +308,32 @@ export const addTagToTranscription = async (
     console.error("Error adding tag:", error);
     return null;
   }
+};
+
+/**
+ * Adds a tag to a transcription and THROWS when the call fails.
+ *
+ * `addTagToTranscription` returns null on any error, so "Mark as done" showed
+ * success when the server refused (DIAAT-548b, parity P-5). The Hearings list
+ * uses this one; the old export is unchanged for its other callers.
+ */
+export const addTagToTranscriptionStrict = async (
+  transcriptionId: string,
+  tagName: string
+): Promise<Tag | null> => {
+  const result = await apiClient.request<Tag>(
+    `/transcriptions/${transcriptionId}/tags`,
+    {
+      method: "POST",
+      body: JSON.stringify({ name: tagName }),
+    }
+  );
+
+  if (result.error) {
+    throw new Error(`Error adding tag: ${result.error}`);
+  }
+
+  return result.data ?? null;
 };
 
 /**

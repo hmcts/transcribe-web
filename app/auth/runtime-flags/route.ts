@@ -47,7 +47,10 @@ export async function GET(request: NextRequest) {
     }
     const flags = response.ok ? parseRuntimeFlags(await response.json()) : null;
     if (!flags) throw new Error(`flags answered ${response.status}`);
-    return NextResponse.json(flags, { headers: noStore });
+    // DIAAT-547: `named` is for the browser's own read; the proxy needs the typed fields
+    // only, so the answer is the one it has always been.
+    const { named: _named, ...typed } = flags;
+    return NextResponse.json(typed, { headers: noStore });
   } catch {
     return NextResponse.json(
       { detail: { code: "flags_unavailable", message: "Flags could not be read" } },

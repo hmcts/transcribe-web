@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { probeForRefusal, refusalCodeIn, reportXhrRefusal, watchRefusals } from "@/lib/access/refusals";
+import {
+  probeForRefusal,
+  refusalCodeIn,
+  reportXhrRefusal,
+  SESSION_ENDED,
+  watchRefusals,
+} from "@/lib/access/refusals";
 
 // DIAAT-373: one watcher on fetch for the API's refusals that are about who the
 // user is (context_changed, context_required, user_deactivated, dictation_disabled).
@@ -51,7 +57,6 @@ describe("watchRefusals", () => {
 
   it.each([
     [200, { detail: { code: "user_deactivated" } }],
-    [401, { detail: { code: "user_deactivated" } }],
     [500, { detail: { code: "user_deactivated" } }],
     [403, "not json"],
     [403, { detail: "no code" }],
@@ -67,6 +72,55 @@ describe("watchRefusals", () => {
 
     expect(listener).not.toHaveBeenCalled();
     stop();
+  });
+
+  // DIAAT-565a: a 401 from the API is the session ending, whatever its own code says.
+  describe("a 401 (the session has ended)", () => {
+    it.each([
+      ["/api/me/permissions", { detail: { code: "not_authenticated", message: "m" } }],
+      ["http://localhost:8000/api/templates", { detail: { code: "invalid_token" } }],
+      ["/api/x", "not json"],
+    ])("tells the listeners session_ended for %s", async (url, body) => {
+      window.fetch = vi.fn(
+        async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 401 })
+      ) as typeof fetch;
+      const listener = vi.fn();
+      const stop = watchRefusals(listener);
+
+      const response = await window.fetch(url);
+
+      expect(response.status).toBe(401);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith(SESSION_ENDED, 401);
+      stop();
+    });
+
+    it.each([
+      "https://example.blob.core.windows.net/container/file?sas=1",
+      "/auth/login",
+    ])("says nothing for a 401 from somewhere other than the API: %s", async (url) => {
+      window.fetch = vi.fn(async () => new Response("{}", { status: 401 })) as typeof fetch;
+      const listener = vi.fn();
+      const stop = watchRefusals(listener);
+
+      await window.fetch(url);
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(listener).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("reads the address of a Request or URL too", async () => {
+      window.fetch = vi.fn(async () => new Response("{}", { status: 401 })) as typeof fetch;
+      const listener = vi.fn();
+      const stop = watchRefusals(listener);
+
+      await window.fetch(new URL("/api/a", window.location.href));
+      await window.fetch(new Request(new URL("/api/b", window.location.href)));
+
+      expect(listener).toHaveBeenCalledTimes(2);
+      stop();
+    });
   });
 
   it("wraps fetch once however many listen, and puts it back when the last one stops", () => {
