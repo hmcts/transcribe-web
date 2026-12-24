@@ -1,4 +1,6 @@
-# Accessibility (WCAG 2.1 Level AA) Documentation
+# Accessibility (WCAG 2.2 Level AA) Documentation
+
+The target is WCAG 2.2 Level AA. The contrast tables and the feature list below are the earlier manual audit, made against 2.1; the 2.2 criteria are covered by the automated checks and the by-hand list under "Testing Recommendations".
 
 ## Color Contrast Ratios
 
@@ -101,18 +103,38 @@ This document verifies that all text colors meet WCAG 2.1 Level AA contrast requ
    - Verify all buttons are easily tappable
    - Test with large fingers/thumbs
 
-### Automated Testing
+### Automated checks
 
-Run these tools:
-- **axe DevTools**: Browser extension for automated WCAG checks
-- **Lighthouse**: Chrome DevTools Accessibility audit
-- **WAVE**: Web Accessibility Evaluation Tool
-- **Pa11y**: Command-line accessibility testing
+`yarn test:a11y` runs the Playwright project `a11y` against a running app (`PLAYWRIGHT_BASE_URL`, default `http://localhost:3000`), one browser at a time. Always run it as `yarn test:a11y`: the script sets `A11Y_PROJECT=1`, and the `a11y` project does not exist without it (so `yarn test:functional` never runs these specs), so when calling `playwright` directly set `A11Y_PROJECT=1` yourself. It has two specs, in `tests/e2e/a11y/`:
 
-```bash
-# Example: Run Pa11y on local dev server
-npx pa11y http://localhost:3000
-```
+- `axe.spec.ts` visits every page in `tests/a11y/routes.ts` in light and dark at 1280x800, 800x600 (the 761 to 960 px range) and 320x640 and runs axe with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa`. Two modes: **strict** pages must have no violations; **ratchet** pages (live pages not yet redesigned) may not have more than `tests/a11y/legacy-baseline.json` records for that route, scheme and width. The unit that ships a page flips it to strict. `A11Y_UPDATE_BASELINE=1` writes the baseline.
+- `basics.spec.ts` needs no axe: the first Tab stop is "Skip to main content" and it moves focus to `#main-content`; focus shows an outline of at least 3 px; no sideways scroll at 320 px; every visible control is at least 24x24 px (a link inline in a sentence is exempt, as 2.5.8 says; one in a paragraph or list item with words around it); nothing animates with reduced motion. Strict pages fail on a problem; ratchet pages record it as an annotation in the report and pass, so while every route is still ratchet this spec cannot fail.
+
+The server under test is started with the redesign on (`NEXT_PUBLIC_REDESIGN=true`: it turns on every page of the redesign; there is no variable for an individual page) and with seeded personas (`NEXT_PUBLIC_DEV_LOGIN=true`), or it is a PR preview. On a preview every test signs the preview user in again, which ends that user's previous session: run the a11y specs with one worker and never at the same time as the `journeys` project (or anything else) on the same preview. The pages for signed-out visitors (`/privacy`, `/cookies`, ...) only get the public layout when login is on, so they are skipped unless `A11Y_SIGNED_OUT=1` says the server has it.
+
+`@axe-core/playwright` is not installed yet. Until it is, `axe.spec.ts` skips with "axe is not installed". With `A11Y_REQUIRE_AXE=1` it fails instead, so a pipeline that runs it cannot be silently off. With `A11Y_REQUIRE_AXE=1` a sign-in that should work and does not (dev login refused, no preview login, the working-as chooser never shown) fails too, instead of skipping every test; a persona that cannot exist on a preview (one with no role) still skips. The pipeline does not run `test:a11y` yet.
+
+`yarn test:a11y` does not install a browser. If Playwright's Chromium is not on the machine, set `PW_CHANNEL=chrome` to use the installed Chrome, or run `playwright install --only-shell chromium` first.
+
+Two checks need no browser and run in `yarn test` (`tests/a11y/`): every page in `lib/page-routes.ts` is in the route list (or skipped with a reason), and the exceptions are complete and in date. `tests/a11y/structure.ts` holds jsdom helpers a component test can use: `expectOneMain`, `expectOneH1`, `expectNoDuplicateIds`, `expectAccessibleNames`, `expectLabelInName`.
+
+Browser extensions (axe DevTools, WAVE) and Lighthouse are still useful while building a page.
+
+### Exceptions
+
+An accessibility exception is an entry in `tests/a11y/exceptions.ts` (empty today). No exception merges without one (D16). Each names the axe rule, the WCAG criterion, the route, the element (the selector axe reports), an owner, a review date and the reason. The owner is the accessibility lead, or a person they name; "TBC" is refused. Exceptions are reviewed at every phase gate, and `tests/a11y/exceptions.test.ts` fails once a review date has passed.
+
+### Not covered by axe, check by hand
+
+- 2.5.8 Target Size for links inline in a sentence: `basics.spec.ts` skips them, so a link too small to hit in running text is a judgement for the page's reviewer.
+- 2.5.3 Label in Name: the accessible name starts with the visible text (`expectLabelInName` checks a component).
+- 2.4.11 Focus Not Obscured (Minimum): a focused control is not hidden behind the header, a toast or the cookie banner.
+- 2.5.7 Dragging Movements: anything that drags has a single-pointer alternative.
+- 4.1.3 Status Messages: results, errors and toasts are announced without taking focus.
+- 1.4.10 Reflow: no two-way scrolling at 320 px wide (`basics.spec.ts` checks sideways scroll only), and 400% zoom.
+- 3.2.6 Consistent Help: the Help link and the Feedback entry are in the same place on every page.
+- 3.3.7 Redundant Entry: nothing already given is asked for again in the same process.
+- 3.3.8 Accessible Authentication: sign-in is Microsoft's page, so this is theirs; check nothing of ours asks for a memory test.
 
 ## Known Limitations
 
@@ -139,7 +161,7 @@ npx pa11y http://localhost:3000
 
 ## Resources
 
-- [WCAG 2.1 Guidelines](https://www.w3.org/WAI/WCAG21/quickref/)
+- [WCAG 2.2 Guidelines](https://www.w3.org/WAI/WCAG22/quickref/)
 - [WebAIM Contrast Checker](https://webaim.org/resources/contrastchecker/)
 - [MDN ARIA Best Practices](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/ARIA_Techniques)
 - [Inclusive Components](https://inclusive-components.design/)

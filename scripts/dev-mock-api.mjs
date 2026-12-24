@@ -14,7 +14,7 @@
  *   DELETE /api/me/jurisdictions/{code}
  *   GET    /api/jurisdictions/public    GET /api/jurisdictions/current (see Amendments)
  *   POST   /api/access-requests, GET /api/access-requests/mine, POST .../{id}/withdraw
- *   GET    /api/flags
+ *   GET    /api/flags                   (dictation_enabled, redesign and the 16 flags that follow it)
  *   GET    /api/admin/roles
  *   GET    /api/admin/users             POST /api/admin/assignments
  *   DELETE /api/admin/assignments/{id}  POST /api/admin/users/{id}/deactivate|reactivate
@@ -23,10 +23,19 @@
  *   POST   /api/admin/access-requests/{id}/approve|reject
  *   GET    /api/admin/jurisdictions     PUT /api/admin/jurisdictions/{code}
  *   GET    /api/admin/jurisdictions/wording-keys
- *   GET    /api/admin/jurisdictions/{code}/templates   (an empty list)
+ *   /api/admin/jurisdictions/{code}/templates, .../content-lists, .../base-templates: the
+ *          Templates screens' routes (list, upload, inspect, save, delete, form, preview,
+ *          preview-blocks, history, restore, discard, from-base), in scripts/dev-mock-templates.mjs,
+ *          with Decision and reasons, Case management directions (IAC) and a shared ET template.
+ *          MOCK_REDESIGN (default true) is the one redesign switch; MOCK_TEMPLATE_VERSIONING (default true),
+ *          MOCK_HEARING_RECORDS, MOCK_UNION_ROLES, MOCK_HEARING_DRAFT_ROUTES, MOCK_TRANSCRIPT_EXPORT, MOCK_DECISION_TAB and
+ *          MOCK_HEARING_ASSISTANT (default false) are the settings of the seven flags that need a sign-off, each on only
+ *          while the redesign is.
  *   GET    /api/admin/feature-flags     PUT /api/admin/feature-flags/{name}
  *   GET    /api/admin/feedback          (none kept)
  *   GET    /api/v1/jobs, /api/v1/jobs/{id}, /api/v1/jobs/{id}/history   (two seeded recordings)
+ *   POST   /api/decisions/preview, GET /api/decisions/{hearing}   (the Decision tab's document, from the fixtures
+ *          of tests/fixtures/decision-documents.json, in scripts/dev-mock-decision.mjs; needs MOCK_DECISION_TAB=true)
  *   GET    /api/admin/me, /api/templates, /api/transcriptions-metadata (empty; 403 dictation_disabled
  *          with the flag off)
  *
@@ -70,6 +79,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { createDecisionMock, DECISION_MOCK_HEARINGS } from "./dev-mock-decision.mjs";
+import { createTemplatesMock } from "./dev-mock-templates.mjs";
 
 const PORT = Number(process.env.PORT ?? 8000);
 const TTL_SECONDS = Number(process.env.APP_JWT_TTL_SECONDS ?? 300);
@@ -92,7 +103,7 @@ const refOf = (code) => {
 
 // The contract's role map (section 1, as DIAAT-406 changed it). Mock copy: the real API owns it.
 const BASIC = ["app.access", "context.switch", "access.request"];
-const JUDGE = [...BASIC, "dictation.use", "recording.upload", "recording.own", "documents.export", "recording.audit.read", "document_content.read"];
+const JUDGE = [...BASIC, "dictation.use", "recording.upload", "recording.own", "documents.export", "recording.audit.read", "document_content.read", "hearing.own"];
 const LEGAL = [...BASIC, "admin.access", "legal_text.manage", "document_content.read", "document_content.write"];
 const JADMIN = [...BASIC, "admin.access", "users.manage", "access.approve", "role_audit.read", "templates.manage"];
 const JSUPER = [...BASIC, "admin.access", "jurisdictions.manage", "jurisdiction.create", "jurisdiction_admin.assign", "jurisdiction.wording.edit", "jurisdiction.features", "accounts.manage", "role_audit.read"];
@@ -163,6 +174,15 @@ function recordChange(claims, change, target, jurisdictionCode, role) {
   });
 }
 
+/** An env value that switches a mock flag off ("false", "0", "off", "no"); unset is on. */
+const isOff = (value) => ["false", "0", "off", "no"].includes((value ?? "").trim().toLowerCase());
+
+/** An env value that switches a mock flag on ("true", "1", "on", "yes"); unset is off. */
+const isOn = (value) => ["true", "1", "on", "yes"].includes((value ?? "").trim().toLowerCase());
+
+// The flags an administrator can set, as the real API lists them (DIAAT-547): `dictation_enabled` and `redesign`,
+// the one redesign switch. Default on here, so the redesigned screens can be checked; MOCK_REDESIGN=false serves the
+// app as it was before the redesign.
 const flags = [
   {
     name: "dictation_enabled",
@@ -171,7 +191,50 @@ const flags = [
     updated_at: null,
     updated_by: null,
   },
+  {
+    name: "redesign",
+    value: !isOff(process.env.MOCK_REDESIGN),
+    description:
+      "The redesign of BenchNotes. On: everyone gets the redesigned screens. Off: everyone gets the app as it was before the redesign, and nothing saved is deleted. Anything that still needs a sign-off is set separately for each environment.",
+    requires: [],
+    updated_at: null,
+    updated_by: null,
+  },
 ];
+/** The nine page flags: each equals `redesign`, nothing else (as the real API computes them). */
+const PAGE_FLAGS = [
+  "redesign_shell",
+  "redesign_front_door",
+  "redesign_hearings",
+  "redesign_today",
+  "redesign_add_recording",
+  "redesign_new_hearing",
+  "redesign_manage",
+  "hearing_workspace",
+  "templates_redesign",
+];
+/**
+ * The seven flags that need a sign-off: each is on only when its environment setting is on (here MOCK_<NAME>=true;
+ * template_versioning defaults on, as before, MOCK_TEMPLATE_VERSIONING=false turns it off) AND `redesign` is on.
+ */
+const SIGN_OFF_FLAGS = {
+  hearing_records: isOn(process.env.MOCK_HEARING_RECORDS),
+  union_roles: isOn(process.env.MOCK_UNION_ROLES),
+  hearing_draft_routes: isOn(process.env.MOCK_HEARING_DRAFT_ROUTES),
+  transcript_export: isOn(process.env.MOCK_TRANSCRIPT_EXPORT),
+  decision_tab: isOn(process.env.MOCK_DECISION_TAB),
+  hearing_assistant: isOn(process.env.MOCK_HEARING_ASSISTANT),
+  template_versioning: !isOff(process.env.MOCK_TEMPLATE_VERSIONING),
+};
+/** Whether a flag is on, as the real API reads it: a settable flag by its value, the other 16 from `redesign`. */
+const flagOn = (name) => {
+  const redesign = flags.find((f) => f.name === "redesign")?.value === true;
+  if (PAGE_FLAGS.includes(name)) return redesign;
+  if (Object.hasOwn(SIGN_OFF_FLAGS, name)) return redesign && SIGN_OFF_FLAGS[name];
+  return flags.find((f) => f.name === name)?.value === true;
+};
+/** A flag's row as the admin list shows it: `in_effect` is on with every flag it requires on. */
+const flagRow = (f) => ({ ...f, ...(f.requires ? { in_effect: f.value && f.requires.every(flagOn) } : {}) });
 
 const SEED_REQUEST_IDS = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
 function seedState() {
@@ -352,6 +415,15 @@ async function readBody(req) {
     return {};
   }
 }
+
+const templates = createTemplatesMock({
+  send,
+  refuse,
+  flagOn,
+  jurisdictionName: (code) => refOf(code)?.name ?? code,
+});
+
+const decisions = createDecisionMock({ send, refuse, flagOn });
 
 const log = (req, status) => console.log(`${req.method} ${req.url} -> ${status}`);
 const intParam = (value, fallback) => {
@@ -546,7 +618,11 @@ const server = createServer(async (req, res) => {
     return send(res, 200, request);
   }
   if (method === "GET" && path === "/api/flags") {
-    return send(res, 200, { dictation_enabled: flags.find((f) => f.name === "dictation_enabled").value });
+    return send(res, 200, {
+      dictation_enabled: flagOn("dictation_enabled"),
+      redesign: flagOn("redesign"),
+      ...Object.fromEntries([...PAGE_FLAGS, ...Object.keys(SIGN_OFF_FLAGS)].map((name) => [name, flagOn(name)])),
+    });
   }
 
   // ---- everything else needs a context, a system administrator's included ----------
@@ -640,6 +716,9 @@ const server = createServer(async (req, res) => {
     permissions.includes("jurisdiction_admin.assign") ||
     permissions.includes("jurisdiction_super_admin.assign") ||
     (claims.ctx?.jurisdiction?.code ?? null) === code;
+
+  // The Decision tab's document (scripts/dev-mock-decision.mjs).
+  if (await decisions.handle({ req, res, method, path, need })) return;
 
   if (method === "GET" && path === "/api/admin/me") {
     if (!need("admin.access")) return;
@@ -789,14 +868,7 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { keys: { "home.intro": "Introduction under the welcome heading", "help.subtitle": "Under the service name" } });
   }
   // Templates: the jurisdiction administrator's, in their own jurisdiction only (DIAAT-406).
-  const templates = /^\/api\/admin\/jurisdictions\/([^/]+)\/templates$/.exec(path);
-  if (method === "GET" && templates) {
-    if (!need("templates.manage")) return;
-    if (decodeURIComponent(templates[1]) !== claims.ctx.jurisdiction?.code) {
-      return refuse(res, 403, "jurisdiction_not_in_scope", "That is not the jurisdiction you are working in");
-    }
-    return send(res, 200, []);
-  }
+  if (await templates.handle({ req, res, method, path, url, claims, user, permissions })) return;
   const putJurisdiction = /^\/api\/admin\/jurisdictions\/([^/]+)$/.exec(path);
   if (method === "PUT" && putJurisdiction) {
     const code = decodeURIComponent(putJurisdiction[1]).toUpperCase();
@@ -842,7 +914,7 @@ const server = createServer(async (req, res) => {
   // Feature flags (system administrator).
   if (method === "GET" && path === "/api/admin/feature-flags") {
     if (!need("feature_flags.manage")) return;
-    return send(res, 200, { flags });
+    return send(res, 200, { flags: flags.map(flagRow) });
   }
   const putFlag = /^\/api\/admin\/feature-flags\/([^/]+)$/.exec(path);
   if (method === "PUT" && putFlag) {
@@ -854,7 +926,7 @@ const server = createServer(async (req, res) => {
     flag.value = body.value;
     flag.updated_at = new Date().toISOString();
     flag.updated_by = user.email;
-    return send(res, 200, { flags });
+    return send(res, 200, { flags: flags.map(flagRow) });
   }
 
   if (method === "GET" && path === "/api/admin/document-content") {
@@ -878,5 +950,6 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`token lifetime ${TTL_SECONDS}s`);
   console.log(`seeded requests: /admin?tab=approvals&request=${SEED_REQUEST_IDS[0]}  (judge-iac -> ET)`);
   console.log(`                 /admin?tab=approvals&request=${SEED_REQUEST_IDS[1]}  (legal-iac -> IAC)`);
+  console.log(`decision hearings (MOCK_DECISION_TAB=true): ${Object.entries(DECISION_MOCK_HEARINGS).map(([k, v]) => `${k}: ${v}`).join("; ")}`);
   console.log(`seeded recordings: ${jobs.map((j) => `${j.owner}: /recording/jobs/${j.id}`).join("; ")}`);
 });

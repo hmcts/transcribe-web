@@ -15,7 +15,7 @@ test.describe("Dashboard", () => {
   });
 
   test("page title is correct", async ({ page }) => {
-    await expect(page).toHaveTitle(/Recording transcription/);
+    await expect(page).toHaveTitle(/Hearing recordings/);
   });
 
   test("shows upload section", async ({ page }) => {

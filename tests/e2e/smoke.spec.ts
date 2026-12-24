@@ -59,10 +59,16 @@ test.describe("smoke", () => {
     await chooseWorkingAs(page, AS_JUDGE);
 
     await expect(
-      page.getByRole("heading", { level: 1, name: /^Welcome back/ })
+      page.getByRole("heading", {
+        level: 1,
+        // The live home, or Today (`redesign_today`).
+        name: /^(Welcome back|Good (morning|afternoon|evening))/,
+      })
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "Hearing recordings" }).first()
+      page
+        .getByRole("link", { name: /^(Hearing recordings|Hearings)$/ })
+        .first()
     ).toBeVisible();
   });
 });

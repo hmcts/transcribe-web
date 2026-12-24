@@ -23,6 +23,7 @@ export const RECORDINGS = [
   "speaker-rename",
   "sync-highlight-toggle",
   "transcript",
+  "transcript-search",
 ] as const;
 
 export type RecordingName = (typeof RECORDINGS)[number];
