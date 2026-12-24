@@ -97,7 +97,7 @@ function pathOf(input: Parameters<typeof fetch>[0]): string | null {
           : input.url;
     // A path on this origin needs no base; anything else is an absolute address.
     return raw.startsWith("/") && !raw.startsWith("//")
-      ? new URL(raw, "http://same.origin").pathname
+      ? new URL(raw, "https://same.origin").pathname
       : new URL(raw).pathname;
   } catch {
     return null;

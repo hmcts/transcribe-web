@@ -15,7 +15,11 @@ import { toast } from "@/lib/toast";
 import { useAccess } from "@/providers/access";
 
 const sameRoles = (a: Assignment[], b: Assignment[]) => {
-  const keys = (list: Assignment[]) => list.map(assignmentKey).sort().join("|");
+  const keys = (list: Assignment[]) =>
+    list
+      .map(assignmentKey)
+      .sort((a, b) => a.localeCompare(b))
+      .join("|");
   return keys(a) === keys(b);
 };
 

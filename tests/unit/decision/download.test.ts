@@ -90,7 +90,7 @@ describe("fileNameFrom: the name the API gives (DA-9)", () => {
     ],
     [
       "a name with direction and control characters",
-      'attachment; filename="a‮b\u0000c.docx"',
+      'attachment; filename="a\u202eb\u0000c.docx"',
       "abc.docx",
     ],
   ])("%s", (_name, header, expected) => {

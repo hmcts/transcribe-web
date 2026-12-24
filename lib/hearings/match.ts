@@ -56,7 +56,9 @@ export interface MatchSuggestion {
  * `created_at` is the only time it sends, so it stands in for `updatedAt`.
  */
 export function suggestionToMatch(suggestion: MatchSuggestion): HearingMatch {
-  const dates = suggestion.day_dates.filter(isHearingDate).sort();
+  const dates = suggestion.day_dates
+    .filter(isHearingDate)
+    .sort((a, b) => a.localeCompare(b));
   return {
     id: suggestion.hearing_id,
     reference: suggestion.case_reference,
@@ -72,7 +74,9 @@ function datesOf(row: MatchCandidate["row"]): string[] {
   const dates = row.days
     ? row.days.map((day) => day.hearingDate)
     : [row.hearingDate];
-  return dates.filter((d): d is string => !!d && isHearingDate(d)).sort();
+  return dates
+    .filter((d): d is string => !!d && isHearingDate(d))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 function newestFirst(a: HearingMatch, b: HearingMatch): number {

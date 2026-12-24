@@ -168,7 +168,7 @@ function recordingDates(row: HearingRow): {
     row.days ? row.days.map((day) => day.hearingDate) : [row.hearingDate]
   )
     .filter((value): value is string => !!value && isHearingDate(value))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   if (dates.length > 0) {
     const first = dates[0];
     const last = dates[dates.length - 1];
