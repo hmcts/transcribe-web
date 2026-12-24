@@ -138,7 +138,7 @@ export function ParagraphSettings({
                       <option value={rule.answer}>
                         {listsReady
                           ? "An answer it no longer has"
-                          : "The answer (loading)"}
+                          : "The answer (not loaded yet)"}
                       </option>
                     ) : null}
                   </SettingSelect>

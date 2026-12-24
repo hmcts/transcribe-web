@@ -29,8 +29,7 @@ vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => ({
     current: jurisdictionName ? { name: jurisdictionName } : null,
     hasHearingRecordings,
-    wording: (key: string) =>
-      key === "records.column_title" ? columnTitle : key,
+    settings: { caseReferenceName: columnTitle },
   }),
 }));
 

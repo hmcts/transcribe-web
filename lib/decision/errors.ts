@@ -24,6 +24,7 @@ export type DecisionErrorCode =
   | "not_speech"
   | "too_long"
   | "template_too_large_to_show"
+  | "notes_too_long"
   | "too_large"
   | "network"
   | "timeout"

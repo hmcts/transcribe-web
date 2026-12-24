@@ -379,7 +379,7 @@ describe("text written here", () => {
     );
     await open("Narrative");
     expect(answer(1)?.selectedOptions[0].textContent).toBe(
-      "The answer (loading)"
+      "The answer (not loaded yet)"
     );
     release({ data: LISTS });
     await waitFor(() =>
