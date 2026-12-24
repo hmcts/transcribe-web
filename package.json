@@ -23,7 +23,8 @@
     "test:mutation": "stryker run",
     "test:smoke": "playwright install --only-shell chromium && E2E_OUTPUT=smoke-output playwright test --project smoke",
     "test:functional": "playwright install --only-shell chromium && E2E_OUTPUT=functional-output playwright test",
-    "test:a11y": "A11Y_PROJECT=1 playwright test --project a11y --workers=1"
+    "test:a11y": "echo 'The accessibility scan needs a running app, so it is not run here: yarn test:a11y:scan (ACCESSIBILITY.md).'",
+    "test:a11y:scan": "A11Y_PROJECT=1 playwright test --project a11y --workers=1"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.14.0",

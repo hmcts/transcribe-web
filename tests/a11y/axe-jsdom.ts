@@ -1,7 +1,7 @@
 // axe-core in a jsdom unit test (DIAAT-566b, workspace-25, AC-X1).
 //
 // The page-wide scan in a real browser is tests/e2e/a11y/axe.spec.ts (the coordinator runs it with
-// `yarn test:a11y`). This is the same engine, with the same tags (AXE_TAGS), run on a rendered
+// `yarn test:a11y:scan`). This is the same engine, with the same tags (AXE_TAGS), run on a rendered
 // component tree in jsdom, so a violation is found by the unit's own tests and not only at the gate.
 //
 // What jsdom cannot do, and so what this does not claim:

@@ -14,7 +14,7 @@ const ON_CI = Boolean(process.env.CI ?? process.env.JENKINS_URL);
 
 // The accessibility project (DIAAT-566a): axe, and keyboard and layout basics,
 // over the routes in tests/a11y/routes.ts. It signs in itself
-// (tests/e2e/a11y/support.ts). It is only in the config when yarn test:a11y asks
+// (tests/e2e/a11y/support.ts). It is only in the config when yarn test:a11y:scan asks
 // for it (A11Y_PROJECT=1), so a plain `playwright test` (yarn test:functional,
 // on every preview) runs what it ran before.
 const A11Y_PROJECT = process.env.A11Y_PROJECT === "1";
