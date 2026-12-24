@@ -1,0 +1,157 @@
+/*
+ * DIAAT-549b / 548a: tokens, status note and state icons for the Hearings
+ * list and Today. The status badge itself is the kit's `StatusBadge`
+ * (components/ui/status-badge.tsx); its rules were removed from here. Values are the prototype's (P:10-45 light, P:47-70 dark).
+ * The shell token unit (shell-5-tokens) has not landed, so these are
+ * namespaced `--hn-status-*` properties defined here and nowhere else;
+ * `app/globals.css` is not touched. The app switches theme with the `dark`
+ * class (next-themes, attribute="class"). When shell-5 lands, point these at
+ * its semantic tokens and delete the two blocks below.
+ *
+ * Meaning is never carried by colour alone: the state icons always have a corner glyph (or the dashed "off" outline).
+ * Nothing here animates (AC-X12): the status dot does not pulse.
+ */
+:root {
+  --hn-status-surface: #ffffff;
+  --hn-status-surface-2: #f2f2ef;
+  --hn-status-text-2: #55555b;
+  --hn-status-text-3: #626268;
+  --hn-status-border-strong: #cfcec9;
+  --hn-status-accent-text: #1e44b8;
+  --hn-status-accent-soft: #edf1fd;
+  --hn-status-success: #146b3d;
+  --hn-status-success-soft: #e8f5ee;
+  --hn-status-warning: #a35a05;
+  --hn-status-warning-soft: #fdf3e4;
+  --hn-status-danger: #c22f1d;
+  --hn-status-danger-soft: #fcebe8;
+}
+
+.dark {
+  --hn-status-surface: #17171a;
+  --hn-status-surface-2: #1e1e22;
+  --hn-status-text-2: #a9a9b1;
+  --hn-status-text-3: #9a9aa4;
+  --hn-status-border-strong: #3a3a40;
+  --hn-status-accent-text: #93acff;
+  --hn-status-accent-soft: #1b2340;
+  --hn-status-success: #3ccf86;
+  --hn-status-success-soft: #12291d;
+  --hn-status-warning: #f0a54a;
+  --hn-status-warning-soft: #2d2213;
+  --hn-status-danger: #ff6b5b;
+  --hn-status-danger-soft: #331715;
+}
+
+/* The note under the badge ("2 of 3 days complete", "1 day failed"). */
+.hn-status-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--hn-status-text-3);
+}
+
+.hn-status-note[data-tone="error"] {
+  color: var(--hn-status-danger);
+}
+
+.hn-status-note svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+/* ---------- The three state icons ---------- */
+.hn-parts {
+  display: flex;
+  gap: 4px;
+}
+
+.hn-part {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--hn-status-surface-2);
+  color: var(--hn-status-text-3);
+}
+
+.hn-part > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.hn-part[data-state="ok"] {
+  background: var(--hn-status-success-soft);
+  color: var(--hn-status-success);
+}
+
+.hn-part[data-state="busy"] {
+  background: var(--hn-status-accent-soft);
+  color: var(--hn-status-accent-text);
+}
+
+.hn-part[data-state="warn"] {
+  background: var(--hn-status-warning-soft);
+  color: var(--hn-status-warning);
+}
+
+.hn-part[data-state="bad"] {
+  background: var(--hn-status-danger-soft);
+  color: var(--hn-status-danger);
+}
+
+/* Off: faded with a dashed outline, and no corner glyph. */
+.hn-part[data-state="off"] {
+  opacity: 0.45;
+  outline: 1px dashed var(--hn-status-border-strong);
+  outline-offset: -1px;
+}
+
+/* The corner glyph that says the state without colour. */
+.hn-part-glyph {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  background: var(--hn-status-surface);
+  color: inherit;
+}
+
+.hn-part-glyph svg {
+  width: 9px;
+  height: 9px;
+}
+
+@media (forced-colors: active) {
+  .hn-part {
+    border: 1px solid CanvasText;
+  }
+
+  .hn-part {
+    forced-color-adjust: auto;
+  }
+
+  .hn-part[data-state="off"] {
+    opacity: 1;
+    outline: none;
+    border-style: dashed;
+    color: GrayText;
+  }
+
+  .hn-part-glyph {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

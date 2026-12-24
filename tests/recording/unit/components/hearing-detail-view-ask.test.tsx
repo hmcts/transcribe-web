@@ -26,7 +26,7 @@ vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
   useFeedbackReports: () => reports,
 }));
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 

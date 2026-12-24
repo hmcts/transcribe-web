@@ -1,8 +1,8 @@
 "use client";
 
-import { toast } from "sonner";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
 import type { TranscriptionJob } from "@/lib/recording/types";
+import { toast } from "@/lib/toast";
 
 interface AddAudioPanelProps {
   hearingId: string;

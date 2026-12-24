@@ -1,10 +1,10 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "@/app/recording/page";
 import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import type { HearingDaySummary, HearingSummary } from "@/lib/recording/types";
+import { toast } from "@/lib/toast";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -20,9 +20,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
-  Toaster: () => null,
 }));
 
 // DIAAT-460: the page's reference for an upload (crypto.randomUUID()).
@@ -81,9 +80,13 @@ describe("DashboardPage", () => {
       })
     );
   });
-  it("renders page heading", () => {
+  it("renders the jurisdiction's word for recordings as the page heading, with no retired name or Beta pill (DIAAT-553b)", () => {
     render(<DashboardPage />);
-    expect(screen.getByText("Batch Audio Transcription")).toBeDefined();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Recordings" })
+    ).toBeDefined();
+    expect(screen.queryByText("Batch Audio Transcription")).toBeNull();
+    expect(screen.queryByText("Beta")).toBeNull();
   });
 
   it("renders upload section", () => {

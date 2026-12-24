@@ -7,7 +7,7 @@ const { toastSuccess, toastError } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 vi.mock("@/lib/recording/base-path", () => ({
@@ -111,6 +111,43 @@ describe("DeleteJobButton", () => {
     expect(ancestorClick).not.toHaveBeenCalled();
   });
 
+  it("does not let a click on Cancel or on the dialog itself reach the row", async () => {
+    const user = userEvent.setup();
+    const ancestorClick = vi.fn();
+    render(
+      <button type="button" onClick={ancestorClick}>
+        <DeleteJobButton
+          hearingId="job-1"
+          caseReference="PA/1"
+          onDeleted={vi.fn()}
+        />
+      </button>
+    );
+
+    await user.click(screen.getByRole("button", { name: /delete PA\/1/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    ancestorClick.mockClear();
+    await user.click(screen.getByText("Delete this record?"));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(ancestorClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  });
+
+  it("styles the confirm as the kit's solid danger button (AC-X13)", async () => {
+    const user = userEvent.setup();
+    render(
+      <DeleteJobButton
+        hearingId="job-1"
+        caseReference="PA/1"
+        onDeleted={vi.fn()}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /delete PA\/1/i }));
+    const confirm = await screen.findByRole("button", { name: /^delete$/i });
+    expect(confirm.className).toContain("--bn-danger-solid");
+  });
+
   // DIAAT-430: a hearing of several days goes with all its days.
   it("warns that every day of a hearing of several days will be deleted", async () => {
     const user = userEvent.setup();
@@ -131,6 +168,25 @@ describe("DeleteJobButton", () => {
         /permanently delete all 3 days of audio and their transcripts/i
       )
     ).toBeDefined();
+  });
+
+  it.each([
+    1, 3,
+  ])("says that notes and a decision saved with the hearing go too (%i days)", async (dayCount) => {
+    const user = userEvent.setup();
+    render(
+      <DeleteJobButton
+        hearingId="hearing-1"
+        caseReference="PA/1"
+        dayCount={dayCount}
+        onDeleted={vi.fn()}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /delete/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "Any notes and decision saved with this hearing are deleted too. This cannot be undone."
+    );
   });
 
   it("keeps the one-recording wording for a one-day hearing", async () => {

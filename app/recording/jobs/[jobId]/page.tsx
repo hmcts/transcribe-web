@@ -1,4 +1,8 @@
+import type { Metadata } from "next";
 import { HearingPage } from "@/components/recording/transcript/hearing-page";
+
+// WCAG 2.4.2: shown as "Transcript – BenchNotes".
+export const metadata: Metadata = { title: "Transcript" };
 
 interface PageProps {
   params: Promise<{ jobId: string }>;

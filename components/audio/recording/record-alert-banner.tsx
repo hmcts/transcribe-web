@@ -1,6 +1,7 @@
 "use client";
 
 import { TriangleAlert, X } from "lucide-react";
+import type React from "react";
 import type { RecordAlert } from "@/lib/record-alerts";
 import cn from "@/lib/utils";
 
@@ -10,6 +11,8 @@ export interface RecordAlertBannerProps {
   /** Only offered for dismissible alerts. */
   onDismiss?: () => void;
   className?: string;
+  /** The banner's element (React 19 passes `ref` as a prop); the workspace measures it. */
+  ref?: React.Ref<HTMLDivElement>;
 }
 
 /**
@@ -29,6 +32,7 @@ export default function RecordAlertBanner({
   alert,
   onDismiss,
   className,
+  ref,
 }: RecordAlertBannerProps) {
   if (!alert) return null;
 
@@ -36,6 +40,7 @@ export default function RecordAlertBanner({
 
   return (
     <div
+      ref={ref}
       data-testid="record-alert-banner"
       data-kind={alert.kind}
       data-severity={alert.severity}

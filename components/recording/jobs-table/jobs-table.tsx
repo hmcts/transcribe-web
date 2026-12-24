@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FileName } from "@/components/recording/file-name";
 import { JobProgress } from "@/components/recording/job-status/job-progress";
 import { JobStatusBadge } from "@/components/recording/job-status/job-status-badge";
 import { DeleteJobButton } from "@/components/recording/jobs-table/delete-job-button";
@@ -16,14 +17,13 @@ import {
   hasRunMetadata,
   JobMetadataPopover,
 } from "@/components/recording/jobs-table/job-metadata-popover";
-import { FileName } from "@/components/recording/ui/file-name";
+import { useHearingHref } from "@/hooks/use-hearing-href";
 import {
   formatHearingDate,
   formatHearingDates,
 } from "@/lib/recording/hearing-date";
 import { dayStatusNotes, type HearingRow } from "@/lib/recording/hearing-rows";
 import { countUnit, startTime } from "@/lib/recording/recording-label";
-import { jobPath } from "@/lib/recording/routes";
 import type { JobStatus } from "@/lib/recording/types";
 
 const TRANSCRIPT_LINK_LABEL: Record<JobStatus, string> = {
@@ -127,6 +127,8 @@ export function JobsTable({
   onDelete,
 }: JobsTableProps) {
   const router = useRouter();
+  // DIAAT-556: the workspace with `hearing_workspace` on, else the old page.
+  const hearingHref = useHearingHref();
 
   if (jobs.length === 0) {
     return (
@@ -184,7 +186,7 @@ export function JobsTable({
               // navigates. Keyboard/assistive-tech users get a real <Link>
               // in the last cell instead (overriding <tr>'s role here would
               // destroy its table-row semantics for the cells within it).
-              onClick={() => router.push(jobPath(job.id))}
+              onClick={() => router.push(hearingHref(job.id))}
               className="hover:bg-muted/30 transition-colors cursor-pointer"
             >
               <td className="px-4 py-3 font-medium">
@@ -241,7 +243,7 @@ export function JobsTable({
               </td>
               <td className="px-4 py-3">
                 <Link
-                  href={jobPath(job.id)}
+                  href={hearingHref(job.id)}
                   onClick={(e) => e.stopPropagation()}
                   className="text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
                 >

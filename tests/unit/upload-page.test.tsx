@@ -6,9 +6,16 @@ import { apiClient } from "@/lib/api-client";
 import { DECISIONS_HREF } from "@/lib/navigation";
 
 const push = vi.fn();
+const replace = vi.fn();
 const setIsProcessingTranscription = vi.fn();
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
+vi.mock("@/providers/runtime-flags", () => ({
+  useRuntimeFlags: () => ({
+    redesignManageLoaded: true,
+    named: { redesign_add_recording: true },
+  }),
+}));
 vi.mock("@/providers/transcripts", () => ({
   useTranscripts: () => ({ setIsProcessingTranscription }),
 }));
@@ -101,6 +108,14 @@ describe("the upload page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     expect(push).toHaveBeenCalledExactlyOnceWith(DECISIONS_HREF);
+  });
+
+  it("does not redirect with redesign_add_recording on: Add a recording does not exist yet", async () => {
+    render(<UploadPage />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Upload file" })).toBeTruthy();
   });
 
   it("shows no error and no report before anything fails", async () => {

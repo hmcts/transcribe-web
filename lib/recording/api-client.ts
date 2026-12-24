@@ -1,4 +1,6 @@
 import "server-only";
+import { refusalCodeIn } from "@/lib/access/refusals";
+import { JURISDICTION_HEADER, ROLE_HEADER } from "@/lib/jurisdiction-session";
 import type { BackendAuthContext } from "./auth-utils";
 import { multipartFileBody, type UploadFile } from "./multipart";
 import { automaticCaseReference } from "./recording-name";
@@ -22,8 +24,6 @@ import type {
   Word,
   WordCorrection,
 } from "./types";
-import { refusalCodeIn } from "@/lib/access/refusals";
-import { JURISDICTION_HEADER, ROLE_HEADER } from "@/lib/jurisdiction-session";
 
 export { colorForSpeaker } from "./speaker-color";
 
@@ -550,10 +550,7 @@ function toTranscriptionJob(job: BackendJob): TranscriptionJob {
       typeof meta.case_reference === "string"
         ? meta.case_reference
         : job.job_id,
-    tribunal:
-      typeof meta.tribunal === "string"
-        ? meta.tribunal
-        : "First-tier Tribunal — Immigration and Asylum Chamber",
+    tribunal: typeof meta.tribunal === "string" ? meta.tribunal : "",
     audioFileName:
       typeof meta.audio_file_name === "string" ? meta.audio_file_name : "audio",
     uploadedAt: job.created_at,
@@ -618,10 +615,7 @@ function toHearing(hearing: BackendHearing): Hearing {
     id: hearing.hearing_id,
     caseReference:
       hearing.case_reference ?? days[0]?.caseReference ?? hearing.hearing_id,
-    tribunal:
-      hearing.tribunal ??
-      days[0]?.tribunal ??
-      "First-tier Tribunal — Immigration and Asylum Chamber",
+    tribunal: hearing.tribunal ?? days[0]?.tribunal ?? "",
     status: toHearingStatus(hearing.status),
     days,
   };
@@ -631,9 +625,7 @@ function toHearingSummary(hearing: BackendHearingSummary): HearingSummary {
   return {
     id: hearing.hearing_id,
     caseReference: hearing.case_reference ?? hearing.hearing_id,
-    tribunal:
-      hearing.tribunal ??
-      "First-tier Tribunal — Immigration and Asylum Chamber",
+    tribunal: hearing.tribunal ?? "",
     status: toHearingStatus(hearing.status),
     createdAt: hearing.created_at ?? undefined,
     updatedAt: hearing.updated_at ?? undefined,
@@ -924,6 +916,27 @@ export async function getHearingHistory(
   return { items: body.items ?? [], total: body.total ?? 0 };
 }
 
+/**
+ * `GET /api/v1/hearings/{id}/transcript-export` (DIAAT-561, backend-7): the Word file, as the API's
+ * own Response so the route can send its body, `Content-Type` and `Content-Disposition` on without
+ * holding the file. `day` is a job id of the hearing; left out, every day. Throws BackendApiError
+ * for any refusal; its `code` is the API's (`no_transcript`, `export_too_large`, `export_timeout`,
+ * `transcript_export_off`, or an identity refusal) and `requestId` the error reference.
+ */
+export async function getHearingTranscriptExport(
+  hearingId: string,
+  { day }: { day?: string } = {},
+  auth: BackendAuthContext | null
+): Promise<Response> {
+  const query = new URLSearchParams({ format: "docx" });
+  if (day !== undefined) query.set("day", day);
+  return backendFetch(
+    `/api/v1/hearings/${encodeURIComponent(hearingId)}/transcript-export?${query}`,
+    undefined,
+    auth
+  );
+}
+
 // Returns the backend's raw Response — including non-2xx ones (404 if the
 // job/blob doesn't exist, 416 for an unsatisfiable range, etc.) — so the
 // route handler can forward the real status, headers, and body straight to
@@ -1007,7 +1020,6 @@ export async function uploadAudio(
 
 export interface SubmitJobMetadata {
   caseReference: string;
-  tribunal: string;
   audioFileName: string;
 }
 
@@ -1046,7 +1058,6 @@ export async function submitJob(
         audio_duration_seconds: audioDurationSeconds,
         metadata: {
           case_reference: metadata.caseReference,
-          tribunal: metadata.tribunal,
           audio_file_name: metadata.audioFileName,
         },
         hearing_id: hearing.hearingId,
@@ -1233,7 +1244,6 @@ export async function uploadAndSubmit(
       audio_url,
       {
         caseReference: caseReference ?? automaticCaseReference(filename),
-        tribunal: "First-tier Tribunal — Immigration and Asylum Chamber",
         audioFileName: filename,
       },
       blob_name,

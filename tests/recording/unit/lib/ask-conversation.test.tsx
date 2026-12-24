@@ -105,7 +105,7 @@ describe("a conversation about a hearing", () => {
         tag: "not_found",
       },
     ]);
-    expect(onAnswered).toHaveBeenCalledWith(result.current.turns[0]);
+    expect(onAnswered.mock.calls[0][0]).toEqual(result.current.turns[0]);
     expect(announce).toHaveBeenLastCalledWith("Not here.");
   });
 
