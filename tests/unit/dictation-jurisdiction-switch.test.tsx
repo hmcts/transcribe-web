@@ -4,7 +4,7 @@ import LiveDictation from "@/components/audio/dictation/dictation";
 import type { SectionedTranscript } from "@/components/audio/dictation/types";
 import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 
-// A jurisdiction switch reloads the tab. On /speech-demo nothing LiveDictation
+// A jurisdiction switch reloads the tab. Standing alone (as /speech-demo did) nothing LiveDictation
 // holds is saved, so it stops the switch while it holds a transcript or a
 // recording. Embedded in the record page, which saves its draft before a switch,
 // it leaves the switch to that page.
@@ -29,7 +29,7 @@ vi.mock("@/lib/environment", async (importOriginal) => ({
   shouldPrepopulateLocalDemoData: () => false,
 }));
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 
 vi.mock("@/providers/user-settings", () => ({
   useUserSettings: () => ({ user: null, loading: false }),
@@ -57,7 +57,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("LiveDictation on /speech-demo during a jurisdiction switch", () => {
+describe("LiveDictation standing alone during a jurisdiction switch", () => {
   it("lets the switch through when there is nothing to lose", async () => {
     render(<LiveDictation />);
 
@@ -103,7 +103,7 @@ describe("LiveDictation on /speech-demo during a jurisdiction switch", () => {
   });
 });
 
-describe("LiveDictation on /speech-demo", () => {
+describe("LiveDictation standing alone", () => {
   it("has no hearing form or submission: the IAC hearing form is retired", () => {
     render(<LiveDictation />);
 

@@ -89,7 +89,7 @@ vi.mock("@/lib/speech-session-telemetry", () => ({
 }));
 
 const mockToast = vi.hoisted(() => ({ error: vi.fn(), dismiss: vi.fn() }));
-vi.mock("sonner", () => ({ toast: mockToast }));
+vi.mock("@/lib/toast", () => ({ toast: mockToast }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 

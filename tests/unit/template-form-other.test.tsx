@@ -53,8 +53,10 @@ function Harness({
   fields,
   start = {},
   changes,
+  variant,
 }: {
   fields: TemplateFormField[];
+  variant?: "workspace";
   start?: TemplateValues;
   changes: (values: TemplateValues) => void;
 }) {
@@ -77,6 +79,7 @@ function Harness({
       }}
       errors={{}}
       onClear={() => setValues({})}
+      variant={variant}
     />
   );
 }
@@ -163,6 +166,37 @@ describe("Other on Choose one (DIAAT-526)", () => {
     const { user } = renderForm([{ ...LOCATION, other: undefined }]);
     await user.click(screen.getByRole("combobox"));
     expect(screen.queryByRole("option", { name: "Other" })).toBeNull();
+  });
+});
+
+describe("Other on the hearing workspace's Details tab (DIAAT-526, DIAAT-559)", () => {
+  it("takes the judge's own answer to Choose one and Choose several", async () => {
+    const changes = vi.fn<(values: TemplateValues) => void>();
+    const user = userEvent.setup();
+    render(
+      <Harness
+        fields={[LOCATION, SEEN]}
+        changes={changes}
+        variant="workspace"
+      />
+    );
+    await user.click(
+      screen.getByRole("combobox", { name: /Hearing location/ })
+    );
+    await user.click(screen.getByRole("option", { name: "Other" }));
+    await user.type(
+      screen.getByLabelText("Your answer for Hearing location"),
+      "Hatton Cross"
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Other" }));
+    await user.type(
+      screen.getByLabelText("Your answer for Documents seen"),
+      "A letter"
+    );
+    expect(changes.mock.calls.at(-1)?.[0]).toEqual({
+      Location: "Hatton Cross",
+      Seen: ["A letter"],
+    });
   });
 });
 
