@@ -12,14 +12,14 @@ import { ET_REF, IAC_REF, ME } from "../access-helpers";
 // deactivated or reactivated (never one's own), with each person's role history
 // across all jurisdictions.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 let persona: MeResponse = ME.jurisdictionSuperAdministrator;
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const request = vi.mocked(apiClient.request);
 

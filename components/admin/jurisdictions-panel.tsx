@@ -2,11 +2,9 @@
 
 import { Loader2, Plus, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { RoleHolders } from "@/components/admin/role-holders";
 import { SettingHistory } from "@/components/admin/setting-history";
 import { SignOffFields } from "@/components/admin/sign-off";
-import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,11 +20,15 @@ import {
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
+import { JURISDICTION_ADMINISTRATOR } from "@/lib/access/assignable-roles";
+import { describeRefusal } from "@/lib/access/refusal-messages";
 import {
   type AdminJurisdiction,
   fetchAdminJurisdictions,
@@ -34,11 +36,10 @@ import {
   STAGES,
   saveJurisdiction,
 } from "@/lib/admin-jurisdictions-api";
-import { type JurisdictionStage, stageNote } from "@/lib/jurisdiction-api";
-import { JURISDICTION_ADMINISTRATOR } from "@/lib/access/assignable-roles";
-import { describeRefusal } from "@/lib/access/refusal-messages";
 import { fetchJurisdictionHistory, restoreJurisdiction } from "@/lib/history-api";
+import { type JurisdictionStage, stageNote } from "@/lib/jurisdiction-api";
 import { NO_SIGN_OFF, SIGN_OFF_MISSING, type SignOffDraft, signedOffText, signOffToSend } from "@/lib/sign-off";
+import { toast } from "@/lib/toast";
 import { useAccess } from "@/providers/access";
 
 /**
@@ -63,14 +64,21 @@ import { useAccess } from "@/providers/access";
 const message = (error: unknown, savingJurisdiction = false) =>
   describeRefusal(error, { savingJurisdiction });
 
-export function JurisdictionsPanel() {
+export function JurisdictionsPanel({
+  initialCode,
+}: {
+  /** Open with this jurisdiction chosen: the Edit address `/manage/jurisdictions/<code>`. */
+  initialCode?: string;
+} = {}) {
   const { can } = useAccess();
   const canManage = can("jurisdictions.manage");
   const canCreate = can("jurisdiction.create");
   const canAssign = can("jurisdiction_admin.assign");
   const [jurisdictions, setJurisdictions] = useState<AdminJurisdiction[]>([]);
   const [wordingKeys, setWordingKeys] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(
+    initialCode?.toUpperCase() ?? null
+  );
   // Bumped to reopen the editor from the server's copy, dropping unsaved edits.
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [creating, setCreating] = useState(false);
@@ -163,6 +171,7 @@ export function JurisdictionsPanel() {
 
       <div className="rounded-md border">
         <Table>
+          <TableCaption className="sr-only">Jurisdictions</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead>Code</TableHead>

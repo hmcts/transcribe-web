@@ -2,17 +2,17 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JurisdictionsPanel } from "@/components/admin/jurisdictions-panel";
+import type { MeResponse } from "@/lib/access/types";
 import type * as api from "@/lib/admin-jurisdictions-api";
 import { apiClient } from "@/lib/api-client";
 import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
-import type { MeResponse } from "@/lib/access/types";
 import { ME } from "../access-helpers";
 
 // DIAAT-356, DIAAT-394: whoever may manage jurisdictions adds one and edits its
 // settings from the admin area, because nobody may run a command on the cluster.
 // Who administers a jurisdiction is a role assignment (DIAAT-373), not a setting.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 
 let persona: MeResponse = ME.jurisdictionSuperAdministrator;
@@ -28,7 +28,7 @@ vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const IAC: api.AdminJurisdiction = {
   code: "IAC",
@@ -147,6 +147,18 @@ describe("JurisdictionsPanel", () => {
     expect(screen.getByRole("button", { name: "ET" })).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.queryByText(/New users join/i)).toBeNull();
+  });
+
+  it("opens with the jurisdiction of the Edit address chosen (manageother-17: /manage/jurisdictions/<code>)", async () => {
+    serve({ jurisdictions: [IAC, ET] });
+    render(<JurisdictionsPanel initialCode="et" />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Edit ET" })
+    ).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Employment Tribunal"
+    );
   });
 
   // DIAAT-345: stages. An API that reports them gets the stage controls; one that does not

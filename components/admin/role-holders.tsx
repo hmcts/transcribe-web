@@ -2,7 +2,6 @@
 
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
 import {
   hasTarget,
   NOBODY,
@@ -27,6 +26,7 @@ import {
   deleteAssignment,
   fetchUsersHolding,
 } from "@/lib/admin-users-api";
+import { toast } from "@/lib/toast";
 import { useAccess } from "@/providers/access";
 
 /**
@@ -81,7 +81,10 @@ export function RoleHolders({
     void load();
   }, [load]);
 
-  async function add(target: { user_id: string } | { email: string }, name: string) {
+  async function add(
+    target: { user_id: string } | { email: string },
+    name: string
+  ) {
     setBusy(true);
     try {
       await createAssignment(target, jurisdiction, role);
@@ -139,10 +142,7 @@ export function RoleHolders({
           disabled={busy}
         />
         <div className="flex gap-2 pt-6">
-          <Button
-            type="submit"
-            disabled={busy || !hasTarget(who)}
-          >
+          <Button type="submit" disabled={busy || !hasTarget(who)}>
             <Plus className="mr-1 h-4 w-4" aria-hidden />
             Add {noun}
           </Button>
@@ -162,19 +162,27 @@ export function RoleHolders({
       {error ? (
         <div role="alert" className="text-destructive">
           <p>{error}</p>
-          <Button variant="outline" size="sm" className="mt-2" onClick={() => void load()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            onClick={() => void load()}
+          >
             Retry
           </Button>
         </div>
       ) : holders === null ? (
         <div className="flex justify-center py-4" role="status">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden />
+          <Loader2
+            className="h-5 w-5 animate-spin text-muted-foreground"
+            aria-hidden
+          />
           <span className="sr-only">Loading</span>
         </div>
       ) : holders.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nobody yet.</p>
       ) : (
-        <Table>
+        <Table aria-labelledby={headingId}>
           <TableHeader>
             <TableRow>
               <TableHead>Email</TableHead>
@@ -191,7 +199,9 @@ export function RoleHolders({
                   <TableCell className="font-medium">
                     {holder.email}
                     {holder.id === me?.user.id && (
-                      <span className="ml-1 font-normal text-muted-foreground">(you)</span>
+                      <span className="ml-1 font-normal text-muted-foreground">
+                        (you)
+                      </span>
                     )}
                     {holder.name && (
                       <span className="block text-xs font-normal text-muted-foreground">
@@ -208,7 +218,9 @@ export function RoleHolders({
                           variant="destructive"
                           size="sm"
                           disabled={busy}
-                          onClick={() => void remove(assignment.id, holder.email)}
+                          onClick={() =>
+                            void remove(assignment.id, holder.email)
+                          }
                         >
                           Confirm remove
                         </Button>
