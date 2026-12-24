@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./bn-tokens.css";
 
 /*
  * Tailwind v4 dropped `@tailwind base/components/utilities` in favour
@@ -44,10 +45,18 @@
     --sidebar-accent-foreground: 240 5.9% 10%;
     --sidebar-border: 220 13% 91%;
     --sidebar-ring: 217.2 91.2% 59.8%;
-    /* Where the page starts under the fixed header, and where what sticks to
-       the window sticks. The feedback recording bar moves both below itself. */
-    --chrome-top: 3.5rem;
+    /* Where the page starts under the header (and the cookie banner that content-6 puts
+       above it: it publishes its height as --banner-h on <html>), and where what sticks to
+       the window sticks. The feedback recording bar moves --chrome-top and --pinned-top
+       below itself with an inline style on <html>, so they are defined here and nowhere
+       else (never on a descendant). */
+    --header-h: 3.5rem;
+    --chrome-top: calc(var(--banner-h, 0px) + var(--header-h));
     --pinned-top: 0px;
+    /* The width the docked Ask panel takes beside the hearing (ask-4). 0 until the panel is
+       shown: the slot then publishes 380px on <html>, and removes it when the panel is
+       minimised, a sheet, or gone. Read by the workspace grid, the footer and the dictation dock. */
+    --ask-w: 0px;
   }
 
   .dark {
@@ -96,6 +105,11 @@
   body {
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
+  }
+  /* Focus is moved to the main and to a page's h1 by script after a navigation
+     (components/shell/route-focus.tsx). They are not controls: no ring round the page. */
+  :where(main, h1)[tabindex="-1"]:focus {
+    outline: none;
   }
 }
 
@@ -238,5 +252,774 @@
   30%, 60% {
     background-position: calc(100% + var(--shiny-width)) 0;
     }
+  }
+}
+
+/* Toast entrance (components/ui/toast-host.tsx); only used under motion-safe. */
+@keyframes bn-toast-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/*
+ * Ask about this hearing in the workspace (DIAAT-532; prototype lines 722-799): the panel and its
+ * bar. What is inside the panel is `components/ask`, shared with the old hearing page. Values are
+ * the prototype's, read from the shell tokens (`--bn-*`, app/bn-tokens.css); the fallbacks keep it
+ * legible when the page is not under `.bn`. The panel's own place in the page (`--ask-w`, the footer, the dock, the sheet's
+ * inert) is `ask-4-layout-shortcut-sheet`.
+ */
+.ask,
+.ask-pill {
+  --ask-surface: var(--bn-surface, hsl(var(--background)));
+  --ask-surface-2: var(--bn-surface-2, hsl(var(--muted)));
+  --ask-border: var(--bn-border, hsl(var(--border)));
+  --ask-border-strong: var(--bn-border-strong, hsl(var(--border)));
+  --ask-text: var(--bn-text, hsl(var(--foreground)));
+  --ask-text-3: var(--bn-text-3, hsl(var(--muted-foreground)));
+  --ask-accent: var(--bn-accent, hsl(var(--primary)));
+  --ask-accent-soft: var(--bn-accent-soft, hsl(var(--secondary)));
+  --ask-accent-text: var(--bn-accent-text, hsl(var(--primary)));
+  --ask-shadow-3: var(--bn-shadow-3, 0 12px 48px rgba(20, 20, 30, 0.18));
+}
+
+/* Fixed, so it never moves or resizes as the page scrolls. The top follows --chrome-top (the
+   header, a cookie banner and the feedback recording bar), so nothing here measures the header. */
+.ask {
+  position: fixed;
+  z-index: 30;
+  top: var(--chrome-top);
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  display: flex;
+  flex-direction: column;
+  background: var(--ask-surface);
+  color: var(--ask-text);
+  border-left: 1px solid var(--ask-border);
+  overflow: hidden;
+}
+.ask-pill {
+  position: fixed;
+  z-index: 50;
+  right: 16px;
+  /* Above the dictation dock: --dock-h is its measured height (lib/shell/dock-height.ts), 0 where
+     there is no dock, so a wrapped dock or zoomed text cannot cover the bar. The dock floats
+     1rem (or the safe area) above the screen's edge, which --dock-h does not include, so that gap
+     is added too, but only while there is a dock (the min() is 0 with none): the browser check at
+     1100, 760 and 320 px showed the bar 2px into the dock without it. */
+  bottom: calc(
+    var(--dock-h, 0px) + min(var(--dock-h, 0px), max(1rem, env(safe-area-inset-bottom, 0px))) +
+      14px
+  );
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 14px 0 16px;
+  border-radius: 99px;
+  border: 1px solid var(--ask-border-strong);
+  background: var(--ask-surface);
+  color: var(--ask-text);
+  box-shadow: var(--ask-shadow-3);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+}
+.ask-pill:hover {
+  background: var(--ask-surface-2);
+}
+.ask-pill svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.ask-pill .ask-pill-icon {
+  color: var(--ask-accent-text);
+}
+.ask-pill .ask-pill-chev {
+  width: 15px;
+  height: 15px;
+  color: var(--ask-text-3);
+}
+.ask-pill-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ask-text-3);
+}
+.ask-badge {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: var(--ask-accent-soft);
+  color: var(--ask-accent-text);
+}
+@media (max-width: 760px) {
+  .ask-pill {
+    right: 10px;
+    height: 42px;
+    padding: 0 12px;
+  }
+  .ask-pill-text {
+    font-size: 13px;
+  }
+}
+@media (max-width: 1100px) {
+  .ask {
+    z-index: 45;
+    width: min(440px, 100vw);
+    box-shadow: var(--ask-shadow-3);
+  }
+}
+.ask-in {
+  animation: ask-up 0.22s ease-out;
+}
+.ask-pill-in {
+  animation: ask-rise 0.2s ease-out;
+}
+@keyframes ask-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@keyframes ask-rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-in,
+  .ask-pill-in {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .ask-badge {
+    border: 1px solid CanvasText;
+  }
+}
+
+/*
+ * Ask docked beside the hearing (ask-4-layout-shortcut-sheet; prototype lines 726-727 and 956-967).
+ * The panel itself is fixed under --chrome-top (above); these are the rules that make room for it.
+ * What moves is read from --ask-w, which is 0 unless the panel is docked: the workspace's second
+ * grid column (the prototype's padding-right), the footer (an utility class in app-footer.tsx:
+ * padding-right 28px + --ask-w) and the dictation dock (inline style in dock.tsx). At 1100px and
+ * below the panel is a bar or a sheet, --ask-w is 0 and nothing moves.
+ *
+ * Between 1101 and 1520px with the panel docked, a two-column tab puts its rail under the content,
+ * not beside it, so the editor keeps its width and nothing scrolls sideways (area-4). The grid is
+ * marked data-ask-grid and its rail data-ask-rail (Details today; Decision's layout adds the same
+ * two marks). Notes has no rail: its section list is a 220px column that stays.
+ */
+@media (min-width: 1101px) and (max-width: 1520px) {
+  [data-slot="hearing-workspace"].has-ask [data-ask-grid] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-slot="hearing-workspace"].has-ask [data-ask-grid] > [data-ask-rail] {
+    position: static;
+    /* In the flow it is as tall as it is: no inner scroll (see .decision-rail). */
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+/*
+ * The Decision tab (decision-11, DIAAT-539; prototype lines 311-312, 385-407, 539, 666-667, 687).
+ * The values are the shell tokens (`--bn-*`, app/bn-tokens.css, Appendix A of the spec); the
+ * fallbacks keep the page legible if it is shown with `redesign_shell` off. The labels in the
+ * margin and the colours are on screen only: they are not in the Word file.
+ */
+.decision-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.decision-grid > * {
+  min-width: 0;
+}
+@media (min-width: 1101px) {
+  .decision-grid {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+.decision-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* Sticky under the header while it is beside the document; static below 1100px (and, with Ask
+   docked, between 1101 and 1520px, by the rule above for [data-ask-rail]). */
+/* Only where the viewport is tall enough to hold a useful part of it (a short window, or a zoomed one,
+   leaves it in the flow, so nothing below the fold such as Mark as ready is out of reach: 2.4.11,
+   1.4.10), and never taller than the space under the header: a long rail scrolls inside itself, its
+   controls scrolling into view when focused. The padding and the matching margin leave room for focus
+   rings inside the scroll box. */
+@media (min-width: 1101px) and (min-height: 640px) {
+  .decision-rail {
+    position: sticky;
+    top: calc(var(--chrome-top, 0px) + 20px);
+    max-height: calc(100vh - var(--chrome-top, 0px) - 40px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    margin: -4px;
+  }
+}
+.decision-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.decision-docwrap {
+  /* The container the margin labels ask about (see "Where a box came from" below). */
+  container: decision-doc / inline-size;
+  background: var(--bn-surface-2, hsl(var(--muted)));
+  border: 1px solid var(--bn-border, hsl(var(--border)));
+  border-radius: var(--bn-r-lg, 14px);
+  padding: 30px;
+}
+.decision-doc {
+  background: var(--bn-paper, hsl(var(--card)));
+  color: var(--bn-text, hsl(var(--foreground)));
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 64px 72px;
+  border-radius: 4px;
+  box-shadow: var(--bn-shadow-2, 0 1px 2px rgba(20, 20, 30, 0.04), 0 6px 20px rgba(20, 20, 30, 0.07));
+  font-family: var(--bn-font-doc, Charter, "Iowan Old Style", Georgia, serif);
+  font-size: 15.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.decision-doc p {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+}
+.decision-doc h3 {
+  font-family: var(--bn-font-doc, Charter, "Iowan Old Style", Georgia, serif);
+  font-size: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 34px 0 10px;
+  font-weight: 700;
+}
+.decision-doc h3:first-child {
+  margin-top: 0;
+}
+.decision-doc .decision-notice {
+  text-align: center;
+  font-weight: 700;
+}
+.decision-doc .decision-unsupported {
+  color: var(--bn-text-3, hsl(var(--muted-foreground)));
+  font-style: italic;
+}
+.decision-doc .decision-blk {
+  position: relative;
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin: 0 -6px;
+}
+.decision-doc .decision-blk > :last-child {
+  margin-bottom: 0;
+}
+/* The editing surface of a block (decision-16; P:393-395). The group is `.decision-blk`; the one textbox
+   inside it has the look the prototype gives `.blk`. The background change on focus is not a focus
+   indicator by itself (AC-X3), so :focus-visible adds the 3 px ring. */
+.decision-doc .decision-textbox {
+  position: relative;
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  transition: background 0.15s;
+  outline: none;
+}
+/* The words are shown as the Word output and decision-11's view show them (runs of spaces and a
+   newline inside a paragraph collapse). While the judge is typing, spaces and breaks must show as
+   typed, so only the focused, editable box keeps them (BD-decision-16-9). */
+.decision-doc .decision-textbox[contenteditable="true"]:focus {
+  white-space: pre-wrap;
+}
+.decision-doc .decision-textbox > div {
+  margin: 0 0 12px;
+}
+.decision-doc .decision-textbox > div:last-child {
+  margin-bottom: 0;
+}
+.decision-doc .decision-textbox:hover {
+  background: var(--bn-surface-2, hsl(var(--muted)));
+}
+.decision-doc .decision-textbox:focus {
+  background: var(--bn-accent-soft, hsl(var(--secondary)));
+}
+.decision-doc .decision-textbox:focus-visible {
+  outline: 3px solid var(--bn-focus, hsl(var(--ring)));
+  outline-offset: 2px;
+}
+.decision-doc .decision-textbox[aria-readonly="true"]:hover {
+  background: transparent;
+}
+/* A marker where there are no words yet: shown as the placeholder of an empty textbox. */
+.decision-doc .decision-textbox[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 2px;
+  pointer-events: none;
+  color: var(--bn-warning, #a35a05);
+}
+.decision-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 12px;
+  table-layout: fixed;
+}
+.decision-doc td,
+.decision-doc th {
+  border: 1px solid var(--bn-border-strong, hsl(var(--border)));
+  padding: 6px 10px;
+  vertical-align: top;
+  text-align: left;
+}
+.decision-doc th {
+  font-weight: 700;
+  background: var(--bn-surface-2, hsl(var(--muted)));
+}
+.decision-doc td p,
+.decision-doc th p {
+  margin: 0;
+}
+/* An answer or a dictated box printed inside a line of the template. */
+.decision-doc .decision-fv {
+  border-radius: 3px;
+}
+/* A marker where a required answer or a dictated box has nothing: its brackets say so, and the
+   dashed border carries it in forced colours; the colour is not the only sign (AC-X11). */
+.decision-doc [data-state="gap"],
+.decision-doc [data-state="empty_dictated"] {
+  color: var(--bn-warning, #a35a05);
+}
+.decision-doc .decision-chip {
+  font-family: var(--bn-font, system-ui, sans-serif);
+  font-size: 13px;
+  padding: 1px 8px;
+  border-radius: 5px;
+  background: var(--bn-surface-2, hsl(var(--muted)));
+  color: var(--bn-text-3, hsl(var(--muted-foreground)));
+  border: 1px dashed var(--bn-border-input, hsl(var(--muted-foreground)));
+  white-space: normal;
+}
+/*
+ * Where a box came from (decision-12, DIAAT-540; prototype lines 396-398). A bold line, a sub line and a
+ * 3px bar in the margin of the page, 11px. The prototype's 72px margin is narrower than the label, which
+ * hung over the edge of the sheet: where the label is in the margin the sheet has a wider one (below). The label is screen only: it is aria-hidden (the block's
+ * hidden sentence says the same), never printed and never in the Word file. A notes bar takes its
+ * section's colour from a class (SECTION_COLORS); the other two from a token.
+ */
+.decision-doc .decision-src {
+  position: absolute;
+  left: -128px;
+  top: 6px;
+  width: 110px;
+  text-align: right;
+  font-family: var(--bn-font, system-ui, sans-serif);
+  font-size: 11px;
+  line-height: 1.35;
+  letter-spacing: normal;
+  text-transform: none;
+  font-weight: 400;
+  color: var(--bn-text-3, hsl(var(--muted-foreground)));
+}
+.decision-src b {
+  display: block;
+  font-weight: 600;
+}
+.decision-src-bar {
+  position: absolute;
+  right: -12px;
+  top: 0;
+  width: 3px;
+  height: 100%;
+  border-radius: 3px;
+}
+.decision-src-bar[data-color="accent"] {
+  background: var(--bn-accent, hsl(var(--primary)));
+}
+.decision-src-bar[data-color="text-3"] {
+  background: var(--bn-text-3, hsl(var(--muted-foreground)));
+}
+/*
+ * The page margin has room for the label only when the document's own column is wide enough (the
+ * prototype hides it at a 1100px viewport, which loses it and ignores the docked Ask panel). The
+ * container is .decision-docwrap, whose content box is the column less its 30px padding on each side:
+ * 840px here is a 900px column. Narrower, the label is a caption above the block with its colour as a
+ * swatch beside the words, so it is never the colour alone (AC-X11).
+ */
+/* A box inside a table cell has no margin of its own: the label there is the caption, whatever the width. */
+.decision-doc td .decision-src,
+.decision-doc th .decision-src {
+  position: static;
+  width: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: 0 0 2px;
+  text-align: left;
+}
+.decision-doc td .decision-src b,
+.decision-doc th .decision-src b {
+  display: inline;
+}
+.decision-doc td .decision-src-bar,
+.decision-doc th .decision-src-bar {
+  position: static;
+  order: -1;
+  flex: none;
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+}
+@media screen {
+  @container decision-doc (min-width: 840px) {
+    /* The whole label is on the sheet: 18px of paper, the label, then the bar. The lines of the document
+       stay 616px long, as at 760px with the prototype's margins. */
+    .decision-doc:has(> .decision-blk > .decision-src) {
+      max-width: 840px;
+      padding-left: 152px;
+    }
+  }
+}
+@container decision-doc (max-width: 839px) {
+  .decision-doc .decision-src {
+    position: static;
+    width: auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    margin: 0 0 2px;
+    text-align: left;
+  }
+  .decision-src b {
+    display: inline;
+  }
+  .decision-src-bar {
+    position: static;
+    order: -1;
+    flex: none;
+    width: 14px;
+    height: 8px;
+    border-radius: 2px;
+  }
+}
+/*
+ * "Show answers from Details" (decision-12, DIAAT-541; prototype line 564): a tint and an underline
+ * (the underline is the cue that is not colour). The page sets data-highlight only while it is on, on an
+ * answer that came from a question: a box inside a line, or the text of a whole-box answer.
+ */
+.decision-doc [data-highlight="true"].decision-fv,
+.decision-doc .decision-blk[data-highlight="true"] .decision-ans,
+.decision-doc .decision-blk[data-highlight="true"] .decision-textbox > div {
+  background: var(--bn-accent-soft, hsl(var(--primary) / 0.14));
+  box-shadow: inset 0 -2px 0 var(--bn-accent, hsl(var(--primary)));
+}
+.decision-doc .decision-blk[data-highlight="true"] .decision-ans,
+.decision-doc .decision-blk[data-highlight="true"] .decision-textbox > div {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@media print {
+  .decision-doc .decision-src,
+  .decision-doc td .decision-src,
+  .decision-doc th .decision-src {
+    display: none;
+  }
+  .decision-doc [data-highlight="true"].decision-fv,
+  .decision-doc .decision-blk[data-highlight="true"] .decision-ans,
+  .decision-doc .decision-blk[data-highlight="true"] .decision-textbox > div {
+    background: none;
+    box-shadow: none;
+  }
+}
+/* A required gap in the text: a button or link with a dashed border and the brackets of the marker, so
+   colour is not the only sign (AC-X11). At least 24px high (WCAG 2.5.8); the global focus ring applies. */
+.decision-doc .decision-slot {
+  display: inline-block;
+  min-height: 24px;
+  max-width: 100%;
+  font-family: var(--bn-font, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 22px;
+  text-decoration: none;
+  text-align: left;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--bn-warning-soft, #fdf3e4);
+  color: var(--bn-warning, #a35a05);
+  border: 1px dashed var(--bn-warning, #a35a05);
+  cursor: pointer;
+  white-space: normal;
+}
+.decision-doc .decision-slot:hover {
+  text-decoration: underline;
+}
+.decision-doc .decision-slot:focus-visible {
+  outline: 3px solid var(--bn-focus, #2450d6);
+  outline-offset: 2px;
+}
+/* The quotes of a box (decision-20, DIAAT-545; P:400, 968-969): a list under the box's textbox, screen only.
+   The time button is the decision's own citation (not the Ask citation square); Remove is a small pill. */
+.decision-doc .decision-quotes-wrap {
+  margin: 4px 0 0;
+  font-family: var(--bn-font, system-ui, sans-serif);
+}
+.decision-doc .decision-quotes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.decision-doc .decision-quotes > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.decision-doc .decision-cite,
+.decision-doc .decision-cite-text {
+  font-family: var(--bn-font, system-ui, sans-serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0;
+  background: var(--bn-accent-soft, hsl(var(--secondary)));
+  color: var(--bn-accent-text, hsl(var(--primary)));
+  white-space: nowrap;
+}
+.decision-doc .decision-cite {
+  cursor: pointer;
+}
+.decision-doc .decision-cite-x {
+  font-family: var(--bn-font, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--bn-border-input, hsl(var(--muted-foreground)));
+  background: var(--bn-surface, hsl(var(--background)));
+  color: var(--bn-text-2, hsl(var(--muted-foreground)));
+  cursor: pointer;
+}
+.decision-doc .decision-cite-x:hover,
+.decision-doc .decision-cite-x[aria-disabled="true"] {
+  color: var(--bn-danger, hsl(var(--destructive)));
+  border-color: var(--bn-danger, hsl(var(--destructive)));
+}
+.decision-doc .decision-cite:focus-visible,
+.decision-doc .decision-cite-x:focus-visible {
+  outline: 3px solid var(--bn-focus, #2450d6);
+  outline-offset: 2px;
+}
+.decision-doc .decision-quotes-failure {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--bn-danger, hsl(var(--destructive)));
+}
+@media print {
+  .decision-doc .decision-quotes-wrap {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .decision-doc .decision-cite,
+  .decision-doc .decision-cite-text {
+    border: 1px solid ButtonText;
+  }
+  .decision-doc .decision-cite {
+    color: LinkText;
+  }
+}
+/* The checklist card (P:289-290, 403-407). */
+.decision-progress {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bn-surface-3, hsl(var(--secondary)));
+  overflow: hidden;
+}
+.decision-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--bn-success, #146b3d);
+  transition: width 0.4s;
+}
+.decision-progress[data-pending="true"] > i {
+  background: var(--bn-warning, #a35a05);
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-progress > i {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .decision-progress {
+    border: 1px solid CanvasText;
+  }
+  .decision-progress > i {
+    background: Highlight;
+  }
+}
+.decision-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.decision-checklist .decision-ci {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 0;
+  border-top: 1px solid var(--bn-border, hsl(var(--border)));
+  font-size: 13.5px;
+}
+.decision-checklist .decision-ci:first-child {
+  border-top: 0;
+}
+.decision-checklist .decision-ci svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+}
+.decision-ci[data-state="ok"] svg {
+  color: var(--bn-success, #146b3d);
+}
+.decision-ci[data-state="todo"] svg {
+  color: var(--bn-warning, #a35a05);
+}
+/* The error summary (P:567-570, 720-721). It is scrolled to below the sticky header (AC-X3). */
+.decision-error-summary {
+  border: 3px solid var(--bn-danger, hsl(var(--destructive)));
+  border-radius: var(--bn-r, 8px);
+  padding: 14px 16px;
+  background: var(--bn-surface, hsl(var(--background)));
+  scroll-margin-top: calc(var(--chrome-top, 0px) + var(--pinned-top, 0px) + 12px);
+}
+.decision-error-summary h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.decision-error-summary p {
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+.decision-error-summary ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.decision-error-summary li {
+  margin: 2px 0;
+}
+.decision-error-summary a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+  color: var(--bn-danger, hsl(var(--destructive)));
+  text-decoration: underline;
+  font-weight: 600;
+}
+/* With the redesign shell off there are no --bn-* tokens and the fallbacks above are the light ones:
+   in the dark theme the same colours would sit on a dark page. With the tokens defined these resolve
+   to the same values as the tokens do. */
+.dark .decision-doc .decision-slot {
+  background: var(--bn-warning-soft, #2d2213);
+  color: var(--bn-warning, #f0a54a);
+  border-color: var(--bn-warning, #f0a54a);
+}
+.dark .decision-doc [data-state="gap"],
+.dark .decision-doc [data-state="empty_dictated"] {
+  color: var(--bn-warning, #f0a54a);
+}
+.dark .decision-progress > i {
+  background: var(--bn-success, #3ccf86);
+}
+.dark .decision-progress[data-pending="true"] > i {
+  background: var(--bn-warning, #f0a54a);
+}
+.dark .decision-ci[data-state="ok"] svg {
+  color: var(--bn-success, #3ccf86);
+}
+.dark .decision-ci[data-state="todo"] svg {
+  color: var(--bn-warning, #f0a54a);
+}
+@media (max-width: 760px) {
+  .decision-doc {
+    padding: 32px 24px;
+  }
+}
+@media (max-width: 640px) {
+  .decision-docwrap {
+    padding: 8px;
+  }
+  .decision-doc {
+    padding: 24px 18px;
+  }
+}
+@media (forced-colors: active) {
+  .decision-doc {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .decision-doc .decision-chip {
+    border-color: CanvasText;
+  }
+  /* The tint is not drawn in forced colours: a 1px line under the answer carries it (P:606). */
+  .decision-doc [data-highlight="true"].decision-fv,
+  .decision-doc .decision-blk[data-highlight="true"] .decision-ans,
+  .decision-doc .decision-blk[data-highlight="true"] .decision-textbox > div {
+    background: none;
+    box-shadow: none;
+    border-bottom: 1px solid CanvasText;
+  }
+  .decision-src-bar {
+    background: CanvasText;
+  }
+  .decision-doc .decision-slot {
+    border-color: LinkText;
+    color: LinkText;
+  }
+  .decision-error-summary {
+    border-color: CanvasText;
+  }
+  .decision-doc .decision-textbox:focus-visible {
+    outline-color: Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-doc .decision-textbox {
+    transition: none;
   }
 }

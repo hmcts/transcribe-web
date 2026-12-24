@@ -7,6 +7,15 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import * as React from "react";
 
+import { FOCUS_RING } from "@/components/ui/focus";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_HEADER_CLASS,
+  dialogPanelClass,
+  OVERLAY_CLASS,
+  PANEL_CLOSE_CLASS,
+} from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
@@ -20,13 +29,18 @@ const DialogClose = DialogPrimitive.Close;
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+>(({ className, onClick, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn(
-      "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      className
-    )}
+    className={cn(OVERLAY_CLASS, className)}
+    // Radix portals the overlay to <body>, but React replays events through the component
+    // tree, so a backdrop click would reach an ancestor that navigates (a clickable table
+    // row). Radix's own outside-dismiss listens for document-level pointer events, so this
+    // does not stop the dialog closing. (Copied from the second kit's alert dialog.)
+    onClick={(e) => {
+      e.stopPropagation();
+      onClick?.(e);
+    }}
     {...props}
   />
 ));
@@ -34,20 +48,20 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    /** The wide panel: 760 px under the redesign (P:220), 48 rem before. */
+    wide?: boolean;
+  }
+>(({ className, children, wide = false, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
-      className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
-        className
-      )}
+      className={cn(dialogPanelClass(wide), className)}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+      <DialogPrimitive.Close className={cn(PANEL_CLOSE_CLASS, FOCUS_RING)}>
         <X className="size-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -62,8 +76,10 @@ function DialogHeader({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-dlg-part="header"
       className={cn(
         "flex flex-col space-y-1.5 text-center sm:text-left",
+        DIALOG_HEADER_CLASS,
         className
       )}
       {...props}
@@ -72,14 +88,35 @@ function DialogHeader({
 }
 DialogHeader.displayName = "DialogHeader";
 
+/**
+ * The part of a dialog that scrolls when the content is taller than the screen. Under the
+ * redesign the panel is capped at `100vh - 14vh - 16px` and this body takes the overflow,
+ * so the header and footer stay in view at 200 % zoom (P:923-924, S-0.2).
+ */
+function DialogBody({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      data-dlg-part="body"
+      className={cn(DIALOG_BODY_CLASS, className)}
+      {...props}
+    />
+  );
+}
+DialogBody.displayName = "DialogBody";
+
 function DialogFooter({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-dlg-part="footer"
       className={cn(
         "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
+        DIALOG_FOOTER_CLASS,
         className
       )}
       {...props}
@@ -117,6 +154,7 @@ DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
