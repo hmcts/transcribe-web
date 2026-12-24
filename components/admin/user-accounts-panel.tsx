@@ -2,7 +2,6 @@
 
 import { Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Pager } from "@/components/admin/pager";
 import { RoleHistory } from "@/components/admin/role-history";
 import { Badge } from "@/components/ui/badge";
@@ -12,19 +11,21 @@ import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/admin-request";
-import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
 import {
   type AdminUser,
   deactivateUser,
   fetchAdminUsers,
   reactivateUser,
 } from "@/lib/admin-users-api";
+import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
+import { toast } from "@/lib/toast";
 import { useAccess } from "@/providers/access";
 
 const PAGE_SIZE = 25;
@@ -180,6 +181,9 @@ export function UserAccountsPanel() {
       ) : (
         <>
           <Table aria-busy={loading}>
+            <TableCaption className="sr-only">
+              User accounts and their status
+            </TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead>Email</TableHead>

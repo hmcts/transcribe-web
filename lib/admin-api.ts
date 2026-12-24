@@ -49,7 +49,7 @@ export function describeLegalWordingError(
     return "The role you are working as is not tied to one jurisdiction, so there is no legal wording for you to edit here. Switch to a role in a jurisdiction.";
   }
   if (error.code === "context_required") {
-    return "Choose where and as what you are working, from the top of the page, before editing legal wording.";
+    return "Choose where you are working, from the top of the page, before editing legal wording.";
   }
   return error.message || fallback;
 }

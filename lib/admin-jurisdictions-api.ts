@@ -1,6 +1,7 @@
 import { AdminApiError } from "@/lib/admin-api";
 import { apiClient } from "@/lib/api-client";
 import type { JurisdictionStage } from "@/lib/jurisdiction-api";
+import type { JurisdictionSettingsResolved } from "@/lib/jurisdiction-settings";
 import type { SignOff } from "@/lib/sign-off";
 
 /**
@@ -13,6 +14,10 @@ import type { SignOff } from "@/lib/sign-off";
 export interface JurisdictionSettingsData {
   wording?: Record<string, string>;
   features?: { hearing_recordings?: boolean };
+  /** The four settings (D36): what a case reference is called (max 40) and an example (max 40). */
+  case_reference?: { name?: string; example?: string };
+  /** What to do if dictation stops (max 500). */
+  dictation_stop_guidance?: string;
 }
 
 export interface AdminJurisdiction {
@@ -29,6 +34,9 @@ export interface AdminJurisdiction {
   problems?: string[];
   enabled: boolean;
   settings: JurisdictionSettingsData;
+  /** The settings as the screens read them: the new setting, else the old wording key it
+   * replaces (D36). Absent from an API from before. */
+  resolved_settings?: JurisdictionSettingsResolved;
   member_count: number;
   /** Sent back with a save: a change made meanwhile is refused (409), not undone. */
   version: string;
@@ -45,7 +53,12 @@ export const STAGES: { value: JurisdictionStage; label: string }[] = [
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const response = await apiClient.request<T>(endpoint, options);
   if (response.error) {
-    throw new AdminApiError(response.error, response.status, response.code);
+    throw new AdminApiError(
+      response.error,
+      response.status,
+      response.code,
+      response.problems
+    );
   }
   return response.data as T;
 }

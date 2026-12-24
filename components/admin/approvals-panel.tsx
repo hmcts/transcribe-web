@@ -2,20 +2,21 @@
 
 import { Check, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
+import { notifyRequestsChanged } from "@/hooks/use-pending-request-count";
+import { OWN_REQUEST_NOTE } from "@/lib/access/refusal-messages";
+import { roleLabel } from "@/lib/access/types";
 import {
   decideRequest,
   fetchPendingRequests,
   type PendingAccessRequest,
 } from "@/lib/admin-access-requests-api";
 import { errorMessage } from "@/lib/admin-request";
-import { OWN_REQUEST_NOTE } from "@/lib/access/refusal-messages";
-import { roleLabel } from "@/lib/access/types";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/providers/access";
 
@@ -90,6 +91,8 @@ export function ApprovalsPanel({
     setBusy(request.id);
     try {
       await decideRequest(request.id, decision, reasons[request.id] ?? "");
+      // The count beside Manage in the header reads again.
+      notifyRequestsChanged();
       toast.success(
         `${decision === "approve" ? "Approved" : "Rejected"} the request from ${request.requester.email}`
       );

@@ -13,6 +13,7 @@ import {
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
@@ -28,8 +29,18 @@ import {
 import { errorMessage } from "@/lib/admin-request";
 import type { FeedbackKind, Impact } from "@/lib/feedback/send-feedback";
 import { pageNameOf } from "@/lib/feedback/technical-details";
+import {
+  type FeedbackFilter,
+  loadedSummary,
+  receivedLabel,
+  recordingLabel,
+} from "@/lib/manage/feedback-format";
 import { cn } from "@/lib/utils";
 import { useFeedback } from "@/providers/feedback";
+
+// The wording helpers moved to lib/manage/feedback-format.ts (manageother-27); re-exported so
+// importers of this panel keep working until the Admin tabs are retired.
+export { loadedSummary, receivedLabel, recordingLabel };
 
 /**
  * Admin > Feedback (DIAAT-461; `feedback.read`): what people have sent from
@@ -37,7 +48,7 @@ import { useFeedback } from "@/providers/feedback";
  * recording plays in a dialog, from the API's own route, which audits each play.
  */
 
-type Filter = "all" | FeedbackKind;
+type Filter = FeedbackFilter;
 
 type Shown = KeptFeedbackPage & { filter: Filter };
 
@@ -88,50 +99,6 @@ function kindOf(kind: string) {
 
 function impactOf(impact: string) {
   return IMPACTS[impact as Impact] ?? { label: impact, tone: PLAIN_TONE };
-}
-
-function sameDay(a: Date, b: Date): boolean {
-  return a.toDateString() === b.toDateString();
-}
-
-/** "Just now", "Today, 10:14", "Yesterday, 16:02" or "7 Dec 2026". */
-export function receivedLabel(iso: string, now: Date): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  if (Math.abs(now.getTime() - at.getTime()) < 60_000) return "Just now";
-  const time = at.toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  if (sameDay(at, now)) return `Today, ${time}`;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (sameDay(at, yesterday)) return `Yesterday, ${time}`;
-  return at.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-/** "0:48 with voice". */
-export function recordingLabel(
-  recording: NonNullable<KeptFeedback["recording"]>
-): string {
-  const total = Math.round(recording.duration_seconds);
-  const length = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-  return recording.with_voice ? `${length} with voice` : length;
-}
-
-/** What a finished load says to a screen reader: "3 reports." or "51 to 60 of 60 reports." */
-export function loadedSummary(page: KeptFeedbackPage, filter: Filter): string {
-  const total = page.counts[filter];
-  if (page.reports.length === 0) return "No reports to show.";
-  if (total <= page.page_size) {
-    return total === 1 ? "1 report." : `${total} reports.`;
-  }
-  const first = (page.page - 1) * page.page_size + 1;
-  return `${first} to ${first + page.reports.length - 1} of ${total} reports.`;
 }
 
 function failureOf(error: unknown, attempt: number): Failure {
@@ -332,6 +299,9 @@ export function FeedbackPanel() {
               )}
             >
               <Table>
+                <TableCaption className="sr-only">
+                  Feedback reports
+                </TableCaption>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-44">Received</TableHead>

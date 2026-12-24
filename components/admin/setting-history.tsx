@@ -41,7 +41,7 @@ function when(savedAt: string): string {
       });
 }
 
-function who(version: HistoryVersion): string {
+export function who(version: HistoryVersion): string {
   if (!version.saved_by) return "not recorded (changed outside the admin area)";
   return version.saved_by.name || version.saved_by.email;
 }
