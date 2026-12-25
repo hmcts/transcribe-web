@@ -276,6 +276,9 @@ describe("reduced motion (AC-X12)", () => {
     expect(all?.declarations.transition).toBe("none !important");
     const html = reduced.find((r) => r.selectors.includes("html.bn"));
     expect(html?.declarations["scroll-behavior"]).toBe("auto !important");
+    // With the redesign off there is no `bn`: the layout's own class does it.
+    const layout = readFileSync(path.join(root, "app", "layout.tsx"), "utf8");
+    expect(layout).toContain("scroll-smooth motion-reduce:scroll-auto");
   });
 
   /** A class that starts an animation or moves something, without a reduced-motion guard. */

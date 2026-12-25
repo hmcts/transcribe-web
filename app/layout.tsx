@@ -67,7 +67,7 @@ export default async function RootLayout({
       lang="en"
       suppressHydrationWarning
       className={cn(
-        "scroll-smooth scroll-pt-[calc(var(--chrome-top)_+_1.5rem)] scroll-pb-[calc(140px_+_var(--dock-h,0px)_+_var(--banner-bottom-h,0px))]",
+        "scroll-smooth motion-reduce:scroll-auto scroll-pt-[calc(var(--chrome-top)_+_1.5rem)] scroll-pb-[calc(140px_+_var(--dock-h,0px)_+_var(--banner-bottom-h,0px))]",
         redesignShell && "bn"
       )}
     >

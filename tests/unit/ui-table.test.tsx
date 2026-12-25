@@ -13,7 +13,7 @@ import {
   TableRowHeader,
 } from "@/components/ui/table";
 import { expectAccessibleNames } from "../a11y/structure";
-import { takeUnnamedTableReports } from "../unnamed-table-guard";
+import { takeUnnamedTables } from "../unnamed-table-guard";
 
 function Sample({ caption = "Hearings" }: { caption?: string | null }) {
   return (
@@ -126,6 +126,8 @@ describe("Table needs a name (dev-time check)", () => {
     render(<Sample caption={null} />);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(String(spy.mock.calls[0][0])).toContain("TableCaption");
+    // On purpose, so not for the setup guard to fail.
+    expect(takeUnnamedTables()).toBe(1);
   });
 
   it("a caption, an aria-label or an aria-labelledby is enough", () => {
@@ -194,8 +196,8 @@ describe("TableWrap (AC-X10, WCAG 2.1.1)", () => {
       </>
     );
     // The blank aria-label is a table with no name on purpose: the setup guard
-    // would fail the test for it, so take its report out.
-    expect(takeUnnamedTableReports()).toHaveLength(1);
+    // would fail the test for it, so take it out.
+    expect(takeUnnamedTables()).toBe(1);
     const labels = [
       ...container.querySelectorAll("[data-slot=table-wrap]"),
     ].map((w) => w.getAttribute("aria-label"));

@@ -1,45 +1,58 @@
 /**
- * Turns the kit Table's dev-time "needs a name" console.error (AC-X9, AC-X10)
- * into a failing test, so an unnamed table cannot come back: every test file
- * installs this from tests/setup.ts and fails in afterEach when a table was
+ * Turns an unnamed kit Table (AC-X9, AC-X10) into a failing test, so one cannot come back:
+ * every test file installs this from tests/setup.ts and fails in afterEach when a table was
  * rendered without a caption, aria-label or aria-labelledby.
+ *
+ * It watches the document, not the Table's own dev-time console.error: many tests replace
+ * console.error, which would hide the message.
  */
 
-/** The start of the message components/ui/table.tsx logs for an unnamed table. */
-export const UNNAMED_TABLE_MESSAGE = "Table: add a <TableCaption>";
+/** The kit's `<table>` is the child of its scrolling wrapper (components/ui/table.tsx). */
+const KIT_TABLE = '[data-slot="table-wrap"] > table';
 
-let reports: string[] = [];
-let installed = false;
+let unnamed = new Set<Element>();
+let observer: MutationObserver | null = null;
 
-/** Returns the unnamed-table reports so far and forgets them. */
-export function takeUnnamedTableReports(): string[] {
-  const taken = reports;
-  reports = [];
-  return taken;
+function hasName(table: Element): boolean {
+  return Boolean(
+    table.querySelector(":scope > caption") ||
+      table.getAttribute("aria-label")?.trim() ||
+      table.getAttribute("aria-labelledby")?.trim()
+  );
 }
 
-/** Wraps console.error once per test file; every other message passes through. */
-export function installUnnamedTableGuard(): void {
-  if (installed) return;
-  installed = true;
-  const original = console.error;
-  console.error = (...args: unknown[]) => {
-    if (
-      typeof args[0] === "string" &&
-      args[0].startsWith(UNNAMED_TABLE_MESSAGE)
-    ) {
-      reports.push(args[0]);
+function read(records: MutationRecord[]): void {
+  for (const { addedNodes } of records) {
+    for (const node of addedNodes) {
+      if (!(node instanceof Element)) continue;
+      const tables = [...node.querySelectorAll(KIT_TABLE)];
+      if (node.matches(KIT_TABLE)) tables.push(node);
+      for (const table of tables) if (!hasName(table)) unnamed.add(table);
     }
-    original.apply(console, args);
-  };
+  }
+}
+
+/** Forgets the unnamed tables seen so far, and says how many there were. */
+export function takeUnnamedTables(): number {
+  read(observer?.takeRecords() ?? []);
+  const { size } = unnamed;
+  unnamed = new Set();
+  return size;
+}
+
+/** Starts watching, once per test file. A file run without a DOM has no tables to watch. */
+export function installUnnamedTableGuard(): void {
+  if (observer || typeof document === "undefined") return;
+  observer = new MutationObserver(read);
+  observer.observe(document, { childList: true, subtree: true });
 }
 
 /** Throws when a table without a name was rendered since the last call. */
 export function assertNoUnnamedTables(): void {
-  const found = takeUnnamedTableReports();
-  if (found.length > 0) {
+  const found = takeUnnamedTables();
+  if (found > 0) {
     throw new Error(
-      `${found.length} table(s) rendered without a name. Give each a <TableCaption className="sr-only">, an aria-label or an aria-labelledby (AC-X9, AC-X10).`
+      `${found} table(s) rendered without a name. Give each a <TableCaption className="sr-only">, an aria-label or an aria-labelledby (AC-X9, AC-X10).`
     );
   }
 }
