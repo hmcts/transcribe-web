@@ -6,13 +6,13 @@ import { afterEach, beforeAll, beforeEach, vi } from "vitest";
 import {
   assertNoUnnamedTables,
   installUnnamedTableGuard,
-  takeUnnamedTableReports,
+  takeUnnamedTables,
 } from "./unnamed-table-guard";
 
 // An unnamed <Table> fails the test that rendered it (AC-X9, AC-X10).
 installUnnamedTableGuard();
 beforeEach(() => {
-  takeUnnamedTableReports();
+  takeUnnamedTables();
 });
 
 // Setup environment variables for tests

@@ -1,9 +1,9 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Table, TableBody, TableCaption } from "@/components/ui/table";
 import {
   assertNoUnnamedTables,
-  takeUnnamedTableReports,
+  takeUnnamedTables,
 } from "../unnamed-table-guard";
 
 describe("the unnamed-table guard in tests/setup.ts", () => {
@@ -14,8 +14,20 @@ describe("the unnamed-table guard in tests/setup.ts", () => {
       </Table>
     );
     expect(() => assertNoUnnamedTables()).toThrow(/without a name/);
-    // assertNoUnnamedTables drained the report, so the afterEach in setup passes.
-    expect(takeUnnamedTableReports()).toEqual([]);
+    // assertNoUnnamedTables forgot it, so the afterEach in setup passes.
+    expect(takeUnnamedTables()).toBe(0);
+  });
+
+  it("still records it when the test replaces console.error, and after the table has gone", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { unmount } = render(
+      <Table>
+        <TableBody />
+      </Table>
+    );
+    unmount();
+    spy.mockRestore();
+    expect(() => assertNoUnnamedTables()).toThrow(/1 table\(s\)/);
   });
 
   it("stays quiet for a caption, an aria-label and an aria-labelledby", () => {

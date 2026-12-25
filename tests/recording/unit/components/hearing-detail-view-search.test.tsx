@@ -232,6 +232,29 @@ describe("searching a hearing of one day", () => {
     expect(announced()).toBe("Result 1 of 2, 0:13, Judge");
   });
 
+  it.each([
+    [false, "smooth"],
+    [true, "auto"],
+  ])("goes to a result without gliding when the reader asks for less motion (%s)", async (reduce, behavior) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reduce && query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const user = userEvent.setup();
+    render(
+      <HearingDetailView initialHearing={oneDayHearing(job("day-1", DAY_1))} />
+    );
+    await user.type(searchField(), "Court{Enter}");
+    await waitFor(() =>
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
+        behavior,
+        block: "center",
+      })
+    );
+  });
+
   it("steps through the results with Next and Previous, round from either end", async () => {
     const user = userEvent.setup();
     const { container } = render(

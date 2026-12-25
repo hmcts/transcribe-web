@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { redactSectionedTranscript } from "@/lib/transcript-redaction";
 import { cn } from "@/lib/utils";
 import { useWording } from "@/providers/jurisdiction";
@@ -123,7 +124,7 @@ export function TranscriptSheet({
     const targetTop = sectionElement.offsetTop - 8;
     container.scrollTo({
       top: Math.max(targetTop, 0),
-      behavior: "smooth",
+      behavior: scrollBehavior(),
     });
     setActiveSection(section);
   }, []);

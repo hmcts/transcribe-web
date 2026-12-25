@@ -87,6 +87,7 @@ import type {
 } from "@/lib/recording/types";
 import { rawUploadHeaders } from "@/lib/recording/upload-contract";
 import { cn } from "@/lib/recording/utils";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { useFeedbackAbout } from "@/providers/feedback";
 import { useJurisdiction } from "@/providers/jurisdiction";
 import {
@@ -355,7 +356,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
       const element = Array.from(list?.querySelectorAll("[id]") ?? []).find(
         (el) => el.id === rowId
       );
-      element?.scrollIntoView({ behavior: "smooth", block: "center" });
+      element?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
     }
   };
 
@@ -522,7 +523,7 @@ export function HearingDetailView({ initialHearing }: HearingDetailViewProps) {
     if (markToShow === 0) return;
     document
       .querySelector("mark[data-search-current]")
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      ?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
   }, [markToShow]);
 
   // A jump can show another day, which is not done while rendering. More

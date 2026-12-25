@@ -451,7 +451,16 @@ describe("MeetingsList actions", () => {
       expect(screen.queryByText("First recording.")).toBeNull();
     });
 
-    it("scrolls to a section, just above its divider, when its tab is chosen", async () => {
+    it.each([
+      [false, "smooth"],
+      [true, "auto"],
+    ])("scrolls to a section, just above its divider, when its tab is chosen (less motion: %s)", async (reduce, behavior) => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: reduce && query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
       const scrollTo = vi.fn();
       const offsetTop = vi
         .spyOn(HTMLElement.prototype, "offsetTop", "get")
@@ -484,7 +493,7 @@ describe("MeetingsList actions", () => {
 
         expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
           top: 112,
-          behavior: "smooth",
+          behavior,
         });
       } finally {
         offsetTop.mockRestore();
