@@ -4,6 +4,7 @@ import {
   AUTH_SCOPES,
   assertAuthConfigured,
   getAuthConfig,
+  postLogoutRedirectUri,
 } from "@/lib/auth/config";
 import type { PendingLogin, Session } from "@/lib/auth/session-store";
 
@@ -94,7 +95,9 @@ function sessionFromTokens(tokens: TokenResponse, previous?: Session): Session {
     // would not name the context and a user with several roles would be sent back to the
     // chooser.
     ...(previous?.context !== undefined ? { context: previous.context } : {}),
-    ...(previous?.appToken !== undefined ? { appToken: previous.appToken } : {}),
+    ...(previous?.appToken !== undefined
+      ? { appToken: previous.appToken }
+      : {}),
     ...(previous?.appTokenExpiresAt !== undefined
       ? { appTokenExpiresAt: previous.appTokenExpiresAt }
       : {}),
@@ -149,7 +152,7 @@ export async function refreshIfNeeded(
 export async function endSessionUrl(idTokenHint?: string): Promise<URL> {
   const config = await getOidcConfiguration();
   return client.buildEndSessionUrl(config, {
-    post_logout_redirect_uri: getAuthConfig().appUrl,
+    post_logout_redirect_uri: postLogoutRedirectUri(),
     ...(idTokenHint ? { id_token_hint: idTokenHint } : {}),
   });
 }

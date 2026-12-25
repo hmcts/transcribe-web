@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Button } from "@/components/recording/ui/button";
+import { Button } from "@/components/ui/button";
 import { checkCaseReference } from "@/lib/recording/case-reference";
 import { cn } from "@/lib/recording/utils";
 
@@ -9,12 +9,19 @@ interface ChangeCaseReferenceProps {
   caseReference: string;
   // Rejects with an Error whose message is for the user.
   onSave: (caseReference: string) => Promise<void>;
+  /**
+   * "workspace": the control under the hearing workspace's title (DIAAT-556). Escape cancels and
+   * gives focus back to the opener, and the opener is at least 24 px high (WCAG 2.5.8). The
+   * default, "page", is the live control on the old hearing page, unchanged.
+   */
+  variant?: "page" | "workspace";
 }
 
 /** "Change case reference", then the reference and Save (DIAAT-459). */
 export function ChangeCaseReference({
   caseReference,
   onSave,
+  variant = "page",
 }: ChangeCaseReferenceProps) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(caseReference);
@@ -59,7 +66,10 @@ export function ChangeCaseReference({
       <button
         ref={opener}
         type="button"
-        className="text-sm text-primary hover:underline"
+        className={cn(
+          "text-sm text-primary hover:underline",
+          variant === "workspace" && "inline-flex min-h-6 items-center"
+        )}
         onClick={() => {
           setValue(caseReference);
           setError(null);
@@ -101,6 +111,19 @@ export function ChangeCaseReference({
     <form
       ref={form}
       onSubmit={submit}
+      onKeyDown={
+        variant === "workspace"
+          ? (e) => {
+              // Escape cancels (the old page has no such key). Not while saving: the field and
+              // the buttons are disabled then, and the save has been sent. Stopped here so an
+              // open drawer or menu around the header does not also close.
+              if (e.key !== "Escape" || saving) return;
+              e.preventDefault();
+              e.stopPropagation();
+              close();
+            }
+          : undefined
+      }
       noValidate
       className="flex flex-wrap items-end gap-2 text-sm"
     >

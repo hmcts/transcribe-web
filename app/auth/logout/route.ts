@@ -1,5 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { getAuthConfig } from "@/lib/auth/config";
+import {
+  getAuthConfig,
+  SIGNED_OUT_PATH,
+  signedOutPageEnabled,
+} from "@/lib/auth/config";
 import { endSessionUrl } from "@/lib/auth/oidc";
 import { cookieOptions, SESSION_COOKIE } from "@/lib/auth/session";
 import { deleteSession, readSession } from "@/lib/auth/session-store";
@@ -16,7 +20,11 @@ export async function GET(request: NextRequest) {
     await deleteSession(sessionId);
   }
 
-  let destination = new URL("/", config.appUrl);
+  // Login off: `/`, or `/signed-out` behind SIGNED_OUT_PAGE (the same switch as Entra's).
+  let destination = new URL(
+    signedOutPageEnabled() ? SIGNED_OUT_PATH : "/",
+    config.appUrl
+  );
   if (config.enabled) {
     try {
       destination = await endSessionUrl(idTokenHint);

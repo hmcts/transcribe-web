@@ -50,5 +50,6 @@ export function mockJurisdictionModule(code: Code | (() => Code)) {
       children,
     useJurisdiction: () => values[current()],
     useWording: () => values[current()].wording,
+    useJurisdictionSettings: () => values[current()].settings,
   };
 }

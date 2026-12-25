@@ -2,11 +2,11 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HearingDetailView } from "@/components/recording/transcript/hearing-detail-view";
-import { hearingOf, oneDayHearing } from "../hearing-fixtures";
 import { RecordingHistory } from "@/components/recording/transcript/recording-history";
 import type { MeResponse } from "@/lib/access/types";
 import type { TranscriptionJob } from "@/lib/recording/types";
 import { ME } from "../../../access-helpers";
+import { hearingOf, oneDayHearing } from "../hearing-fixtures";
 
 // DIAAT-395: a "History" view on a recording for the context that holds
 // recording.audit.read, beside (and not replacing) the per-segment history.
@@ -109,8 +109,9 @@ describe("the History view", () => {
           }),
           entry("h-3", "transcript.view", { outcome: "denied" }),
           entry("h-4", "some.new.action"),
+          entry("h-5", "transcript.export"),
         ],
-        total: 4,
+        total: 5,
       })
     );
     const user = userEvent.setup();
@@ -120,6 +121,10 @@ describe("the History view", () => {
     const table = await screen.findByRole("table");
     expect(within(table).getByText("Transcript edited")).toBeTruthy();
     expect(within(table).getByText("Audio exported")).toBeTruthy();
+    // The API writes `transcript.export` for a hearing's Word export (DIAAT-561); the label never
+    // carries a case reference or a party name.
+    expect(within(table).getByText("Transcript exported")).toBeTruthy();
+    expect(within(table).queryByText("transcript.export")).toBeNull();
     expect(within(table).getByText("Transcript viewed")).toBeTruthy();
     expect(within(table).getByText("Denied")).toBeTruthy();
     expect(within(table).getByText("Someone Else")).toBeTruthy();
@@ -386,7 +391,10 @@ describe("the History of a hearing of several days", () => {
       json({
         items: [
           entry("h-1", "hearing.add_recording", { job_id: "job-2" }),
-          entry("h-2", "hearing.edit", { job_id: "job-2" }),
+          entry("h-2", "hearing.edit", {
+            kind: "hearing_date",
+            job_id: "job-2",
+          }),
           entry("h-3", "transcript.view", { job_id: null }),
           entry("h-4", "job.delete", { job_id: "job-gone" }),
         ],

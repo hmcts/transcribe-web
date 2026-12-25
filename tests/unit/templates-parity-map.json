@@ -1,0 +1,1755 @@
+{
+  "ported": [
+    {
+      "old": "uploads a Word template as the raw file and lists its boxes as fields",
+      "tests": [
+        {
+          "file": "templates-upload-api.test.ts",
+          "title": "sends the raw file as octet-stream with its name URL-encoded, and no template headers by default"
+        },
+        {
+          "file": "templates-upload.test.tsx",
+          "title": "says it is checking, then what it found, and creates nothing"
+        },
+        {
+          "file": "templates-upload.test.tsx",
+          "title": "sends the name and the service, then opens the Fields step with the toast"
+        },
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "lists the headings in order, each with its count, and the intro"
+        }
+      ],
+      "reason": "Changed on purpose (SD-8): the new page inspects the file first and creates the template with the name and service; the raw octet-stream body and the boxes-as-fields listing are as live."
+    },
+    {
+      "old": "saves relabelled, retyped and reordered fields and puts it in the test group",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "sends the same body as the live editor for the same edits, and applies the API's copy"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "moves a question within its group, announces the position, and keeps focus on the same arrow"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "puts a draft in the test group, sending the fields as the live editor does"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body after the label of the %s box is changed"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body after Long text is retyped Short text, and Dictated section Text written here"
+        }
+      ],
+      "reason": "Split across the steps: relabel, retype and options are on Fields, the order (buttons) on Fields, the stage on Publish. The parity file compares the bodies with the live editor's."
+    },
+    {
+      "old": "names the box that has no field when it cannot be saved",
+      "tests": [
+        {
+          "file": "templates-problems.test.tsx",
+          "title": "is a region with a link per problem, in order, and no live region"
+        },
+        {
+          "file": "templates-problems.test.tsx",
+          "title": "are the first section, with their count, a row each and a Set up badge"
+        },
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "keeps the API's problems for the summary when a save is refused, and saves nothing"
+        }
+      ]
+    },
+    {
+      "old": "shows what the API says is missing when a save is refused",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "keeps the API's problems for the summary when a save is refused, and saves nothing"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "shows what the API says is missing when it refuses a save"
+        },
+        {
+          "file": "templates-problems.test.tsx",
+          "title": "after a refused save takes focus, titles the page 'Error:' and keeps the edits"
+        }
+      ]
+    },
+    {
+      "old": "takes options of up to 400 characters, and says which is longer (DIAAT-525)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "says which option is over 400 characters, numbered as saved, and takes one of 400"
+        }
+      ]
+    },
+    {
+      "old": "counts an option's characters as the API does, not UTF-16 units (DIAAT-525)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "counts an option's characters as the API does, not UTF-16 units"
+        }
+      ]
+    },
+    {
+      "old": "groups the types: the questions the judge answers, then what BenchNotes fills in",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "groups the types: the questions the judge answers, then what BenchNotes fills in"
+        },
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "offers the 11 types in the two groups of the live editor"
+        }
+      ]
+    },
+    {
+      "old": "prints the same as another box, which the judge is not asked for",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints the same as another box, which the judge is not asked for"
+        }
+      ]
+    },
+    {
+      "old": "does not offer another Same as box to copy",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "does not offer another Same as box to copy"
+        }
+      ]
+    },
+    {
+      "old": "says so on a Same as box whose source has become a copy itself",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "says so on a Same as box whose source has become a copy itself"
+        }
+      ]
+    },
+    {
+      "old": "chooses a question's options from a content list, and prints a part of the items chosen",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "chooses a question's options from a content list, with the Content list select named by its label"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints the items chosen in a question, with the print settings of its list"
+        }
+      ]
+    },
+    {
+      "old": "keeps an old legal framework box printing every question's items until the admin unticks it",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "keeps an old legal framework box printing every question's items until the admin unticks it"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "keeps an old legal framework box printing every question's items until the admin unticks it"
+        }
+      ]
+    },
+    {
+      "old": "drops a list's print settings when the question goes back to typed options, and asks Choose one for no layout",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "drops a list's print settings when the question goes back to typed options, and asks Choose one for no layout"
+        }
+      ]
+    },
+    {
+      "old": "starts a short text with the signed-in judge's name, saved only when ticked (DIAAT-438)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "starts a short text with the signed-in judge's name, saved only when ticked"
+        }
+      ]
+    },
+    {
+      "old": "hides a question's title on Hearing Details, and sends it only when hidden (DIAAT-438)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "hides a question's title on Hearing Details, and sends it only when hidden"
+        }
+      ]
+    },
+    {
+      "old": "offers Other on a choice, and sends it only when set (DIAAT-526)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "offers Other on a choice, and sends it only when set"
+        }
+      ]
+    },
+    {
+      "old": "shows a hidden title again when the box is unticked (DIAAT-438)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "shows a hidden title again when the box is unticked"
+        }
+      ]
+    },
+    {
+      "old": "shows a short text saved with the judge's name ticked, and drops it once unticked (DIAAT-438)",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "shows a short text saved with the judge's name ticked, and drops it once unticked"
+        }
+      ]
+    },
+    {
+      "old": "prints written paragraphs in order, always or depending on an answer (DIAAT-411)",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints written paragraphs in order, always or depending on an answer"
+        }
+      ]
+    },
+    {
+      "old": "lets a paragraph depend on a question tagged always",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "lets a paragraph depend on a question tagged always"
+        }
+      ]
+    },
+    {
+      "old": "offers a list question's items as the answers a paragraph depends on",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "offers a list question's items as the answers a paragraph depends on"
+        }
+      ]
+    },
+    {
+      "old": "shows a paragraph's answer as unchosen once its question changes, and a removed paragraph's choices go with it (DIAAT-411)",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "shows a paragraph's answer as unchosen once its question changes, and a removed paragraph's choices go with it"
+        }
+      ]
+    },
+    {
+      "old": "inserts a question's answer, or what BenchNotes knows, into a paragraph where the cursor is (DIAAT-412)",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "inserts a question's answer, or what BenchNotes knows, where the cursor is, and keeps the cursor after it"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "replaces a selection"
+        }
+      ]
+    },
+    {
+      "old": "tells the year apart from a question tagged Year",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "tells the year apart from a question tagged Year"
+        }
+      ]
+    },
+    {
+      "old": "inserts an answer at the end of a saved paragraph the admin has not clicked into (DIAAT-412)",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "inserts an answer at the end of a saved paragraph the admin has not clicked into"
+        }
+      ]
+    },
+    {
+      "old": "keeps a paragraph within its limit when an answer is inserted: %s (DIAAT-412)",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "keeps a paragraph within its limit"
+        }
+      ],
+      "reason": "The four cases of the live it.each (at the limit, past it, a selection replaced within and past the limit) are one test with the same limit in the new file; the live file stays until unit 30 removes it."
+    },
+    {
+      "old": "edits the options of a box tagged like one of Object's own properties",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "edits the options of a box tagged like one of Object's own properties"
+        },
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "edits the options of a box tagged like one of Object's own properties"
+        },
+        {
+          "file": "template-editing.test.ts",
+          "title": "reads the options of a tag called like another of Object's properties"
+        }
+      ]
+    },
+    {
+      "old": "allows no edits while a save is under way, which the saved copy would drop",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "allows no edits while a save is under way"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "allows no move while a save is under way"
+        }
+      ]
+    },
+    {
+      "old": "keeps unsaved edits when the open template is chosen again, and asks before leaving them",
+      "tests": [
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "keeps unsaved edits when the person moves from Fields to Preview and back"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "asks before a link out of the template, in the live words, and follows it only if agreed"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "opens another template from its own copy: nothing of the first one's edits carries over"
+        }
+      ],
+      "reason": "Different by design: the live editor listed the templates beside the open one, so choosing the open one again was a click on the list. The new template page has no list beside it; the same guard (unsaved edits kept, a question in the live words before leaving) is on every link out and on the browser's own navigation."
+    },
+    {
+      "old": "applies a save from the API's answer, with no reload to go stale",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "sends the same body as the live editor for the same edits, and applies the API's copy"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "reopens the editor from the API's copy when a save is applied, and sorts the list by name"
+        }
+      ]
+    },
+    {
+      "old": "ties the options hint to its list even when the box's tag has spaces",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "types the options one per line, and ties the hint to them even when the tag has spaces"
+        }
+      ]
+    },
+    {
+      "old": "allows no upload until the list has loaded, which would replace it",
+      "tests": [
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "has the title Upload a Word template, a breadcrumb and one h1, and opens without waiting for the list"
+        }
+      ],
+      "reason": "Not applicable as written: the live upload replaced the loaded list with the API's answer, so it waited for the list. The new Upload page creates one template and opens its Fields step; it reads no list that an answer could replace, and the Templates list reads the API again each time it opens."
+    },
+    {
+      "old": "locks the open field list while another template is uploaded",
+      "tests": [
+        {
+          "file": "templates-replace-file.test.tsx",
+          "title": "locks the editor while the upload runs, and the button does nothing a second time"
+        }
+      ],
+      "reason": "Not applicable as written: Upload is its own page (no open field list to lock). A new file for an open template (Replace file) is the case the live test guarded; it locks the editor while it runs."
+    },
+    {
+      "old": "asks before a new file drops unsaved edits",
+      "tests": [
+        {
+          "file": "templates-replace-file.test.tsx",
+          "title": "asks before a new file drops unsaved edits, in a dialog"
+        },
+        {
+          "file": "templates-replace-file.test.tsx",
+          "title": "Discard changes and upload opens the picker, and the edits go only when the file is taken"
+        }
+      ]
+    },
+    {
+      "old": "warns before the tab closes with unsaved edits",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "warns before the tab closes, only while there are unsaved edits"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "warns before the tab closes with unsaved edits, and not without"
+        }
+      ]
+    },
+    {
+      "old": "says when the API is too old to have templates",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "says the API is too old when it has no templates route"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "says the API is too old when it has no templates route"
+        }
+      ]
+    },
+    {
+      "old": "asks first, naming the template and its jurisdiction, and Cancel keeps it",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "names the template and the jurisdiction, and Keep it has focus"
+        }
+      ]
+    },
+    {
+      "old": "returns focus to Delete template when the dialog closes",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "closes on Esc without deleting and puts focus back on the button"
+        }
+      ]
+    },
+    {
+      "old": "deletes a draft only once Permanently Delete is chosen",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "deletes only once confirmed"
+        }
+      ]
+    },
+    {
+      "old": "will not delete a live template: it must be moved to Draft first",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "says to move a Live template to Draft first, and links to Publish"
+        }
+      ]
+    },
+    {
+      "old": "will not delete one in test either",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "says it is in Test for a Test template"
+        }
+      ]
+    },
+    {
+      "old": "asks for Draft to be saved when it is chosen but not saved yet",
+      "tests": [],
+      "reason": "Not needed: the stage is changed on the Publish step, which saves it at once, so there is no stage chosen but not saved."
+    },
+    {
+      "old": "goes live only with the service lead's sign-off, then says who gave it",
+      "tests": [
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "goes live only with the service lead's sign-off, then says who gave it"
+        }
+      ]
+    },
+    {
+      "old": "does not ask again when a live template is saved",
+      "tests": [
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "does not ask again when a live template is saved, and says who signed it off"
+        }
+      ]
+    },
+    {
+      "old": "fills the judges' form with sample details and downloads the document a judge would get",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "fills the judges' form with sample details and downloads the document a judge would get"
+        }
+      ]
+    },
+    {
+      "old": "says in plain words why it failed: %s",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "says why the download failed: %s"
+        }
+      ]
+    },
+    {
+      "old": "says in plain words why the sample details form could not be opened",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "says why the sample details form could not be opened"
+        }
+      ]
+    },
+    {
+      "old": "says when only the test group can choose the template",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "says when only the test group can choose the template"
+        }
+      ]
+    },
+    {
+      "old": "asks for the required details before making a preview",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "asks for them before making a preview: a summary with links, focus on it, and the inline message"
+        }
+      ]
+    },
+    {
+      "old": "waits for edits to be saved, and keeps the sample details through the save",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "waits for edits to be saved: the notice, the toast, focus on the notice, and no request"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "keeps the sample details through the save, and asks again for the saved version"
+        }
+      ]
+    },
+    {
+      "old": "gives a new sample for an answer its field's new type cannot take",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "gives a new sample for an answer its field's new type cannot take"
+        }
+      ]
+    },
+    {
+      "old": "keeps a text answer as a date only when it is one: %s",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "gives today's sample for a text answer that is not a calendar date once the box is a Date"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "keeps a text answer that is a date, without the spaces around it"
+        }
+      ],
+      "reason": "Not in the new preview tests (they test `detailsFittingForm` with text fields only); the parity file adds the two cases of the live it.each against the same function."
+    },
+    {
+      "old": "keeps cleared answers unanswered through a save",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "keeps cleared answers unanswered through a save"
+        }
+      ]
+    },
+    {
+      "old": "ignores a form that answers after the editor reopened",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "ignores a form that answers after the editor reopened"
+        }
+      ]
+    },
+    {
+      "old": "drops choices no longer offered, keeping the ones still offered",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "drops choices no longer offered, keeping the ones still offered"
+        }
+      ]
+    },
+    {
+      "old": "is not offered until every box has a complete field",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "is not offered until every box has a complete field: a notice with a link, the buttons stay on, and pressing one says why"
+        }
+      ]
+    },
+    {
+      "old": "shows who changed a field and what it was, and goes back for judges at once",
+      "tests": [
+        {
+          "file": "templates-history.test.tsx",
+          "title": "lists every version newest first with who and when, what changed in words, and what it was before"
+        },
+        {
+          "file": "templates-history.test.tsx",
+          "title": "asks first, says judges get it at once, then restores naming the version edited and reopens from the API's copy"
+        }
+      ]
+    },
+    {
+      "old": "locks the fields, the list and uploads until going back is done",
+      "tests": [
+        {
+          "file": "templates-history.test.tsx",
+          "title": "locks the editor while going back is under way, and unlocks it when it is done"
+        }
+      ],
+      "reason": "The live test also locked the template list and uploads; those are not on the template page any more. The fields and the Go back dialog are what stays locked."
+    },
+    {
+      "old": "shares a template as a base for other jurisdictions",
+      "tests": [
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "shares a template as a base for other jurisdictions"
+        }
+      ]
+    },
+    {
+      "old": "offers no sharing against an API from before it, and sends none",
+      "tests": [
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "offers no sharing against an API from before it, and sends none"
+        }
+      ]
+    },
+    {
+      "old": "starts a template from a copy of a shared one, and says where it came from",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "starts a template from a copy, closes, goes to its Fields step and says where it came from"
+        }
+      ]
+    },
+    {
+      "old": "says when no jurisdiction shares a template yet",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "says when no jurisdiction shares a template yet"
+        }
+      ]
+    },
+    {
+      "old": "loads the shared templates again when starting from one fails",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "reads the shared templates again when a copy fails"
+        }
+      ]
+    },
+    {
+      "old": "locks the open field list while a copy of a shared template is made",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "starts one copy at a time"
+        }
+      ],
+      "reason": "Different by design: a copy is started from the list's dialog, which opens the new template's Fields step; there is no open field list to lock while it is made. One copy at a time is what is kept."
+    }
+  ],
+  "checklist": [
+    {
+      "id": "P-1",
+      "source": "section 4 P-1",
+      "item": "The live editor stays the default: with templates_redesign off, /admin?tab=templates is the live editor, unchanged",
+      "where": "/admin?tab=templates (flag off); /admin/templates is not a page (flag off)",
+      "tests": [
+        {
+          "file": "templates-tab-redirect.test.tsx",
+          "title": "is the live editor, exactly as before, with the flag off"
+        },
+        {
+          "file": "templates-tab-redirect.test.tsx",
+          "title": "opens the live Templates editor with the flag off"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "is not a page with the flag off"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "%s: /admin?tab=templates is the live editor, and /admin/templates is not a page"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_admin_flags.py::test_a_template_flag_can_be_set_from_admin_and_is_served_and_audited (the rollback)",
+        "test_admin_flags.py::test_template_versioning_is_in_effect_only_with_templates_redesign_on",
+        "test_jurisdiction_templates_api.py: the tests that use the `redesign` fixture"
+      ],
+      "note": "Web: tested. API side: the tests exist in the API worktree; not run by this unit."
+    },
+    {
+      "id": "P-2",
+      "source": "section 4 P-2",
+      "item": "Every behaviour the live editor's tests hold is ported or has a written reason",
+      "where": "the test map (56 tests of templates-editor.test.tsx, this file's `MAP.ported`)",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "lists every test of tests/unit/templates-editor.test.tsx, in order, none twice"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "gives each a port that exists, or a written reason, and a reason wherever the port is only partly the same"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-3",
+      "source": "section 4 P-3",
+      "item": "The saved body: fieldToSave decides it; it goes as application/octet-stream; new calls carrying admin text are URL-encoded or octet-stream",
+      "where": "Fields step Save, Publish step Save, Upload page, Replace file, Preview",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body for all 11 types when nothing was changed, as octet-stream"
+        },
+        {
+          "file": "template-editing.test.ts",
+          "title": "dropdown on a content list keeps the list and its print settings, not typed options"
+        },
+        {
+          "file": "templates-upload-api.test.ts",
+          "title": "sends the name and service as URL-encoded headers, even text that looks like code"
+        },
+        {
+          "file": "templates-upload.test.tsx",
+          "title": "falls back to the automatic name and renames when the WAF blocks the name"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "asks for the document with the saved version and the details a judge would send"
+        }
+      ],
+      "browser": "not checked",
+      "note": "The WAF rules themselves cannot be tested from here (spec P-3): the fallback is tested, not the firewall."
+    },
+    {
+      "id": "P-4",
+      "source": "section 4 P-4",
+      "item": "Revisions of started drafts: new keys are written only when set (no `group: null`), so no template's hash changes",
+      "where": "API `stored()`; web sends no `group` key unless set",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends a template with no group as the live editor did before groups existed (P-4: no `group` key)"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "carries `group` only where it is set: a template with no groups sends none"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_uploaded_templates.py::test_a_template_with_no_groups_has_the_revision_it_had_before_groups_existed",
+        "test_jurisdiction_templates_api.py::test_a_template_with_no_group_keeps_its_revision_and_its_stored_fields_through_a_save"
+      ],
+      "note": "Web: tested. The hash itself is the API's: tests exist; not run by this unit."
+    },
+    {
+      "id": "P-5",
+      "source": "section 4 P-5",
+      "item": "Drafts keep their template, and \"no longer offered\" states (DIAAT-339)",
+      "where": "the record page's Hearing details (judge side, outside the Templates pages)",
+      "tests": [
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "finishes a restored draft with the template as it started, once it has changed (DIAAT-339)"
+        },
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "finishes a restored draft with a template no longer offered for new documents (DIAAT-339)"
+        },
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "keeps answers for a template no longer offered, rather than deleting them (DIAAT-414)"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_jurisdiction_templates_api.py: the DIAAT-339 tests (for example the draft-only delete one at line 438)"
+      ],
+      "note": "Web: tested. Across a delete and the live pointer is the API's (units 3, 9, 10): not run by this unit."
+    },
+    {
+      "id": "P-6",
+      "source": "section 4 P-6",
+      "item": "Legacy legal_issues and benchnotes fields are read as their modern types; one legacy fixture end to end",
+      "where": "Fields step (a legacy type is listed with its raw value)",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body for a template saved before content lists (P-6: legacy legal_issues and benchnotes boxes)"
+        },
+        {
+          "file": "template-editing.test.ts",
+          "title": "keeps a legacy legal_issues box as it is, asked and not choosing from options"
+        },
+        {
+          "file": "template-editing.test.ts",
+          "title": "keeps a legacy benchnotes box not required"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_uploaded_templates.py: the `modernise` tests (for example test_an_old_legal_framework_box_prints_the_frameworks_chosen_in_every_legal_issues_question)"
+      ],
+      "note": "Web keeps the legacy types in the body (pinned); the API modernises and the first save stores the modern types, which changes `revision_of` for that template as any edit does. Not a regression. The API half was not run by this unit."
+    },
+    {
+      "id": "P-7",
+      "source": "section 4 P-7",
+      "item": "Sign-off when a template goes Live, not when a Live one is saved; typed name plus a tick; Test means the test group and administrators",
+      "where": "Publish step",
+      "tests": [
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "needs a sign-off when a template goes Live, not when a Live one is saved"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "goes live only with the service lead's sign-off, then says who gave it"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "does not ask again when a live template is saved, and says who signed it off"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "puts a draft in the test group, sending the fields as the live editor does"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-8",
+      "source": "section 4 P-8",
+      "item": "Shared templates: every shared template including the jurisdiction's own is offered; a copy starts as a Draft with started_from; only complete templates are shared",
+      "where": "Templates list: Start from a shared template; Publish step: share as a base",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "marks one of this jurisdiction's own shared templates (live behaviour, P-8)"
+        },
+        {
+          "file": "templates-list.test.tsx",
+          "title": "starts a template from a copy, closes, goes to its Fields step and says where it came from"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "shares a template as a base for other jurisdictions"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-9",
+      "source": "section 4 P-9",
+      "item": "Delete: only a Draft once the API reads the flag; history and files kept; the release note says it removes a live capability",
+      "where": "Template page header: Delete",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "needs Draft first for Test, Live and a version in progress, not for a plain Draft"
+        },
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "deletes only once confirmed"
+        },
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "says to move a Live template to Draft first, and links to Publish"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_jurisdiction_templates_api.py::test_a_live_template_is_deleted_after_it_is_moved_to_draft"
+      ],
+      "note": "Web: tested. The API flag read is the API's (unit 3): not run by this unit. The release-note line is a person's (needsHuman)."
+    },
+    {
+      "id": "P-10",
+      "source": "section 4 P-10",
+      "item": "Go back restores an earlier version as a new numbered version (live: at once; under versioning: a Draft revision)",
+      "where": "History drawer",
+      "tests": [
+        {
+          "file": "templates-history.test.tsx",
+          "title": "asks first, says judges get it at once, then restores naming the version edited and reopens from the API's copy"
+        },
+        {
+          "file": "templates-history.test.tsx",
+          "title": "says who gets a go-back at once only for a live template with versions off"
+        },
+        {
+          "file": "templates-versioning.test.tsx",
+          "title": "says Go back makes a draft version under versioning, and what it replaces"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-11",
+      "source": "section 4 P-11",
+      "item": "Preview: sample details kept across saves and fitted to the fields, cleared answers stay cleared, late answers ignored, failures in plain words, saved template only",
+      "where": "Preview step",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "keeps the sample details through the save, and asks again for the saved version"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "keeps cleared answers unanswered through a save"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "ignores a form that answers after the editor reopened"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "says why the download failed: %s"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "is not offered until every box has a complete field: a notice with a link, the buttons stay on, and pressing one says why"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "gives today's sample for a text answer that is not a calendar date once the box is a Date"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-12",
+      "source": "section 4 P-12",
+      "item": "Who may: templates.manage only; no role names in the UI; visibility follows can()",
+      "where": "every Templates page (permission check)",
+      "tests": [
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "shows the app's not-available page to a role that has admin.access but not templates.manage"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "a person without templates.manage is shown neither editor"
+        }
+      ],
+      "browser": "not checked",
+      "note": "Fixed at phase close: the Choose one / several hint on the new Fields step used to say the Legal Text Manager keeps the list (a role name; P-12 / DIAAT-384). It now says \"Content lists are managed under Manage > Content lists.\" (wording to be confirmed by the owner; tests/unit/templates-copy-no-role-names.test.ts fails on a role name). The live editor (templates-editor.tsx, via field-configuration.tsx) keeps its live copy."
+    },
+    {
+      "id": "P-13",
+      "source": "section 4 P-13",
+      "item": "Jurisdiction switch: guarded with unsaved edits or a request in flight; landingAfterSwitch keeps the list, sends a template page to the list",
+      "where": "any template page; the jurisdiction switcher",
+      "tests": [
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "stops a jurisdiction switch while edits are unsaved, or a change is in flight, and not otherwise"
+        },
+        {
+          "file": "route-guards.test.tsx",
+          "title": "keeps the list, with its query, as the live Templates tab stays"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "says Template not found, with a link to the list, for a template this jurisdiction does not have"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-14",
+      "source": "section 4 P-14",
+      "item": "/admin?tab=approvals&request=<id> and /admin?tab=templates bookmarks keep working",
+      "where": "/admin",
+      "tests": [
+        {
+          "file": "templates-tab-redirect.test.tsx",
+          "title": "still opens the Approvals tab from the approvers' email link, with the flag on or off"
+        },
+        {
+          "file": "templates-tab-redirect.test.tsx",
+          "title": "sends ?tab=templates to the Templates list with the flag on"
+        },
+        {
+          "file": "templates-tab-redirect.test.tsx",
+          "title": "opens the live Templates editor with the flag off"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-15",
+      "source": "section 4 P-15",
+      "item": "The Word file is the truth: the page says the on-screen preview is an approximation",
+      "where": "Preview step: intro and document",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "shows the judges' form on the left and the document on the right, with the live intro and stage note"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "says the document needs the latest API when it has no such route, and the download still works"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-16",
+      "source": "section 4 P-16",
+      "item": "Names and labels: every control keeps an accessible name; the saved body does not change",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "starts the accessible name of each setting with its visible label"
+        },
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "calls the name input what it is for, by type"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body after the label of the %s box is changed"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-17",
+      "source": "section 4 P-17",
+      "item": "Same as another box, hide title and the judge's name come through with identical semantics, including the stale-source messages and the judge-form copy",
+      "where": "Fields step settings; the judge's Hearing details",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints the same as another box, which the judge is not asked for"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "says so on a Same as box whose source has become a copy itself"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "says so when the box it copies is gone"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "hides a question's title on Hearing Details, and sends it only when hidden"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "starts a short text with the signed-in judge's name, saved only when ticked"
+        },
+        {
+          "file": "template-form-hidden-titles.test.tsx",
+          "title": "is still asked and editable, with its title only for screen readers"
+        },
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "shows a copy of a question, which follows its answer until the judge changes it"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-18",
+      "source": "section 4 P-18",
+      "item": "Content lists: options from a list; From a list prints a part of the items; a list is not called missing before the lists have loaded",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "does not call a field's list missing while the lists load"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "chooses a question's options from a content list, with the Content list select named by its label"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "does not call a list question's saved answer missing while the lists load"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints the items chosen in a question, with the print settings of its list"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_jurisdiction_templates_api.py and test_uploaded_templates.py: the content-list checks (list_problems)"
+      ],
+      "note": "The API's list checks were not run by this unit."
+    },
+    {
+      "id": "P-19",
+      "source": "section 4 P-19",
+      "item": "Optimistic concurrency: a save, a new file, a go-back and a delete name the version they were made from; a change meanwhile is a 409, never an overwrite",
+      "where": "Fields, Publish, Replace file, History, Delete",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "shows the API's own words when the template was changed meanwhile (409)"
+        },
+        {
+          "file": "templates-replace-file.test.tsx",
+          "title": "says a change made meanwhile in the API's words"
+        },
+        {
+          "file": "templates-history.test.tsx",
+          "title": "says a change made meanwhile was refused, and does not overwrite it"
+        },
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "shows the API's text in the dialog when the page was stale, and does not delete anything else"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "P-20",
+      "source": "section 4 P-20",
+      "item": "Content lists and every reader of a template's content name which copy they mean (a working copy next to the live version)",
+      "where": "API only (completeness, frameworks_needed, list_usage, shared base)",
+      "tests": [],
+      "browser": "not checked",
+      "api": [
+        "test_jurisdiction_templates_api.py and test_migration_0024_template_versions.py (units 9, 10, 32): the readers of a template (frameworks_needed, list_usage)"
+      ],
+      "note": "No web surface. Not run by this unit."
+    },
+    {
+      "id": "P-21",
+      "source": "section 4 P-21",
+      "item": "Pinned lists change with every new route, page and flag: lib/page-routes.ts, the permission matrix snapshots, the flag-name lists",
+      "where": "lib/page-routes.ts (web); API snapshots",
+      "tests": [
+        {
+          "file": "page-routes.test.ts",
+          "title": "knows every page in the app, and only those, whatever is in a part of its address that takes an id"
+        },
+        {
+          "file": "page-routes.test.ts",
+          "title": "lists /admin/templates/new before /admin/templates/:id, which would also match it"
+        }
+      ],
+      "browser": "not checked",
+      "api": [
+        "test_permission_matrix.py",
+        "test_feature_flags.py",
+        "test_admin_flags.py"
+      ],
+      "note": "Web: page-routes test. The API snapshots were not run by this unit."
+    },
+    {
+      "id": "M-1",
+      "source": "prototype line 4691",
+      "item": "Upload a Word template; start from a shared template",
+      "where": "/admin/templates/new; Templates list",
+      "tests": [
+        {
+          "file": "templates-upload.test.tsx",
+          "title": "sends the name and the service, then opens the Fields step with the toast"
+        },
+        {
+          "file": "templates-list.test.tsx",
+          "title": "starts a template from a copy, closes, goes to its Fields step and says where it came from"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-2",
+      "source": "prototype line 4692",
+      "item": "Name, service, Draft / Test / Live, sign-off, share as base, started from",
+      "where": "Publish step; the template page header",
+      "tests": [
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "draws one card: name and service, who can choose it, sharing and Save"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "goes live only with the service lead's sign-off, then says who gave it"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "says all services, leaves out the version it does not have, and says where a copy came from"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-3",
+      "source": "prototype line 4693",
+      "item": "Field table: label, type, required, configuration, order",
+      "where": "Fields step (two panes)",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "shows each row's label, 'optional' for a question that is not required, and the type's label"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "moves a question within its group, announces the position, and keeps focus on the same arrow"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body after the label of the %s box is changed"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-4",
+      "source": "prototype line 4694",
+      "item": "\"Box X, N places\"; Hide title on Hearing Details",
+      "where": "Fields step: the pane's source line; Hide title checkbox",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "names the box, describes its type, and says how many places it has in the Word file"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "hides a question's title on Hearing Details, and sends it only when hidden"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-5",
+      "source": "prototype line 4695",
+      "item": "Field types in two groups of 7 and 4",
+      "where": "Fields step: Field type select",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "offers the 11 types in the two groups of the live editor"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "groups the types: the questions the judge answers, then what BenchNotes fills in"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-6",
+      "source": "prototype line 4696",
+      "item": "Choose one / several: options typed here or a content list's items",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "offers Typed here and The items of a content list as radios, Typed here chosen to begin with"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "chooses a question's options from a content list, with the Content list select named by its label"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-7",
+      "source": "prototype line 4697",
+      "item": "Print settings: which part prints, commas / one per line / (a)(b)(c), bold heading, text before, text when nothing is chosen",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "lays out the print settings: what prints, then before and empty text, with no layout for Choose one"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "asks Choose several how several print for a short text or lines part, and for a long text part a heading instead"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-8",
+      "source": "prototype line 4698",
+      "item": "Text written here: paragraphs, each always or when a question has an answer; insert answers, judge, jurisdiction, year, today",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints written paragraphs in order, always or depending on an answer"
+        },
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "inserts a question's answer, or what BenchNotes knows, where the cursor is, and keeps the cursor after it"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-9",
+      "source": "prototype line 4699",
+      "item": "Same as another box",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-filled.test.tsx",
+          "title": "prints the same as another box, which the judge is not asked for"
+        }
+      ],
+      "browser": "not checked",
+      "note": "The prototype says showing it on the judge's form is in progress: that is the Details unit's (workspace-18)."
+    },
+    {
+      "id": "M-10",
+      "source": "prototype line 4700",
+      "item": "Start with the signed-in judge's name (tick box on Short text)",
+      "where": "Fields step settings",
+      "tests": [
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "starts a short text with the signed-in judge's name, saved only when ticked"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "explains where the name comes from, and ties the note to the checkbox"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-11",
+      "source": "prototype line 4701",
+      "item": "A box tagged as a list part, or named for a list, gets a suggested field",
+      "where": "Fields step: boxes with no field yet",
+      "tests": [
+        {
+          "file": "templates-problems.test.tsx",
+          "title": "starts at the API's suggested type and says why, for a part of a list"
+        }
+      ],
+      "browser": "not checked",
+      "note": "The suggestion comes from the API's `proposals` (unit 4); the mock's rule is simpler (templates-12)."
+    },
+    {
+      "id": "M-12",
+      "source": "prototype line 4702",
+      "item": "Boxes with no field yet: link a field",
+      "where": "Fields step: Boxes with no field yet",
+      "tests": [
+        {
+          "file": "templates-problems.test.tsx",
+          "title": "are the first section, with their count, a row each and a Set up badge"
+        },
+        {
+          "file": "templates-problems.test.tsx",
+          "title": "Create field adds the proposal's field with its settings, selects it, toasts and focuses the name"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-13",
+      "source": "prototype line 4703",
+      "item": "A hearing's template moved back to Draft or deleted: \"no longer offered\", answers kept",
+      "where": "judge's Hearing details (outside the Templates pages)",
+      "tests": [
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "keeps answers for a template no longer offered, rather than deleting them (DIAAT-414)"
+        },
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "finishes a restored draft with a template no longer offered for new documents (DIAAT-339)"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-14",
+      "source": "prototype line 4704",
+      "item": "The jurisdiction's templates couldn't load: Hearing details not shown, Try again",
+      "where": "judge's Hearing details (outside the Templates pages)",
+      "tests": [
+        {
+          "file": "record-page-templates.test.tsx",
+          "title": "says when the templates could not be loaded, and tries again"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-15",
+      "source": "prototype line 4705",
+      "item": "Start from a shared template: \"No jurisdiction shares a template yet\"",
+      "where": "Templates list: Start from a shared template",
+      "tests": [
+        {
+          "file": "templates-list.test.tsx",
+          "title": "says when no jurisdiction shares a template yet"
+        }
+      ],
+      "browser": "not checked",
+      "note": "The prototype says only other jurisdictions' templates are offered. Live (P-8) offers the jurisdiction's own too; the build follows live and says so (list: \"marks the jurisdiction's own shared template\")."
+    },
+    {
+      "id": "M-16",
+      "source": "prototype line 4706",
+      "item": "Upload a new file; Delete template",
+      "where": "Template page header: Replace file, Delete",
+      "tests": [
+        {
+          "file": "templates-replace-file.test.tsx",
+          "title": "sends the file as the raw body, naming the version it was made from"
+        },
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "deletes only once confirmed"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-17",
+      "source": "prototype line 4707",
+      "item": "Preview: sample details, download, with its checks",
+      "where": "Preview step",
+      "tests": [
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "fills the judges' form with sample details and downloads the document a judge would get"
+        },
+        {
+          "file": "templates-preview-step.test.tsx",
+          "title": "asks for them before making a preview: a summary with links, focus on it, and the inline message"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-18",
+      "source": "prototype line 4708",
+      "item": "Version history: who changed what, Go back",
+      "where": "History drawer",
+      "tests": [
+        {
+          "file": "templates-history.test.tsx",
+          "title": "lists every version newest first with who and when, what changed in words, and what it was before"
+        },
+        {
+          "file": "templates-history.test.tsx",
+          "title": "asks first, says judges get it at once, then restores naming the version edited and reopens from the API's copy"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "M-19",
+      "source": "prototype line 4709",
+      "item": "Groups and conditional questions for uploaded templates (proposed)",
+      "where": "Fields step: Add a group of questions; Group on the judge's form",
+      "tests": [
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "adds the group last with 'No questions in this group', returns focus to the button and announces it"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "carries `group` only where it is set: a template with no groups sends none"
+        },
+        {
+          "file": "templates-settings-questions.test.tsx",
+          "title": "puts the type, the question, then the two checkboxes, and shows no hint, repeat or only-ask-when"
+        }
+      ],
+      "browser": "not checked",
+      "note": "Groups are built (units 7, 19). Conditional questions (show_if) and repeat are NOT built (units 26 to 28 are deferred, SD-15): no control is shown. The row is met for groups only."
+    },
+    {
+      "id": "M-20",
+      "source": "prototype line 4710",
+      "item": "A change to a Live template makes a new version (proposed; Draft, Test, Live with sign-off)",
+      "where": "Every step under template_versioning",
+      "tests": [
+        {
+          "file": "templates-versioning.test.tsx",
+          "title": "says a save of a Live template that started a version made one, not that judges can choose it"
+        },
+        {
+          "file": "templates-versioning.test.tsx",
+          "title": "publishes with the sign-off, says the live version is the one the publish made, and takes focus to the heading"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "both on: the tab goes to the new list, and the version in progress is shown on the Fields step"
+        }
+      ],
+      "browser": "not checked",
+      "note": "Behind template_versioning (default off). D32 is provisional."
+    },
+    {
+      "id": "M-21",
+      "source": "prototype line 4711",
+      "item": "Delete a template only once it's in Draft (proposed)",
+      "where": "Template page header: Delete",
+      "tests": [
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "needs Draft first for Test, Live and a version in progress, not for a plain Draft"
+        },
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "with a version in progress says to discard it first, then links to Publish where it is discarded"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "V-1",
+      "source": "unit 29 what to run / AC-X",
+      "item": "Payload parity for the 11 types, unchanged and after one edit per type; with a group the body differs only by group",
+      "where": "tests/unit/templates-parity.test.tsx",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "sends the same body for all 11 types when nothing was changed, as octet-stream"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "differs only by `group` when a question is put in a group"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "V-2",
+      "source": "unit 29 what to run / AC-X",
+      "item": "Flag matrix: both off = the live editor; templates_redesign on, versioning off; both on",
+      "where": "tests/unit/templates-parity.test.tsx",
+      "tests": [
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "%s: /admin?tab=templates is the live editor, and /admin/templates is not a page"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "templates_redesign on, versioning off: the tab goes to the new list, and a Live template with a version in progress shows no version notice"
+        },
+        {
+          "file": "templates-parity.test.tsx",
+          "title": "both on: the tab goes to the new list, and the version in progress is shown on the Fields step"
+        },
+        {
+          "file": "runtime-flags.test.tsx",
+          "title": "versioning on with templates_redesign off is off here too (it has no effect without it)"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "V-3",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X1 axe on the new Templates screens (unit test harness)",
+      "where": "tests/unit/templates-a11y-gate.test.tsx",
+      "tests": [
+        {
+          "file": "templates-a11y-gate.test.tsx",
+          "title": "has no violations at rest, nor with Start from a shared template open"
+        },
+        {
+          "file": "templates-a11y-gate.test.tsx",
+          "title": "has no violations on the Publish step, nor with the move-back question open"
+        }
+      ],
+      "browser": "not checked",
+      "note": "jsdom axe with the unit gate's rules. The coordinator's `yarn test:a11y:scan` scan (tests/a11y/routes.ts) was not run by this unit."
+    },
+    {
+      "id": "V-4",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X2 Keyboard: every control reachable, Esc closes dialogs and drawers and returns focus",
+      "where": "dialogs and drawers of the Templates pages",
+      "tests": [
+        {
+          "file": "templates-history.test.tsx",
+          "title": "closes on Esc and returns focus to the History button"
+        },
+        {
+          "file": "templates-delete.test.tsx",
+          "title": "closes on Esc and puts focus back on the button"
+        },
+        {
+          "file": "templates-list.test.tsx",
+          "title": "closes with Escape and gives focus back to its button"
+        },
+        {
+          "file": "templates-publish-step.test.tsx",
+          "title": "keeps it live on Keep it live, and on Escape, and returns focus to Save"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "V-5",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X3 Focus is never hidden behind the sticky Save bar",
+      "where": "Fields step",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "scrolls the page past the bar when a control that takes focus is partly under it"
+        },
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "keeps the page's bottom scroll padding at least the bar's height while it is shown"
+        }
+      ],
+      "browser": "not checked",
+      "note": "Layout is not measured in jsdom. Not re-measured here: unit 16's browser check measured it when the step landed (its decision file reports 0 covered controls after the fix); this unit's walk made no edit, so no Save bar was on screen."
+    },
+    {
+      "id": "V-6",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X5 No single-key shortcuts exist on the Templates pages",
+      "where": "Templates pages",
+      "tests": [],
+      "browser": "not checked",
+      "note": "Checked by reading: no key handler other than the arrow keys of the stage cards (a radio group) and Escape on dialogs; the Tab walk in the browser script found none. Not a test."
+    },
+    {
+      "id": "V-7",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X8 Saves and uploads are announced through a live region",
+      "where": "Fields step, Publish step, Upload",
+      "tests": [
+        {
+          "file": "templates-fields-step.test.tsx",
+          "title": "shows its settings, keeps focus on the row and says so politely"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "moves a question within its group, announces the position, and keeps focus on the same arrow"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "V-8",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X9 Structure: one h1, page title, breadcrumb, aria-current on the step",
+      "where": "each template page",
+      "tests": [
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "has the title Templates and one h1, and lists the templates by name with a link to each"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "marks the current step with aria-current and numbers the three steps"
+        },
+        {
+          "file": "templates-route-shell.test.tsx",
+          "title": "the %s page has the template's name as its one h1 and {name} – %s as its title"
+        },
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "follows the form's heading level"
+        }
+      ],
+      "browser": "not checked"
+    },
+    {
+      "id": "V-9",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X10 Reflow at 320 px and 400% zoom",
+      "where": "every template page",
+      "tests": [],
+      "browser": "not checked",
+      "note": "jsdom has no layout. Browser only: see the browser column."
+    },
+    {
+      "id": "V-10",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X11 Light, dark and forced colours: badges, the selected row, the focus ring and the radio cards keep a visible border",
+      "where": "every template page",
+      "tests": [],
+      "browser": "not checked",
+      "note": "jsdom has no layout or colours. Browser only: see the browser column."
+    },
+    {
+      "id": "V-11",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X12 prefers-reduced-motion respected",
+      "where": "Templates pages",
+      "tests": [],
+      "browser": "not checked",
+      "note": "jsdom has no media. Browser only: see the browser column."
+    },
+    {
+      "id": "V-12",
+      "source": "unit 29 what to run / AC-X",
+      "item": "AC-X4 Every control is at least 24 x 24 px and nothing needs dragging",
+      "where": "Fields step settings (checkboxes); Move and Copy buttons",
+      "tests": [
+        {
+          "file": "templates-order-groups.test.tsx",
+          "title": "gives each movable row two icon buttons named for the box, and BenchNotes boxes none"
+        },
+        {
+          "file": "templates-list.test.tsx",
+          "title": "names each Copy button for its template, starting with the visible word"
+        }
+      ],
+      "browser": "not checked",
+      "note": "FINDING for unit 17 (not fixed here): the browser walk found three 18 x 18 px checkboxes (Judges must answer this, Hide title on Hearing Details, Start with the signed-in judge's name), each with a label only 19 px high. The same Checkbox is the live editor's. Buttons exist for every move, so nothing needs dragging. The Upload page's drop area has a Choose file button."
+    }
+  ]
+}

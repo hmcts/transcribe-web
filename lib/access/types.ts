@@ -19,6 +19,7 @@ export const PERMISSIONS = [
   "dictation.use",
   "recording.upload",
   "recording.own",
+  "hearing.own",
   "documents.export",
   "recording.audit.read",
   "recording.any.read",
@@ -83,6 +84,11 @@ export interface MeResponse {
   status: MeStatus;
   assignments: Assignment[];
   active: Assignment | null;
+  /**
+   * DIAAT-555 (D1): every role the person holds in the active jurisdiction, as the API's token
+   * authorises them. Absent from an API from before the union: read it with `activeRolesOf`.
+   */
+  active_roles?: string[];
   permissions: string[];
   pending_requests: AccessRequest[];
 }
@@ -91,6 +97,29 @@ export interface MeResponse {
 export interface SessionContext {
   jurisdiction: string | null;
   role: string;
+}
+
+/**
+ * The roles to show for where the person is working: the API's `active_roles` when it sent a
+ * list, else the roles `assignments` gives for the active pair's jurisdiction (an API from
+ * before the union), else the active role alone (always, for a global role). Strings only; an entry that is not one is left out.
+ */
+export function activeRolesOf(
+  me: Pick<MeResponse, "active" | "assignments" | "active_roles"> | null
+): string[] {
+  if (!me?.active) return [];
+  const sent = Array.isArray(me.active_roles)
+    ? me.active_roles.filter((role): role is string => typeof role === "string")
+    : [];
+  if (sent.length > 0) return sent;
+  // The global roles are separate contexts, never a union (D1 point 3): a global pair is its
+  // own role only.
+  const code = me.active.jurisdiction?.code;
+  if (!code) return [me.active.role];
+  const held = me.assignments
+    .filter((a) => a.jurisdiction?.code === code)
+    .map((a) => a.role);
+  return held.length > 0 ? held : [me.active.role];
 }
 
 export function contextOf(active: Assignment | null): SessionContext | null {

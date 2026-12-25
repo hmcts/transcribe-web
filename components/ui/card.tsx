@@ -4,19 +4,27 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Card = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
-  <div
-    ref={ref}
-    className={cn(
-      "rounded-lg border bg-card text-card-foreground shadow-sm",
-      className
-    )}
-    {...props}
-  />
-));
+// DIAAT-550a, P:173-178: under `.bn` the card is radius 14 with `--bn-shadow-1`, and the
+// header, content and footer pad 20 px. Both go through custom properties so a caller's
+// own `rounded-*` or `p-*` still wins (tailwind-merge) and flag off nothing changes.
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** The prototype's `.card.pad`: 20 px padding on the card itself. */
+  pad?: boolean;
+}
+
+const Card = React.forwardRef<HTMLDivElement, CardProps>(
+  ({ className, pad = false, ...props }, ref) => (
+    <div
+      ref={ref}
+      className={cn(
+        "rounded-[var(--card-r)] border bg-card text-card-foreground shadow-sm [--card-r:var(--radius)] [.bn_&]:[--card-r:var(--bn-r-lg)] [.bn_&]:shadow-[var(--bn-shadow-1)]",
+        pad && "p-5",
+        className
+      )}
+      {...props}
+    />
+  )
+);
 Card.displayName = "Card";
 
 const CardHeader = React.forwardRef<
@@ -25,7 +33,10 @@ const CardHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex flex-col space-y-1.5 p-6", className)}
+    className={cn(
+      "flex flex-col space-y-1.5 p-[var(--card-pad)] [--card-pad:1.5rem] [.bn_&]:[--card-pad:1.25rem]",
+      className
+    )}
     {...props}
   />
 ));
@@ -62,7 +73,14 @@ const CardContent = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("p-6 pt-0", className)} {...props} />
+  <div
+    ref={ref}
+    className={cn(
+      "p-[var(--card-pad)] pt-0 [--card-pad:1.5rem] [.bn_&]:[--card-pad:1.25rem]",
+      className
+    )}
+    {...props}
+  />
 ));
 CardContent.displayName = "CardContent";
 
@@ -72,7 +90,10 @@ const CardFooter = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex items-center p-6 pt-0", className)}
+    className={cn(
+      "flex items-center p-[var(--card-pad)] pt-0 [--card-pad:1.5rem] [.bn_&]:[--card-pad:1.25rem]",
+      className
+    )}
     {...props}
   />
 ));

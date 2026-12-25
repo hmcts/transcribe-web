@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { compile } from "@tailwindcss/node";
+import { Scanner } from "@tailwindcss/oxide";
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   MarkedText,
   markClassName,
@@ -34,6 +38,67 @@ describe("markClassName", () => {
     expect(
       classesOf(false, false, false).filter((c) => c.startsWith("[clip-path"))
     ).toEqual([]);
+  });
+
+  it("underlines every match, current or not, but only inside the workspace's Transcript tab", () => {
+    // S-3.5: yellow plus a cue that is not colour. The variant is scoped, so the legacy hearing
+    // page (no data-slot=transcript-tab) draws what it always did.
+    for (const current of [true, false]) {
+      const classes = classesOf(current, true, true);
+      expect(classes).toContain("[[data-slot=transcript-tab]_&]:underline");
+      expect(classes).toContain("[[data-slot=transcript-tab]_&]:decoration-2");
+      expect(classes.filter((c) => /^(underline|decoration-)/.test(c))).toEqual(
+        []
+      );
+    }
+  });
+});
+
+describe("the underline in the compiled CSS", () => {
+  // The class strings above can pass while Tailwind generates nothing: it finds classes by
+  // scanning the source for whole literals, so a class built with a template string is never
+  // seen. This scans the real file the way the build does and compiles what it finds.
+  let css = "";
+  beforeAll(async () => {
+    const root = process.cwd();
+    const file = "components/recording/transcript/search-marks.tsx";
+    const scanner = new Scanner({
+      sources: [{ base: root, pattern: file, negated: false }],
+    });
+    const candidates = scanner.scan();
+    const globals = path.join(root, "app/globals.css");
+    const compiler = await compile(readFileSync(globals, "utf8"), {
+      base: path.dirname(globals),
+      onDependency: () => undefined,
+    });
+    css = compiler.build(candidates);
+  });
+
+  it("generates the scoped underline, its colour, thickness and offset", () => {
+    const body = (cls: string) => {
+      const at = css.indexOf(cls);
+      expect(at, `no rule for ${cls}`).toBeGreaterThanOrEqual(0);
+      return css.slice(css.indexOf("{", at), css.indexOf("}", at));
+    };
+    const scope = "\\[\\[data-slot\\=transcript-tab\\]_\\&\\]\\:";
+    expect(body(`.${scope}underline`)).toContain(
+      "text-decoration-line: underline"
+    );
+    expect(body(`.${scope}decoration-foreground`)).toContain(
+      "text-decoration-color"
+    );
+    expect(body(`.${scope}decoration-2`)).toContain(
+      "text-decoration-thickness: 2px"
+    );
+    expect(body(`.${scope}underline-offset-2`)).toContain(
+      "text-underline-offset: 2px"
+    );
+  });
+
+  it("scopes the rule under the Transcript tab, so the legacy page is not underlined", () => {
+    expect(css).toMatch(
+      /underline \{\s*\[data-slot=transcript-tab\] & \{\s*text-decoration-line: underline;/
+    );
   });
 });
 

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
@@ -105,6 +106,9 @@ export function RoleHistory({
       ) : (
         <>
           <Table aria-busy={loading}>
+            <TableCaption className="sr-only">
+              Role changes, newest first
+            </TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>

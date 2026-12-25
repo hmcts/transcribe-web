@@ -8,6 +8,15 @@ import { cn } from "@/lib/recording/utils";
 
 // A match drawn in parts is rounded and outlined only at its ends, so it reads
 // as one.
+//
+// In the hearing workspace (DIAAT-557, S-3.5) every match also gets a thick underline, so the
+// highlight is not colour alone. It is scoped to the Transcript tab's root, so the legacy hearing
+// page draws exactly what it always did.
+//
+// The four classes below are written out as whole strings on purpose. Tailwind finds classes by
+// scanning the source for complete literals, so building them with a template string would
+// generate no CSS and the underline would never be drawn.
+
 export function markClassName({
   current,
   opens,
@@ -23,7 +32,11 @@ export function markClassName({
       : "bg-yellow-200 dark:bg-yellow-400/30",
     current && opens && !closes && "[clip-path:inset(-3px_0_-3px_-3px)]",
     current && closes && !opens && "[clip-path:inset(-3px_-3px_-3px_0)]",
-    current && !opens && !closes && "[clip-path:inset(-3px_0)]"
+    current && !opens && !closes && "[clip-path:inset(-3px_0)]",
+    "[[data-slot=transcript-tab]_&]:underline",
+    "[[data-slot=transcript-tab]_&]:decoration-foreground",
+    "[[data-slot=transcript-tab]_&]:decoration-2",
+    "[[data-slot=transcript-tab]_&]:underline-offset-2"
   );
 }
 

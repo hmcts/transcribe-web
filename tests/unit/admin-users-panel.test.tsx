@@ -11,14 +11,14 @@ import { IAC_REF, ME } from "../access-helpers";
 // jurisdiction administrator's, in the jurisdiction they work in. The roles on offer
 // are the API's own list; the screen keeps none.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 let persona: MeResponse = ME.jurisdictionAdministrator;
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 // Radix's checkbox (inside a form) measures itself; jsdom has no ResizeObserver.
 vi.stubGlobal(

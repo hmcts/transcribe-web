@@ -45,7 +45,7 @@ vi.mock("@/lib/environment", async (importOriginal) => ({
   shouldPrepopulateLocalDemoData: () => demo.prepopulate,
 }));
 const mockToast = vi.hoisted(() => ({ error: vi.fn(), dismiss: vi.fn() }));
-vi.mock("sonner", () => ({ toast: mockToast }));
+vi.mock("@/lib/toast", () => ({ toast: mockToast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const signedIn = vi.hoisted(() => ({ user: null as { email: string } | null }));
 vi.mock("@/providers/user-settings", () => ({

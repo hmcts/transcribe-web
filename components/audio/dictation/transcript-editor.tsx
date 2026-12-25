@@ -11,6 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import cn from "@/lib/utils";
 import {
   type DictationSection,
@@ -46,6 +47,10 @@ interface TranscriptEditorProps {
   /** The sections dictated into, in order (DIAAT-416): the IAC decision's unless
    * the page gives a template's. */
   sections?: DictationSection[];
+  /** One section's text only; see `SpeechDemoProps.visibleSection`. */
+  visibleSection?: TranscriptSection;
+  /** The workspace layout (AC-X10): see `SpeechDemoProps.reflow`. */
+  reflow?: boolean;
 }
 
 // Section divider component
@@ -96,6 +101,8 @@ export default function TranscriptEditor({
   onTranscriptUpdate,
   showSectionNames = true,
   sections = IAC_SECTIONS,
+  visibleSection,
+  reflow = false,
 }: TranscriptEditorProps) {
   /** A section as shown: one not in ``sections`` (none should be) as the first. */
   const sectionOf = (key: TranscriptSection): DictationSection =>
@@ -103,6 +110,15 @@ export default function TranscriptEditor({
   // Determine which section the interim text will actually be saved to
   // Falls back to activeSection when no speech is in progress (interimTargetSection is null)
   const effectiveInterimSection = interimTargetSection ?? activeSection;
+  // With one section shown, only its own interim words are (and they are not read out until
+  // they are confirmed: the confirmed text is announced instead).
+  const oneSection = visibleSection !== undefined;
+  const showInterim =
+    interimText.length > 0 &&
+    (!oneSection || effectiveInterimSection === visibleSection);
+  const earlierShown = oneSection
+    ? interimEarlier.filter((part) => part.section === visibleSection)
+    : interimEarlier;
   const [editingSpeaker, setEditingSpeaker] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>("");
   const [editingMessage, setEditingMessage] = useState<EditLocation | null>(
@@ -127,7 +143,7 @@ export default function TranscriptEditor({
       // Scroll the container to the bottom, not the page
       scrollContainerRef.current.scrollTo({
         top: scrollContainerRef.current.scrollHeight,
-        behavior: "smooth",
+        behavior: scrollBehavior(),
       });
     }
   }, [totalCount, interimSnapshot]);
@@ -145,6 +161,7 @@ export default function TranscriptEditor({
       groups: SectionMessageGroup[];
     }[] = [];
     for (const section of sections.map((s) => s.key)) {
+      if (oneSection && section !== visibleSection) continue;
       const entries = sectionEntries(sectionedTranscript, section);
       if (entries.length === 0) continue;
 
@@ -190,7 +207,7 @@ export default function TranscriptEditor({
     }
 
     return allGroups;
-  }, [sectionedTranscript, sections]);
+  }, [sectionedTranscript, sections, oneSection, visibleSection]);
 
   const handleStartEditSpeaker = (speaker: string) => {
     setEditingSpeaker(speaker);
@@ -392,7 +409,7 @@ export default function TranscriptEditor({
         ref={scrollContainerRef}
         className="prose sm:prose-xl min-h-0 min-w-full prose-neutral dark:prose-invert flex-1 overflow-y-auto p-2 prose-p:my-1 prose-headings:mb-2"
       >
-        {sectionGroups.length === 0 && !interimText && !isListening ? (
+        {sectionGroups.length === 0 && !showInterim && !isListening ? (
           <div className="flex h-full items-center justify-center">
             <div className="not-prose text-center">
               <AnimatedShinyText>
@@ -451,7 +468,10 @@ export default function TranscriptEditor({
                           <PopoverContent className="w-[calc(100vw-2rem)] max-w-80">
                             <div className="not-prose grid gap-4">
                               <div className="space-y-2">
-                                <h4 id="edit-speaker-name-label" className="font-medium leading-none">
+                                <h4
+                                  id="edit-speaker-name-label"
+                                  className="font-medium leading-none"
+                                >
                                   Edit Speaker Name
                                 </h4>
                                 <p className="text-sm text-muted-foreground">
@@ -593,7 +613,12 @@ export default function TranscriptEditor({
                                       controlKey
                                     );
                                   }}
-                                  className="flex-1 cursor-text rounded border border-transparent px-4 py-1 text-left transition hover:border-neutral-300 hover:bg-neutral-100 hover:shadow-sm focus-visible:border-accent focus-visible:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:hover:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:border-accent dark:focus-visible:bg-accent/15 dark:focus-visible:ring-accent"
+                                  className={cn(
+                                    "flex-1 cursor-text rounded border border-transparent px-4 py-1 text-left transition hover:border-neutral-300 hover:bg-neutral-100 hover:shadow-sm focus-visible:border-primary focus-visible:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:border-primary dark:focus-visible:bg-primary/15 dark:focus-visible:ring-primary",
+                                    // A long unbroken word wraps, so it cannot push the delete
+                                    // button out of a 320 px screen (AC-X10).
+                                    reflow && "min-w-0 [overflow-wrap:anywhere]"
+                                  )}
                                   onClick={() =>
                                     handleStartEditMessage(
                                       section,
@@ -623,7 +648,9 @@ export default function TranscriptEditor({
                                         "size-9",
                                         isConfirming
                                           ? "bg-red-500 text-white dark:bg-red-600 opacity-100"
-                                          : "text-neutral-600 opacity-0 hover:bg-red-100 hover:text-red-600 group-hover/message:opacity-100 focus-visible:opacity-100 focus-visible:bg-red-100 focus-visible:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-neutral-400 dark:hover:bg-red-900/30 dark:hover:text-red-400 dark:focus-visible:bg-red-900/30 dark:focus-visible:text-red-400 dark:focus-visible:ring-red-400"
+                                          : "text-neutral-600 opacity-0 hover:bg-red-100 hover:text-red-600 group-hover/message:opacity-100 focus-visible:opacity-100 focus-visible:bg-red-100 focus-visible:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-neutral-400 dark:hover:bg-red-900/30 dark:hover:text-red-400 dark:focus-visible:bg-red-900/30 dark:focus-visible:text-red-400 dark:focus-visible:ring-red-400",
+                                        // Touch: no hover to reveal it (AC-X10).
+                                        reflow && "opacity-100"
                                       )}
                                       title={
                                         isConfirming
@@ -656,7 +683,7 @@ export default function TranscriptEditor({
               !sectionGroups.some(
                 (sg) => sg.section === effectiveInterimSection
               ) &&
-              interimText && (
+              showInterim && (
                 <SectionDivider
                   section={sectionOf(effectiveInterimSection)}
                   isActive={true}
@@ -664,9 +691,16 @@ export default function TranscriptEditor({
               )}
 
             {/* DIAAT-417: what was being said before a switch, under its own section */}
-            {interimText &&
-              interimEarlier.map((part, index) => (
-                <div key={index} className="not-prose animate-pulse">
+            {interimText.length > 0 &&
+              earlierShown.map((part, index) => (
+                <div
+                  key={index}
+                  className={cn(
+                    "not-prose",
+                    oneSection ? "motion-safe:animate-pulse" : "animate-pulse"
+                  )}
+                  aria-hidden={oneSection ? true : undefined}
+                >
                   <div className="mb-1 flex items-center gap-2">
                     <span
                       className={cn(
@@ -687,8 +721,14 @@ export default function TranscriptEditor({
               ))}
 
             {/* Interim text (while speaking) - shows target section where message will be saved */}
-            {interimText && (
-              <div className="not-prose animate-pulse">
+            {showInterim && (
+              <div
+                className={cn(
+                  "not-prose",
+                  oneSection ? "motion-safe:animate-pulse" : "animate-pulse"
+                )}
+                aria-hidden={oneSection ? true : undefined}
+              >
                 <div className="mb-1 flex items-center gap-2">
                   <span
                     className={cn(
@@ -716,7 +756,7 @@ export default function TranscriptEditor({
             )}
 
             {/* Invisible div for auto-scroll anchor */}
-            <div ref={bottomRef} />
+            <div ref={bottomRef} data-transcript-tail="" />
           </div>
         )}
       </div>

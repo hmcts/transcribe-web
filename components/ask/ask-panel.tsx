@@ -14,14 +14,19 @@ import { useAnswerReports } from "@/components/ask/answer-actions";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { useMatches } from "@/components/ask/use-matches";
 import type { AskSource } from "@/lib/ask/answer";
-import { whenSaid } from "@/lib/ask/citations";
-import { type FollowedUp, followUpOf } from "@/lib/ask/follow-ups";
 import { goesTo } from "@/lib/ask/navigation";
 import { useAskConversation } from "@/lib/ask/use-ask-conversation";
+import {
+  type ShownPassage,
+  type ShownSource,
+  useAskPassages,
+} from "@/lib/ask/use-ask-passages";
 
 // Wider than the design's 1,100 px (DIAAT-532): today's hearing page keeps its own side column.
 export const ASK_COLUMN_MIN_WIDTH_PX = 1280;
 export const ASK_COLUMN_WIDTH_PX = 380;
+
+export type { ShownPassage };
 
 const MINIMISED = "Ask minimised. Your conversation is kept.";
 const ANOTHER_DIALOG =
@@ -40,20 +45,6 @@ export interface AskPanelProps {
   findReply: (source: AskSource) => AskSource | "loading" | null;
   onStartAgain: () => void;
 }
-
-/** null: the passage's day isn't in the hearing now. */
-export type ShownPassage = "playing" | "showing" | null;
-
-const NOT_SHOWN =
-  "That passage isn't in this hearing now, so it can't be shown.";
-const NOTHING_ASKED = "There's no answer to go to yet. Ask a question first.";
-const NOT_FINISHED =
-  "The last answer didn't finish, so there's no source to go to.";
-const NO_SOURCE = "The last answer has no source to go to.";
-const NOTHING_SHOWN = "Go to a passage first, then ask for the answer to it.";
-const NO_REPLY = "The answer to that passage can't be found.";
-const STILL_LOADING =
-  "That day's transcript is still loading. Try again in a moment.";
 
 function useCookieBannerHeight(): number {
   const [height, setHeight] = useState(0);
@@ -95,9 +86,7 @@ export function AskPanel({
   draftRef.current = draft;
   const dictatingRef = useRef(false);
   const moveCountWhenAsked = useRef(0);
-  const [shown, setShown] = useState<{ turnId: number; place: number } | null>(
-    null
-  );
+  const [shown, setShown] = useState<ShownSource | null>(null);
   const [said, setSaid] = useState({ text: "", again: false });
   const announce = useCallback(
     (text: string) => setSaid((last) => ({ text, again: !last.again })),
@@ -129,8 +118,6 @@ export function AskPanel({
   const barRef = useRef<HTMLButtonElement>(null);
   const savedScroll = useRef(0);
   const turnsSeen = useRef(0);
-  // "Again" goes the same way.
-  const wentPlaying = useRef(true);
   const focusNext = useRef<"box" | "bar" | null>(null);
   const focusInColumn = useRef(false);
   const focusOnBar = useRef(false);
@@ -221,79 +208,19 @@ export function AskPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mounted, wide, columnOpen, sheetOpen, minimise, restore]);
 
-  const showOnPage = (
-    turnId: number,
-    place: number,
-    source: AskSource,
-    play: boolean
-  ): ShownPassage => {
-    const result = onShowPassage(source, play);
-    if (result === null) return null;
-    wentPlaying.current = play;
-    setShown({ turnId, place });
+  const { goTo, followUp, showPassage } = useAskPassages({
+    conversation,
+    severalDays,
+    announce,
+    shown,
+    setShown,
+    onShowPassage,
+    findReply,
     // On a narrow window the passage would be under the sheet.
-    if (!wide) setSheetOpen(false);
-    return result;
-  };
-
-  const goTo = (
-    turnId: number,
-    place: number,
-    source: AskSource,
-    play: boolean
-  ): string => {
-    const result = showOnPage(turnId, place, source, play);
-    if (result === null) return NOT_SHOWN;
-    return `${result === "playing" ? "Playing" : "Showing"} ${source.speaker} at ${whenSaid(source, severalDays)}`;
-  };
-
-  const followUp = (question: string): FollowedUp => {
-    const kind = followUpOf(question);
-    if (!kind) return null;
-    const point = shown
-      ? conversation.turns.find((turn) => turn.id === shown.turnId)?.sources[
-          shown.place
-        ]
-      : undefined;
-    let source: AskSource;
-    let play = kind !== "show";
-    if (kind === "reply") {
-      if (!point) return { problem: NOTHING_SHOWN };
-      const reply = findReply(point);
-      if (reply === "loading") return { problem: STILL_LOADING };
-      if (!reply) return { problem: NO_REPLY };
-      source = reply;
-    } else if (kind === "again" && point) {
-      source = point;
-      play = wentPlaying.current;
-    } else {
-      const last = conversation.turns.at(-1);
-      if (!last) return { problem: NOTHING_ASKED };
-      if (last.state !== "done") return { problem: NOT_FINISHED };
-      const first = last.sources[0];
-      if (!first) return { problem: NO_SOURCE };
-      source = first;
-    }
-    const passage: AskSource = { ...source, n: 1 };
-    conversation.answerHere(question, (turnId) => {
-      const result = showOnPage(turnId, 0, passage, play);
-      if (result === null) {
-        announce(NOT_SHOWN);
-        return { text: NOT_SHOWN, sources: [] };
-      }
-      const said = `${result === "playing" ? "Playing" : "Here is"} ${passage.speaker} at ${whenSaid(passage, severalDays)}`;
-      announce(`${said}.`);
-      return { text: `${said} [1].`, sources: [passage] };
-    });
-    return { problem: null };
-  };
-
-  const showPassage = (
-    turnId: number,
-    place: number,
-    source: AskSource,
-    play: boolean
-  ) => announce(goTo(turnId, place, source, play));
+    onShown: () => {
+      if (!wide) setSheetOpen(false);
+    },
+  });
 
   const startAgain = () => {
     conversation.clear();

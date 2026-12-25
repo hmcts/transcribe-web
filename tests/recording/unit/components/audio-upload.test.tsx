@@ -9,7 +9,6 @@ import {
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
-import { SUPPORT_EMAIL } from "@/components/help/contact-support";
 import { jobPath } from "@/lib/recording/routes";
 import type { TranscriptionJob } from "@/lib/recording/types";
 import {
@@ -27,6 +26,7 @@ import {
   RecordingUploadError,
   type UploadHearing,
 } from "@/lib/recording/upload-recording";
+import { DEFAULT_SUPPORT_EMAIL as SUPPORT_EMAIL } from "@/lib/support-contact";
 
 const mocks = vi.hoisted(() => ({
   uploadRecording: vi.fn(),
@@ -90,8 +90,11 @@ const sent = (call = -1): UploadHearing =>
 // those the input's accept attribute does not list.
 const drop = (...files: File[]) =>
   fireEvent.change(input(), { target: { files } });
-// The file chooser: the drop zone around the input.
-const chooser = () => input().parentElement;
+// The file chooser: the drop zone, a button named by what it says.
+const chooser = () =>
+  screen.getByRole("button", {
+    name: /drag and drop an audio file|drop the audio file/i,
+  });
 // The file, which the browser can no longer read from its `from`-th read on,
 // as one moved or changed since it was chosen.
 function unreadable(file: File, from = 1): File {
@@ -141,6 +144,28 @@ describe("AudioUpload dropzone", () => {
     expect(
       screen.getByText(/MP3 or M4A files are much smaller than WAV/i)
     ).toBeDefined();
+  });
+
+  it("is one named button, reached by Tab, that opens the chooser from the keyboard (4.1.2, 2.4.6)", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(HTMLInputElement.prototype, "click");
+    render(<AudioUpload onUploaded={vi.fn()} />);
+
+    const zone = screen.getByRole("button", {
+      name: "Drag and drop an audio file, or click to browse",
+    });
+    expect(zone).toBe(chooser());
+    expect(zone.getAttribute("role")).toBe("button");
+    expect(zone.getAttribute("aria-describedby")).not.toBeNull();
+    expect(
+      document.getElementById(zone.getAttribute("aria-describedby") as string)
+        ?.textContent
+    ).toMatch(/MP3, WAV, MP4, M4A, OGG, FLAC supported/);
+    await user.tab();
+    expect(document.activeElement).toBe(zone);
+    await user.keyboard("{Enter}");
+    expect(open).toHaveBeenCalled();
+    open.mockRestore();
   });
 
   it("still lists the supported formats", () => {

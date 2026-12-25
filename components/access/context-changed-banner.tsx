@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 
 /**
  * Another tab changed the context (or a role was removed) since this tab
@@ -18,7 +19,10 @@ export function ContextChangedBanner() {
   return (
     <div
       role="alert"
-      className="fixed inset-x-0 bottom-0 z-[100] border-t border-border bg-background p-4 shadow-lg"
+      // Above the /record footer (Record/Pause, Copy, Submit), whose height is `--dock-h`; 0 on
+      // every other page, so the bar still sits at the bottom edge there.
+      style={{ bottom: "var(--dock-h, 0px)" }}
+      className="fixed inset-x-0 z-[100] border-t border-border bg-background p-4 shadow-lg"
     >
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p>
@@ -29,5 +33,36 @@ export function ContextChangedBanner() {
         <Button onClick={reload}>Reload this tab</Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The same state under `redesign_shell` (DIAAT-565a, P:4776): an amber `Notice` in the status
+ * banner stack (`components/states/status-banners.tsx`) rather than a bar of its own.
+ *
+ * The role stays `alert`, as the live bar's is: "its changes are not being saved" is a save
+ * problem (D24), which a polite status would let a screen reader miss. The prototype's
+ * "Your work here is saved" is not used: it is untrue, the API refuses this tab's writes.
+ * Persistent; the tab does not reload by itself, for the reason in `ContextChangedBanner`.
+ *
+ * TODO(design review): reworded from the live sentence; the design owner and the accessibility
+ * lead confirm the copy (shell spec Section 5, item 9).
+ */
+export function ContextChangedNotice() {
+  const reload = () => window.location.reload();
+  return (
+    <Notice
+      variant="amber"
+      role="alert"
+      data-testid="context-changed-banner"
+      actions={
+        <Button size="sm" onClick={reload}>
+          Reload this tab
+        </Button>
+      }
+    >
+      You changed jurisdiction or role in another tab. This tab is out of date
+      and its changes are not being saved. Reload this tab to carry on there.
+    </Notice>
   );
 }

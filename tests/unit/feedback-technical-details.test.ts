@@ -10,7 +10,7 @@ import {
   pageNameOf,
   systemOf,
 } from "@/lib/feedback/technical-details";
-import { PAGE_NOT_FOUND } from "@/lib/page-routes";
+import { PAGE_NOT_FOUND, PAGE_ROUTES } from "@/lib/page-routes";
 
 const ID = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
 
@@ -67,9 +67,26 @@ describe("pageNameOf", () => {
     ["/recording/jobs/:id", "Hearing"],
     ["/record", "Dictation"],
     ["/recording", "Recordings"],
+    // DIAAT-556: every page of the hearing workspace is "Hearing", whatever tab it is on.
+    ["/hearing/:id", "Hearing"],
+    ["/hearing/:id/transcript", "Hearing"],
+    ["/hearing/:id/notes", "Hearing"],
+    ["/hearing/:id/notes/:id", "Hearing"],
+    ["/hearing/:id/decision", "Hearing"],
+    ["/hearing/:id/details", "Hearing"],
     [PAGE_NOT_FOUND, "Page not found"],
   ])("calls %s %s", (route, name) => {
     expect(pageNameOf(route)).toBe(name);
+  });
+
+  it("names every workspace page, so a report never carries the raw route", () => {
+    const workspace = PAGE_ROUTES.filter((each) =>
+      each.startsWith("/hearing/")
+    );
+    expect(workspace).toHaveLength(6);
+    for (const route of workspace) {
+      expect(pageNameOf(route), route).toBe("Hearing");
+    }
   });
 
   it("gives the route itself for a page it has no name for", () => {

@@ -18,7 +18,7 @@ vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
   useMultiDayHearings: () => true,
 }));
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 

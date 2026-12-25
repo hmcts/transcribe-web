@@ -2,10 +2,10 @@
 
 import * as React from "react";
 import {
-  SECTION_CONFIG,
-  type IacSectionedTranscript,
-  type TranscriptEntry,
   type IacSection,
+  type IacSectionedTranscript,
+  SECTION_CONFIG,
+  type TranscriptEntry,
 } from "@/components/audio/dictation/types";
 import { Label } from "@/components/ui/label";
 import {
@@ -17,16 +17,19 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { redactSectionedTranscript } from "@/lib/transcript-redaction";
 import { cn } from "@/lib/utils";
-import type { MeetingRow } from "./types";
 import { useWording } from "@/providers/jurisdiction";
+import type { MeetingRow } from "./types";
 
 interface TranscriptSheetProps {
   meeting: MeetingRow | null;
   transcript: IacSectionedTranscript;
   appellantName?: string | null;
   isLoading: boolean;
+  /** Why the transcript could not be read: said here as well as in the toast (D24). */
+  loadError?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -41,6 +44,7 @@ export function TranscriptSheet({
   transcript,
   appellantName,
   isLoading,
+  loadError,
   open,
   onOpenChange,
 }: TranscriptSheetProps) {
@@ -120,7 +124,7 @@ export function TranscriptSheet({
     const targetTop = sectionElement.offsetTop - 8;
     container.scrollTo({
       top: Math.max(targetTop, 0),
-      behavior: "smooth",
+      behavior: scrollBehavior(),
     });
     setActiveSection(section);
   }, []);
@@ -169,11 +173,22 @@ export function TranscriptSheet({
             </div>
           )}
 
-          {!isLoading && !hasTranscriptContent(displayedTranscript) && (
-            <div className="py-8 text-sm text-muted-foreground">
-              {wording("records.no_transcript")}
-            </div>
+          {!isLoading && loadError && (
+            <p
+              role="alert"
+              className="py-4 text-sm font-medium text-destructive"
+            >
+              {loadError}
+            </p>
           )}
+
+          {!isLoading &&
+            !loadError &&
+            !hasTranscriptContent(displayedTranscript) && (
+              <div className="py-8 text-sm text-muted-foreground">
+                {wording("records.no_transcript")}
+              </div>
+            )}
 
           {!isLoading && hasTranscriptContent(displayedTranscript) && (
             <>

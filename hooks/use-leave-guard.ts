@@ -15,6 +15,13 @@ import { useEffect, useRef } from "react";
  * a guard that is only briefly needed, whose entry would outlive it (DIAAT-414).
  *
  * Switching jurisdiction is guarded separately (useJurisdictionSwitchGuard).
+ *
+ * With ``ask``, a link in the app is not put to ``window.confirm``: the click is stopped
+ * (``preventDefault``) and ``ask(href)`` is called with where it was going (path, query and
+ * hash), so the caller can show its own named dialog and navigate on "leave" (the dictation
+ * dock's "You're still recording", DIAAT-547). ``allow`` names links that never ask (a
+ * link inside the same hearing). Back, Forward and closing the tab are unchanged: their prompts
+ * are the browser's and cannot wait for a dialog.
  */
 export function useLeaveGuard(
   active: boolean,
@@ -22,9 +29,23 @@ export function useLeaveGuard(
   {
     beforeUnload = false,
     history = true,
-  }: { beforeUnload?: boolean; history?: boolean } = {}
+    ask,
+    allow,
+  }: {
+    beforeUnload?: boolean;
+    history?: boolean;
+    ask?: (href: string) => void;
+    allow?: (to: URL) => boolean;
+  } = {}
 ): void {
   const historyGuard = useRef(false);
+  // The latest, so a new function each render does not take the listener off and put it back.
+  const askRef = useRef(ask);
+  const allowRef = useRef(allow);
+  useEffect(() => {
+    askRef.current = ask;
+    allowRef.current = allow;
+  });
 
   useEffect(() => {
     if (!active) return;
@@ -60,6 +81,14 @@ export function useLeaveGuard(
         to.search === window.location.search
       )
         return; // this page (e.g. the skip link)
+      if (allowRef.current?.(to)) return;
+      const asking = askRef.current;
+      if (asking) {
+        event.preventDefault();
+        event.stopPropagation();
+        asking(`${to.pathname}${to.search}${to.hash}`);
+        return;
+      }
       if (!window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();

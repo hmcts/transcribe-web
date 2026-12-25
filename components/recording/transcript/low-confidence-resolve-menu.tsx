@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, ListChecks, Pencil } from "lucide-react";
+import { ChevronRight, ListChecks, Pencil, Volume2 } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   useEffect,
@@ -27,6 +27,9 @@ interface LowConfidenceResolveMenuProps {
   // Applies the chosen candidate as a correction over the phrase's word-range,
   // exactly as typing that text into the inline editor would.
   onPickCandidate: (candidate: NBestCandidate) => void;
+  // Workspace row only (DIAAT-557, S-3.4): plays the audio from the start of this word, so the
+  // clerk can hear it before choosing. Without it the menu has no "Listen" item (the legacy row).
+  onListen?: () => void;
   // Dismisses the menu without taking any action (Escape / outside click).
   onClose: () => void;
 }
@@ -41,6 +44,7 @@ export function LowConfidenceResolveMenu({
   candidates,
   applying,
   onEdit,
+  onListen,
   onPickCandidate,
   onClose,
 }: LowConfidenceResolveMenuProps) {
@@ -121,6 +125,15 @@ export function LowConfidenceResolveMenu({
     items[next]?.focus();
   };
 
+  // Listening leaves the word as it is: the menu closes and focus goes back to the word.
+  const listen = () => {
+    menuRef.current?.parentElement
+      ?.querySelector<HTMLElement>('[role="button"]')
+      ?.focus();
+    onListen?.();
+    onClose();
+  };
+
   const suggestionsId = `${id}-suggestions`;
 
   return (
@@ -146,6 +159,17 @@ export function LowConfidenceResolveMenu({
           <Pencil className="size-3.5 shrink-0" />
           <span>Edit</span>
         </button>
+        {onListen && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={listen}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-foreground hover:bg-muted"
+          >
+            <Volume2 aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>Listen</span>
+          </button>
+        )}
         <button
           type="button"
           role="menuitem"

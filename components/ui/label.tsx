@@ -10,7 +10,8 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const labelVariants = cva(
-  "text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+  // 13 px / 560 under the redesign (P:130); through properties so a caller's `text-xs` wins.
+  "text-[length:var(--label-fs)] font-[weight:var(--label-fw)] leading-none [--label-fs:0.875rem] [--label-fw:500] [.bn_&]:[--label-fs:13px] [.bn_&]:[--label-fw:560] peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
 );
 
 const Label = React.forwardRef<

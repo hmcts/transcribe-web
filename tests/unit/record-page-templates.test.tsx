@@ -1,19 +1,20 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RecordPage from "@/app/record/page";
+import { ToastHost } from "@/components/ui/toast-host";
 import { prepareForJurisdictionSwitch } from "@/lib/jurisdiction-switch";
-import type { DraftTemplate } from "@/lib/record-draft";
 import {
   deleteLiveDraft,
   getLiveDraft,
   putLiveDraft,
 } from "@/lib/live-draft-api";
+import type { DraftTemplate } from "@/lib/record-draft";
 import {
   type AvailableTemplate,
   TemplateRefusedError,
 } from "@/lib/templates-api";
+import { toast } from "@/lib/toast";
 import { waitForToastsToGo } from "../toast-helpers";
 
 // DIAAT-344: a judge chooses one of the jurisdiction's uploaded templates and fills that template's own Hearing Details form, then
@@ -163,7 +164,7 @@ async function renderPage(templates: AvailableTemplate[]) {
   mockFetchTemplates.mockResolvedValue(templates);
   render(
     <>
-      <Toaster />
+      <ToastHost />
       <RecordPage />
     </>
   );
@@ -478,7 +479,7 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     });
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -765,7 +766,7 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     );
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );
@@ -783,13 +784,38 @@ describe("A judge's uploaded template (DIAAT-344)", () => {
     );
   });
 
+  it("keeps the templates-failed message in the alert region until it is dismissed (D24)", async () => {
+    const user = userEvent.setup();
+    mockFetchTemplates.mockRejectedValueOnce(
+      new TemplateRefusedError("Server error", [], 500)
+    );
+    render(
+      <>
+        <ToastHost />
+        <RecordPage />
+      </>
+    );
+
+    const text = await screen.findByText(/templates could not be loaded/);
+    const item = text.closest("[data-toast]") as HTMLElement;
+    expect(item.getAttribute("data-toast-kind")).toBe("error");
+    expect(item.closest('[role="alert"]')).toBeTruthy();
+    // An error does not time out: it goes when the person says so.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText(/templates could not be loaded/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Dismiss message" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/templates could not be loaded/)).toBeNull()
+    );
+  });
+
   it("works as before, without saying anything, against an API with no templates", async () => {
     mockFetchTemplates.mockRejectedValue(
       new TemplateRefusedError("Not Found", [], 404)
     );
     render(
       <>
-        <Toaster />
+        <ToastHost />
         <RecordPage />
       </>
     );

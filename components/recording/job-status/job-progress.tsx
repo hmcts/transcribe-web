@@ -1,6 +1,6 @@
 "use client";
 
-import { Progress } from "@/components/recording/ui/progress";
+import { Progress } from "@/components/ui/progress";
 import {
   computeElapsedSeconds,
   computeProcessingProgress,
@@ -61,6 +61,7 @@ export function JobProgress({ job, compact = false }: JobProgressProps) {
           className={`flex items-center gap-3 ${compact ? "w-fit" : "max-w-sm"}`}
         >
           <Progress
+            aria-label={`Transcription of ${job.caseReference}`}
             value={barPercent}
             className={compact ? "w-24" : "flex-1"}
           />

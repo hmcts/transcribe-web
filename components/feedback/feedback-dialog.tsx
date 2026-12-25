@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { describeAssignment } from "@/components/access/choose-context";
 import { PageDetails } from "@/components/feedback/page-details";
 import { RecordingBar } from "@/components/feedback/recording-bar";
@@ -22,7 +21,6 @@ import {
   NO_MICROPHONE,
   ScreenRecordingPanel,
 } from "@/components/feedback/screen-recording-panel";
-import { SUPPORT_EMAIL } from "@/components/help/contact-support";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -65,6 +63,8 @@ import {
   JurisdictionSwitchError,
   onBeforeJurisdictionSwitch,
 } from "@/lib/jurisdiction-switch";
+import { supportContact } from "@/lib/support-contact";
+import { toast } from "@/lib/toast";
 import cn from "@/lib/utils";
 import { useAccess } from "@/providers/access";
 
@@ -90,7 +90,19 @@ export const KEPT =
 export const SENT_WHILE_CLOSED = "Thank you, we've got your feedback.";
 export const NOT_SENT_WHILE_CLOSED =
   'Your feedback could not be sent. Open "Feedback" to try again.';
-export const SWITCHED_OFF_WHILE_CLOSED = `Your feedback was not sent: feedback cannot be sent from BenchNotes at the moment. Email us at ${SUPPORT_EMAIL}.`;
+/**
+ * A function, not a constant: the one support contact (D21) is read at run time. A toast
+ * cannot hold a link, so a contact that is a web link (Halo) points to the Help page,
+ * where the contact card is.
+ */
+export function switchedOffWhileClosed(): string {
+  const contact = supportContact();
+  const lead =
+    "Your feedback was not sent: feedback cannot be sent from BenchNotes at the moment.";
+  return contact.external
+    ? `${lead} Use the contact link on the Help page.`
+    : `${lead} Email us at ${contact.label}.`;
+}
 export const LAST_30_SECONDS = "30 seconds of recording left";
 export const RECORDING_STARTED =
   "Recording your screen. Select Stop when you have finished.";
@@ -189,11 +201,37 @@ export function countMessage(count: number): string {
     : `You have ${plural(-left, "character")} too many`;
 }
 
-function Email() {
+/**
+ * The one support contact (D21, `supportContact()`): "email us at <address>" for an
+ * address, a "contact support" link for a web link such as a Halo route.
+ */
+function ContactSupportLink({ lowercase = false }: { lowercase?: boolean }) {
+  const contact = supportContact();
   return (
-    <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>
-      {SUPPORT_EMAIL}
+    <a
+      className="underline"
+      href={contact.href}
+      target={contact.external ? "_blank" : undefined}
+      rel={contact.external ? "noopener noreferrer" : undefined}
+    >
+      {lowercase ? "contact" : "Contact"} support
+      {contact.external ? (
+        <span className="sr-only"> (opens in a new tab)</span>
+      ) : null}
     </a>
+  );
+}
+
+function ContactUs({ capital = false }: { capital?: boolean }) {
+  const contact = supportContact();
+  if (contact.external) return <ContactSupportLink lowercase={!capital} />;
+  return (
+    <>
+      {capital ? "Email" : "email"} us at{" "}
+      <a className="underline" href={contact.href}>
+        {contact.label}
+      </a>
+    </>
   );
 }
 
@@ -202,8 +240,8 @@ function FailureMessage({ reason }: { reason: Failure }) {
     case "too_many":
       return (
         <>
-          You have sent a lot of feedback today. Try again tomorrow, or email us
-          at <Email />.
+          You have sent a lot of feedback today. Try again tomorrow, or{" "}
+          <ContactUs />.
         </>
       );
     case "too_large":
@@ -216,8 +254,8 @@ function FailureMessage({ reason }: { reason: Failure }) {
     case "switched_off":
       return (
         <>
-          Feedback cannot be sent from BenchNotes at the moment. Email us at{" "}
-          <Email />.
+          Feedback cannot be sent from BenchNotes at the moment.{" "}
+          <ContactUs capital />.
         </>
       );
     case "hearing_not_found":
@@ -238,8 +276,8 @@ function FailureMessage({ reason }: { reason: Failure }) {
     default:
       return (
         <>
-          Your feedback could not be sent. Try again. If it still does not send,
-          email <Email />.
+          Your feedback could not be sent. Try again. If it still does not send,{" "}
+          <ContactUs />.
         </>
       );
   }
@@ -705,7 +743,7 @@ export function FeedbackDialog({
     } else if (isOpen.current) {
       setFailure(result.reason);
     } else if (result.reason === "switched_off") {
-      toast.error(SWITCHED_OFF_WHILE_CLOSED);
+      toast.error(switchedOffWhileClosed());
     } else {
       setFailure(result.reason);
       toast.error(NOT_SENT_WHILE_CLOSED);
@@ -784,11 +822,7 @@ export function FeedbackDialog({
                 })}
               </ul>
               <p className="text-sm">
-                Urgent and can't wait?{" "}
-                <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>
-                  Contact support
-                </a>
-                .
+                Urgent and can't wait? <ContactSupportLink />.
               </p>
             </>
           )}

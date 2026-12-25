@@ -5,7 +5,7 @@
 // component that renders a job's progress (the job detail page, the jobs
 // table, etc).
 
-import type { JobStageProgress, JobStatus } from "./types";
+import type { JobStageProgress, JobStatus, TranscriptionJob } from "./types";
 
 // Azure Speech Batch transcription processes audio at roughly 5x real time.
 // Microsoft's "Roughly estimate the latency" guidance defines a normalized
@@ -217,6 +217,25 @@ export function estimateStartedAt(
     return progress.submittedAt;
   }
   return uploadedAt;
+}
+
+/** The bar's percentage for a recording at `now`: the page's bar and the Transcript tab's badge. */
+export function barPercentAt(
+  job: Pick<
+    TranscriptionJob,
+    "status" | "progress" | "uploadedAt" | "audioDurationSeconds"
+  >,
+  now: Date
+): number | undefined {
+  return computeProcessingProgress({
+    status: job.status,
+    elapsedSeconds: computeElapsedSeconds(
+      estimateStartedAt(job.uploadedAt, job.progress),
+      now
+    ),
+    audioDurationSeconds: job.audioDurationSeconds,
+    progress: job.progress,
+  }).barPercent;
 }
 
 /** The sentences saying what a job in progress is doing. */

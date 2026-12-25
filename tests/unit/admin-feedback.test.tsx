@@ -26,6 +26,10 @@ import { DT } from "../jurisdiction-helpers";
 
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 let persona: MeResponse = ME.sysadminOnly;
+// DIAAT-564: /admin shows the tabs once the runtime flags have been read and redesign_manage is off.
+vi.mock("@/hooks/use-manage-flag", () => ({
+  useManageFlag: () => ({ enabled: false, loaded: true }),
+}));
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );

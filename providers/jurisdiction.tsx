@@ -10,6 +10,10 @@ import {
   useMemo,
   useState,
 } from "react";
+import { BareShell } from "@/components/shell/bare-shell";
+import { CouldNotLoad } from "@/components/states/could-not-load";
+import { LoadingState } from "@/components/states/loading";
+import { useStatusAfterMount } from "@/hooks/use-status-after-mount";
 import { AccessApiError, fetchCurrentJurisdiction } from "@/lib/access/api";
 import { jurisdictionsOf } from "@/lib/access/types";
 import type { CurrentJurisdiction } from "@/lib/jurisdiction-api";
@@ -18,8 +22,11 @@ import {
   jurisdictionContextValue,
   NEUTRAL,
 } from "@/lib/jurisdiction-context";
+import type { JurisdictionSettingsView } from "@/lib/jurisdiction-settings";
 import type { WordingKey } from "@/lib/jurisdiction-wording";
+import { isNoMaterialPage } from "@/lib/public-pages";
 import { useAccess } from "@/providers/access";
+import { useRedesignFlag } from "@/providers/runtime-flags";
 
 /**
  * The material of the jurisdiction this tab works in (DIAAT-330): its template,
@@ -35,24 +42,6 @@ import { useAccess } from "@/providers/access";
 
 const JurisdictionContext = createContext<JurisdictionContextValue>(NEUTRAL);
 
-const PAGES_WITHOUT_MATERIAL = [
-  "/coming-soon",
-  "/unauthorised",
-  "/privacy",
-  "/cookies",
-  "/support",
-  // The admin area manages users and jurisdictions by permission, so it opens
-  // with or without a jurisdiction. Its legal wording tab is the exception
-  // (DIAAT-342): it edits the tab's jurisdiction, so it waits for it itself.
-  "/admin",
-];
-
-function needsJurisdiction(pathname: string | null): boolean {
-  return !PAGES_WITHOUT_MATERIAL.some(
-    (page) => pathname === page || pathname?.startsWith(`${page}/`)
-  );
-}
-
 type LoadState =
   | { kind: "loading" }
   | { kind: "failed" }
@@ -67,6 +56,8 @@ export function JurisdictionProvider({
   const { active, assignments } = useAccess();
   const code = active?.jurisdiction?.code ?? null;
   const [state, setState] = useState<LoadState>({ kind: "loading" });
+  // DIAAT-565a: under `redesign_shell` the loading and failed screens are the shared states.
+  const redesign = useRedesignFlag("redesign_shell");
 
   const load = useCallback(async () => {
     if (!code) {
@@ -107,12 +98,24 @@ export function JurisdictionProvider({
   }, [state, assignments]);
 
   let content: React.ReactNode;
-  if (!needsJurisdiction(pathname)) {
+  if (isNoMaterialPage(pathname)) {
     content = children;
   } else if (state.kind === "loading") {
-    content = <JurisdictionLoading />;
+    content = redesign ? (
+      <BareShell>
+        <LoadingState />
+      </BareShell>
+    ) : (
+      <JurisdictionLoading />
+    );
   } else if (state.kind === "failed") {
-    content = <JurisdictionLoadFailed onRetry={load} />;
+    content = redesign ? (
+      <BareShell>
+        <CouldNotLoad onRetry={() => void load()} />
+      </BareShell>
+    ) : (
+      <JurisdictionLoadFailed onRetry={load} />
+    );
   } else {
     // Not keyed by jurisdiction: a tab's context changes only by reloading
     // the page (DIAAT-332), so the app is never remounted in place.
@@ -126,34 +129,38 @@ export function JurisdictionProvider({
   );
 }
 
+// Not `aria-busy`: that on a live region, or on an ancestor of one, holds its announcements back.
+// The status is on the page empty and given its words after mount (WCAG 4.1.3).
 function JurisdictionLoading() {
+  const said = useStatusAfterMount("Loading your jurisdiction...");
   return (
-    <main
-      className="flex min-h-screen items-center justify-center"
-      aria-busy="true"
-    >
-      <p role="status" className="text-muted-foreground">
-        Loading your jurisdiction...
-      </p>
-    </main>
+    <BareShell>
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <p role="status" className="text-muted-foreground">
+          {said}
+        </p>
+      </div>
+    </BareShell>
   );
 }
 
 function JurisdictionLoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-2xl font-semibold">BenchNotes could not load</h1>
-      <p className="text-muted-foreground">
-        Check your connection, then try again.
-      </p>
-      <button
-        type="button"
-        className="rounded-md border px-4 py-2"
-        onClick={onRetry}
-      >
-        Try again
-      </button>
-    </main>
+    <BareShell>
+      <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-2xl font-semibold">BenchNotes could not load</h1>
+        <p className="text-muted-foreground">
+          Check your connection, then try again.
+        </p>
+        <button
+          type="button"
+          className="rounded-md border px-4 py-2"
+          onClick={onRetry}
+        >
+          Try again
+        </button>
+      </div>
+    </BareShell>
   );
 }
 
@@ -164,4 +171,9 @@ export function useJurisdiction(): JurisdictionContextValue {
 /** The current jurisdiction's text for `key` (neutral outside a jurisdiction). */
 export function useWording(): (key: WordingKey) => string {
   return useContext(JurisdictionContext).wording;
+}
+
+/** The current jurisdiction's four settings, defaults applied (neutral outside a jurisdiction). */
+export function useJurisdictionSettings(): JurisdictionSettingsView {
+  return useContext(JurisdictionContext).settings;
 }

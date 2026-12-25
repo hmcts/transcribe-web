@@ -31,6 +31,9 @@ test-results
 coverage
 *.log
 
+# Local mock API: development only, never part of the image
+scripts/dev-mock*.mjs
+
 # Charts and infra are deployed, not built into the image
 charts
 infrastructure

@@ -324,7 +324,6 @@ describe("submitJob", () => {
       "https://storage.example.com/audio.wav?sig=abc",
       {
         caseReference: "PA/00002/2026",
-        tribunal: "Tribunal",
         audioFileName: "hearing2.wav",
       },
       undefined,
@@ -353,7 +352,6 @@ describe("submitJob", () => {
       "https://storage.example.com/audio.wav?sig=abc",
       {
         caseReference: "PA/00002/2026",
-        tribunal: "Tribunal",
         audioFileName: "hearing2.wav",
       },
       undefined,
@@ -381,7 +379,6 @@ describe("submitJob", () => {
       "https://storage.example.com/audio.wav?sig=abc",
       {
         caseReference: "PA/00002/2026",
-        tribunal: "Tribunal",
         audioFileName: "hearing2.wav",
       },
       "uploads/x/hearing2.wav",

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FieldError, fieldErrorId } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { type AdminUser, fetchAdminUsers } from "@/lib/admin-users-api";
@@ -51,12 +52,18 @@ export function UserPicker({
   value,
   onChange,
   disabled,
+  error,
+  fixed = false,
 }: {
   id: string;
   label?: string;
   value: PickedUser;
   onChange: (next: PickedUser) => void;
   disabled?: boolean;
+  /** A validation message (AC-X7): shown under the label, and the input is marked invalid. */
+  error?: string | null;
+  /** The person is fixed (the drawer opened from a row): no Change button. */
+  fixed?: boolean;
 }) {
   const [matches, setMatches] = useState<AdminUser[]>([]);
   const [searched, setSearched] = useState(false);
@@ -96,6 +103,7 @@ export function UserPicker({
     // and make whatever sits beside it jump.
     <div className="w-[23rem] max-w-full space-y-1">
       <Label htmlFor={id}>{label}</Label>
+      {error ? <FieldError id={fieldErrorId(id)}>{error}</FieldError> : null}
       <div className="flex items-center gap-2">
         <Input
           id={id}
@@ -106,10 +114,13 @@ export function UserPicker({
           disabled={disabled}
           onChange={(e) => onChange({ user: null, email: e.target.value })}
           placeholder="first.last@justice.gov.uk"
-          className="w-72"
-          aria-describedby={`${id}-hint`}
+          className="w-72 min-w-0 max-w-full"
+          aria-describedby={
+            error ? `${fieldErrorId(id)} ${id}-hint` : `${id}-hint`
+          }
+          aria-invalid={error ? true : undefined}
         />
-        {picked && (
+        {picked && !fixed && (
           <Button
             type="button"
             variant="ghost"
@@ -129,7 +140,7 @@ export function UserPicker({
       {!picked && matches.length > 0 && (
         <ul
           aria-label="People who have signed in"
-          className="w-72 rounded-md border bg-background text-sm"
+          className="w-72 max-w-full rounded-md border bg-background text-sm"
         >
           {matches.map((user) => (
             <li key={user.id}>
