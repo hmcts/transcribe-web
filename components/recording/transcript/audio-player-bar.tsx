@@ -1,7 +1,7 @@
 "use client";
 
 import { Highlighter, Pause, Play, SkipBack, SkipForward } from "lucide-react";
-import { Button } from "@/components/recording/ui/button";
+import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/recording/mock-data";
 import { cn } from "@/lib/recording/utils";
 

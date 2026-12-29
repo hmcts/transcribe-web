@@ -212,6 +212,7 @@ export function accessValue(persona: MeResponse): AccessValue {
     status: persona.status,
     me: persona,
     stale: false,
+    sessionEnded: false,
     refresh: async () => persona,
     checkAgain: async () => persona,
     switchContext: async () => undefined,

@@ -1,7 +1,9 @@
+import { shouldHoldSessionEnd } from "@/lib/access/session-state";
 import { getEnv } from "@/lib/env";
 import { isDevLoginMode } from "@/lib/dev-login-mode";
 import { isLocalDevelopment } from "@/lib/environment";
 import { jurisdictionHeaders } from "@/lib/jurisdiction-session";
+import { isPublicContentPage } from "@/lib/public-pages";
 import type { User } from "@/src/api/generated";
 
 const API_BASE_URL = `${getEnv("NEXT_PUBLIC_API_URL") || "http://localhost:8000"}/api`;
@@ -11,6 +13,8 @@ export interface ApiResponse<T> {
   error?: string;
   status?: number;
   requestId?: string;
+  /** ``as: "blob"`` only: the file's ``Content-Disposition`` header (its name), when the response had one. */
+  contentDisposition?: string;
   /** The refusal's machine-readable ``detail.code`` (DIAAT-322), when it has one. */
   code?: string;
   /** What the refusal lists as missing (``detail.problems``, DIAAT-344), when it does. */
@@ -57,6 +61,18 @@ function detailProblems(detail: unknown): string[] | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * True on a page anyone may read signed out (/privacy, /cookies, /accessibility, ...). A visitor
+ * there with a stale session cookie gets a 401 from the calls the shell makes; bouncing them to
+ * sign in would take them off a page that needs no session. The error is still thrown as usual.
+ */
+function onPublicContentPage(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    isPublicContentPage(window.location.pathname)
+  );
 }
 
 class ApiClient {
@@ -146,8 +162,19 @@ class ApiClient {
 
       if (!response.ok) {
         const requestId = response.headers.get("X-Request-Id") || undefined;
-        if (response.status === 401 && !isLocalDevelopment()) {
-          // Session ended (expired, signed out elsewhere, or never existed).
+        if (
+          response.status === 401 &&
+          !isLocalDevelopment() &&
+          !shouldHoldSessionEnd() &&
+          !onPublicContentPage()
+        ) {
+          // Session ended (expired, signed out elsewhere, or never existed). Before this tab
+          // has loaded `me` there is nothing on the page to lose: sign in at once. After it,
+          // when the page can show "You've been signed out" (redesign_shell), it stays where it
+          // is so unsaved work is not thrown away: the error below is thrown as always, and the
+          // fetch watcher (lib/access/refusals.ts) tells the AccessProvider, which shows the
+          // banner (DIAAT-565a, BD-shell-19-2). A public content page never redirects: it
+          // needs no session.
           this.redirectToLogin();
         }
 
@@ -223,10 +250,15 @@ class ApiClient {
 
       const data =
         as === "blob" ? await response.blob() : await response.json();
+      const contentDisposition =
+        as === "blob"
+          ? response.headers.get("Content-Disposition") || undefined
+          : undefined;
       return {
         data,
         status: response.status,
         requestId: response.headers.get("X-Request-Id") || undefined,
+        ...(contentDisposition && { contentDisposition }),
       };
     } catch (error) {
       console.error("API request failed:", error);

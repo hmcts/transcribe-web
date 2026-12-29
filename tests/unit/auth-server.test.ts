@@ -451,4 +451,58 @@ describe("GET /auth/logout", () => {
       id_token_hint: "id-token-1",
     });
   });
+
+  // shell-20-signed-out: the destination changes only behind SIGNED_OUT_PAGE, because Entra must
+  // have `${APP_URL}/signed-out` registered as a post-logout redirect URI first.
+  describe("SIGNED_OUT_PAGE", () => {
+    it.each([
+      ["unset", undefined],
+      ["false", "false"],
+      ["1", "1"],
+      ["TRUE", "TRUE"],
+    ])("%s: Entra still returns to the app's home page", async (_label, value) => {
+      if (value !== undefined) vi.stubEnv("SIGNED_OUT_PAGE", value);
+      const { GET } = await import("@/app/auth/logout/route");
+      await GET(req("/auth/logout", { transcribe_session: "sess-x" }));
+      expect(oidc.buildEndSessionUrl.mock.calls.at(-1)?.[1]).toMatchObject({
+        post_logout_redirect_uri: APP,
+      });
+    });
+
+    it("true: Entra returns to /signed-out, and the session is still ended", async () => {
+      vi.stubEnv("SIGNED_OUT_PAGE", "true");
+      const store = await import("@/lib/auth/session-store");
+      await store.writeSession("sess-2", {
+        idToken: "id-token-2",
+        idTokenExpiresAt: Date.now() + 3600_000,
+        user: { oid: "x", name: "", email: "", roles: [] },
+        createdAt: Date.now(),
+      });
+      const { GET } = await import("@/app/auth/logout/route");
+      const res = await GET(
+        req("/auth/logout", { transcribe_session: "sess-2" })
+      );
+      expect(oidc.buildEndSessionUrl.mock.calls.at(-1)?.[1]).toMatchObject({
+        post_logout_redirect_uri: `${APP}/signed-out`,
+        id_token_hint: "id-token-2",
+      });
+      expect(res.cookies.get("transcribe_session")?.value).toBe("");
+      await expect(store.readSession("sess-2")).resolves.toBeNull();
+    });
+
+    it("login off, unset: redirects to the home page", async () => {
+      vi.stubEnv("AUTH_ENABLED", "false");
+      const { GET } = await import("@/app/auth/logout/route");
+      const res = await GET(req("/auth/logout"));
+      expect(res.headers.get("location")).toBe(`${APP}/`);
+    });
+
+    it("login off, true: redirects to /signed-out", async () => {
+      vi.stubEnv("AUTH_ENABLED", "false");
+      vi.stubEnv("SIGNED_OUT_PAGE", "true");
+      const { GET } = await import("@/app/auth/logout/route");
+      const res = await GET(req("/auth/logout"));
+      expect(res.headers.get("location")).toBe(`${APP}/signed-out`);
+    });
+  });
 });

@@ -59,6 +59,20 @@ export interface SpeechDemoProps {
   /** The sections dictated into, in order (DIAAT-416): Background, Evidence and
    * Facts (the speech demo's) unless the page gives a template's. */
   sections?: DictationSection[];
+  /**
+   * Show one section's text only (DIAAT-547, workspace-13: the Notes tab shows the section
+   * chosen, one at a time). Every section is still kept, edited and dictated into as before;
+   * the interim words of another section are not shown, and the interim words shown are hidden
+   * from assistive technology until they are confirmed. Absent, all sections are shown.
+   */
+  visibleSection?: TranscriptSection;
+  /**
+   * The workspace's layout for a narrow or touch screen (DIAAT-547, workspace-24, AC-X10): the
+   * per-utterance delete button is always shown (the live editor shows it on hover or focus only,
+   * and a touch screen has no hover) and a long unbroken word wraps instead of pushing the button
+   * off the screen. Off for the legacy page, which keeps its output exactly (SD-23).
+   */
+  reflow?: boolean;
 }
 
 export interface MessageGroup {
@@ -165,11 +179,17 @@ export function transcriptSize(transcript: SectionedTranscript): number {
  */
 export function fitTranscript(
   transcript: SectionedTranscript,
-  sections: DictationSection[]
+  sections: DictationSection[],
+  /**
+   * Keys kept apart (DIAAT-547, workspace-13): what is under them is not moved into the first
+   * section, so it stays where it is and is not in the result. The hearing workspace lists them
+   * as "Not printed". Absent, as the dictation page has always done.
+   */
+  keepApart?: ReadonlySet<TranscriptSection>
 ): SectionedTranscript {
   const keys = new Set(sections.map((s) => s.key));
   const leftOver = Object.entries(transcript).flatMap(([key, entries]) =>
-    keys.has(key) ? [] : (entries ?? [])
+    keys.has(key) || keepApart?.has(key) ? [] : (entries ?? [])
   );
   const fitted: SectionedTranscript = {};
   sections.forEach((section, index) => {
@@ -177,4 +197,39 @@ export function fitTranscript(
     fitted[section.key] = index === 0 ? [...leftOver, ...own] : own;
   });
   return fitted;
+}
+
+/** The prefix of the key of a template's dictated box (`box:<tag>`). */
+export const BOX_KEY_PREFIX = "box:";
+
+/** The colour of a section that is kept but not printed: no template colour, so none is borrowed. */
+export const NOT_PRINTED_COLOR = "bg-neutral-400";
+
+/**
+ * Dictation kept under another template's box (DIAAT-547, workspace-13): a `box:<tag>` key that
+ * has text, is not one of ``sections`` and is not a box of the template in use (``templateTags``,
+ * which also covers a template with a single dictated box, whose one section is "background").
+ * Each is returned as a section, named by its box, in the order the transcript holds them.
+ */
+export function notPrintedSections(
+  transcript: SectionedTranscript,
+  sections: DictationSection[],
+  templateTags: ReadonlySet<string>
+): DictationSection[] {
+  const keys = new Set(sections.map((s) => s.key));
+  return Object.entries(transcript).flatMap(([key, entries]) => {
+    if (!key.startsWith(BOX_KEY_PREFIX) || keys.has(key)) return [];
+    if (!entries?.length) return [];
+    const tag = key.slice(BOX_KEY_PREFIX.length);
+    if (templateTags.has(tag)) return [];
+    return [{ key, label: tag, color: NOT_PRINTED_COLOR }];
+  });
+}
+
+/** Words in some entries. */
+export function wordsIn(entries: readonly TranscriptEntry[]): number {
+  return entries.reduce(
+    (total, entry) => total + entry.text.split(/\s+/).filter(Boolean).length,
+    0
+  );
 }

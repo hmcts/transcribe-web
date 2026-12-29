@@ -15,13 +15,17 @@ import { DT } from "../jurisdiction-helpers";
 
 let mockContext = jurisdictionContextValue(DT);
 const mockPersona: MeResponse = ME.legalTextManager;
+// DIAAT-564: /admin shows the tabs once the runtime flags have been read and redesign_manage is off.
+vi.mock("@/hooks/use-manage-flag", () => ({
+  useManageFlag: () => ({ enabled: false, loaded: true }),
+}));
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => mockPersona)
 );
 vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => mockContext,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 vi.mock("@/components/admin/jurisdictions-panel", () => ({
   JurisdictionsPanel: () => <div>Jurisdictions panel</div>,
@@ -30,7 +34,7 @@ vi.mock("@/components/editor/admin-editor", () => ({
   AdminEditor: ({ value }: { value: string }) => <div>{value}</div>,
 }));
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const request = vi.mocked(apiClient.request);
 
@@ -89,7 +93,7 @@ function serve(lists: ContentList[] = [FRAMEWORKS, HEARINGS]) {
         const created: ContentList = {
           id: "documents",
           name: body.name,
-                  parts: body.parts.map(
+          parts: body.parts.map(
             (p: { name: string; kind: string }, i: number) => ({
               ...p,
               id: `p${i}`,
@@ -470,6 +474,19 @@ describe("Admin area: content lists", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it("writes the empty state in plain muted text, not a faded tint (4.5:1)", async () => {
+    request.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/admin/document-content/lists")
+        return { error: "Not Found", status: 404 };
+      return { data: [], status: 200 };
+    });
+    render(<AdminPage />);
+
+    const hint = await screen.findByText(/Choose a content list/);
+    expect(hint.className).toContain("text-muted-foreground");
+    expect(hint.className).not.toMatch(/text-muted-foreground\//);
+  });
+
   it("keeps the lists it has when they fail to load again, and says so", async () => {
     serve();
     const user = userEvent.setup();
@@ -479,10 +496,19 @@ describe("Admin area: content lists", () => {
     );
     await user.click(screen.getByRole("button", { name: "Video (CVP)" }));
     const form = screen.getByRole("group", { name: "Edit “Video (CVP)”" });
-    request.mockImplementation(async (_endpoint: string, options?: RequestInit) =>
-      options?.method === "PUT"
-        ? { data: { id: "cvp", title: "Video (CVP)", values: {}, retired: false }, status: 200 }
-        : { error: "HTTP error! status: 500", status: 500 }
+    request.mockImplementation(
+      async (_endpoint: string, options?: RequestInit) =>
+        options?.method === "PUT"
+          ? {
+              data: {
+                id: "cvp",
+                title: "Video (CVP)",
+                values: {},
+                retired: false,
+              },
+              status: 200,
+            }
+          : { error: "HTTP error! status: 500", status: 500 }
     );
     await user.click(within(form).getByRole("button", { name: /Save item/ }));
 

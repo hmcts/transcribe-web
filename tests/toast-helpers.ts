@@ -1,14 +1,31 @@
-import { afterAll, vi } from "vitest";
+import { act } from "@testing-library/react";
+import { afterAll, afterEach, vi } from "vitest";
+
+import { toastStore } from "@/lib/toast";
 
 /**
- * sonner removes a dismissed toast 200 ms later, on a timer it never clears. In a
- * file that renders a real <Toaster>, one dismissed by its last test can fire after
- * the test environment is torn down, when React finds no window: Vitest then fails
- * the run with an unhandled error. Let it run first.
+ * Keeps one test's toasts out of the next.
+ *
+ * The toast store (`lib/toast.ts`) is module-wide, like the sonner one it replaced, so a
+ * toast a test leaves behind (the restored-draft offer never expires) would be rendered
+ * by the next test's `<ToastHost />`. Each test starts with an empty store, and the file
+ * ends once the host's two regions hold no toast. The host clears its expiry timers when
+ * a toast leaves, so there is no late timer to outlive the test environment (the reason
+ * the sonner version waited 300 ms); the name is kept for the files that call it.
  */
 export function waitForToastsToGo() {
+  afterEach(() => {
+    act(() => {
+      toastStore.reset();
+    });
+  });
   afterAll(async () => {
     vi.useRealTimers();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vi.waitFor(() => {
+      if (toastStore.getSnapshot().length > 0) throw new Error("toasts remain");
+      if (document.querySelector("#toasts [data-toast]")) {
+        throw new Error("a toast is still rendered");
+      }
+    });
   });
 }

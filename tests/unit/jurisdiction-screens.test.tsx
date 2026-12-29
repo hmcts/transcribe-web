@@ -131,14 +131,15 @@ describe("as an IAC judge, nothing changes (DIAAT-331)", () => {
     expect(headings).toEqual(expect.arrayContaining(["Hearing", "Hearing type"]));
   });
 
-  it("the help page has its subtitle, and no help for the retired IAC hearing form", () => {
+  it("the help page has a neutral intro, and no hearing form or IAC wording", () => {
     render(<HelpPage />);
     expect(
       screen.getByText(
-        "Getting started with Bench Notes for the First-tier Tribunal Immigration and Asylum Chamber"
+        "Getting started with BenchNotes. If you’re stuck, contact the BenchNotes team."
       )
     ).toBeTruthy();
     expect(screen.queryByText("Hearing Details Form")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/immigration|asylum/i);
   });
 
   it("the hearing recordings area is still there", () => {
@@ -182,8 +183,7 @@ describe("as an ET judge (DIAAT-330)", () => {
   it("the help page has no IAC wording", () => {
     mockCode = "ET";
     render(<HelpPage />);
-    // The page heading, and the subtitle in the neutral wording.
-    expect(screen.getAllByText("Getting started with BenchNotes")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Help", level: 1 })).toBeTruthy();
     expect(screen.queryByText("Hearing Details Form")).toBeNull();
     expect(document.body.textContent).not.toMatch(
       /immigration|asylum|appellant|tribunal/i
@@ -199,5 +199,36 @@ describe("as an ET judge (DIAAT-330)", () => {
         name: "This is not available in your jurisdiction",
       })
     ).toBeTruthy();
+  });
+});
+
+// DIAAT-565a (shell-18-states-core): under `redesign_shell` the same refusal is the new state.
+describe("an ET judge, with redesign_shell on (DIAAT-565a)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is told hearing recordings are not used here, and may dictate instead", () => {
+    vi.stubEnv("NEXT_PUBLIC_REDESIGN", "true");
+    mockCode = "ET";
+    renderRecordingsArea();
+
+    expect(screen.queryByText("jobs table")).toBeNull();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Hearing recordings aren’t used in this jurisdiction",
+      })
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Switch jurisdiction at the top of the page, or dictate instead.")
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to your home page" }).getAttribute("href")).toBe("/");
+  });
+
+  it("still opens the area in a jurisdiction that uses it", () => {
+    vi.stubEnv("NEXT_PUBLIC_REDESIGN", "true");
+    renderRecordingsArea();
+    expect(screen.getByText("jobs table")).toBeTruthy();
   });
 });

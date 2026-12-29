@@ -27,8 +27,8 @@ import {
   type AnswerReports,
 } from "@/components/ask/answer-actions";
 import { AskSources } from "@/components/ask/ask-sources";
-import { Button } from "@/components/ui/button";
 import { useMatches } from "@/components/ask/use-matches";
+import { Button } from "@/components/ui/button";
 import { type AskSource, TAG_LABELS } from "@/lib/ask/answer";
 import {
   type AnswerBlock,
@@ -88,6 +88,10 @@ export interface AskConversationProps {
   draft: string;
   onDraftChange: (draft: string) => void;
   boxRef: RefObject<HTMLTextAreaElement | null>;
+  /** The question box's id, where the page looks it up. */
+  boxId?: string;
+  /** Why the microphone can't be used for a question now, if it can't. */
+  microphoneInUse?: string | null;
   savedScroll: MutableRefObject<number>;
   turnsSeen: MutableRefObject<number>;
   open: boolean;
@@ -116,6 +120,8 @@ export function AskConversation({
   draft,
   onDraftChange,
   boxRef,
+  boxId: givenBoxId,
+  microphoneInUse = null,
   savedScroll,
   turnsSeen,
   open,
@@ -133,7 +139,8 @@ export function AskConversation({
   const reducedMotion = useMatches("(prefers-reduced-motion: reduce)");
   const scrollerRef = useRef<HTMLDivElement>(null);
   const lastTurnRef = useRef<HTMLElement>(null);
-  const boxId = useId();
+  const ownBoxId = useId();
+  const boxId = givenBoxId ?? ownBoxId;
   const hintId = useId();
   const problemId = useId();
   const voiceProblemId = useId();
@@ -275,6 +282,11 @@ export function AskConversation({
     if (listening) {
       dictation.stop();
       announce("Stopped dictating");
+      return;
+    }
+    if (microphoneInUse) {
+      setVoiceProblem(microphoneInUse);
+      announce(microphoneInUse);
       return;
     }
     setVoiceProblem(null);

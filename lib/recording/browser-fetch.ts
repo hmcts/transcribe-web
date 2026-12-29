@@ -4,6 +4,7 @@ import {
   jurisdictionHeaders,
   NO_JURISDICTION,
   ROLE_QUERY,
+  sendsRole,
 } from "@/lib/jurisdiction-session";
 
 /**
@@ -19,7 +20,10 @@ export function recordingFetch(
   const given = init.headers;
   // A plain object stays one (callers and their tests read it as such); a Headers
   // or a list of pairs becomes Headers.
-  if (given === undefined || (!(given instanceof Headers) && !Array.isArray(given))) {
+  if (
+    given === undefined ||
+    (!(given instanceof Headers) && !Array.isArray(given))
+  ) {
     return fetch(input, { ...init, headers: { ...given, ...added } });
   }
   const headers = new Headers(given);
@@ -34,7 +38,8 @@ export function withTabJurisdiction(url: string): string {
   if (!context) return url;
   const params = new URLSearchParams({
     [JURISDICTION_QUERY]: context.jurisdiction ?? NO_JURISDICTION,
-    [ROLE_QUERY]: context.role,
   });
+  // The same rule as the header: no role for a jurisdiction under the union of roles (D1).
+  if (sendsRole(context)) params.set(ROLE_QUERY, context.role);
   return `${url}${url.includes("?") ? "&" : "?"}${params}`;
 }

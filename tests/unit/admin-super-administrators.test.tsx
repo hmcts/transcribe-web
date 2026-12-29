@@ -10,14 +10,14 @@ import { ME } from "../access-helpers";
 // DIAAT-385, DIAAT-394: the screen where a system administrator assigns and
 // removes the global super administrator role, including to themselves.
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 let persona: MeResponse = ME.sysadminOnly;
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => persona)
 );
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const request = vi.mocked(apiClient.request);
 

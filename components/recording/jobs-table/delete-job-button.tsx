@@ -2,7 +2,6 @@
 
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,14 +12,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/recording/ui/alert-dialog";
-import { Button } from "@/components/recording/ui/button";
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { apiPath } from "@/lib/recording/base-path";
 import { recordingFetch } from "@/lib/recording/browser-fetch";
 import { type CountUnit, counted } from "@/lib/recording/recording-label";
+import { toast } from "@/lib/toast";
 
 interface DeleteJobButtonProps {
-  // DIAAT-428: the rows are hearings; deleting one deletes every day of it.
+  // DIAAT-428: the rows are hearings; deleting one deletes every day of it. The API deletes the
+  // notes and the decision saved with the hearing too, whatever the redesign flags say
+  // (`delete_hearing_records`), so the confirm says so. Deleting one day of a hearing
+  // (`DeleteDayButton`) keeps them, even when it is the last day.
   hearingId: string;
   caseReference: string;
   dayCount?: number;
@@ -85,7 +88,8 @@ export function DeleteJobButton({
             {dayCount > 1
               ? `This will permanently delete all ${counted(dayCount, countedIn)} of audio and their transcripts for`
               : "This will permanently delete the audio file and transcript for"}{" "}
-            &ldquo;{caseReference}&rdquo;. This cannot be undone.
+            &ldquo;{caseReference}&rdquo;. Any notes and decision saved with
+            this hearing are deleted too. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -98,7 +102,8 @@ export function DeleteJobButton({
               handleDelete();
             }}
             disabled={deleting}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            // The kit's solid danger button (AC-X13).
+            variant="danger-solid"
           >
             {deleting ? "Deleting…" : "Delete"}
           </AlertDialogAction>

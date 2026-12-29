@@ -221,15 +221,26 @@ TEST_URL=https://transcribe-web-pr-<n>.preview.platform.hmcts.net yarn test:func
 
 ## Outstanding
 
-- **Design-system convergence.** Recording keeps its own `components/recording/ui/*`
-  because the two shadcn copies had drifted and converging them needs visual
-  review. One design system is a stated benefit of merging and is not yet realised.
+- **Design-system convergence.** Done: recording's own copy of the kit was deleted and
+  every screen uses `components/ui` (DIAAT-550d). `tests/unit/no-second-kit.test.ts` keeps it gone.
 - **Feature flags.** The merged decision makes flags, trunk-based development and
   per-directory CODEOWNERS conditions of accepting the C1 breach. None are in
   place yet.
-- **Product title** is "BenchNotes" in all user-facing text. Identifiers keep
-  the old name: the `judicial-transcribe-cookie-preferences` cookie and the
-  JudicialTranscribe@justice.gov.uk support mailbox.
+- **Product title** is "BenchNotes" in all user-facing text (D19). The retired
+  names ("ET Hearing", "Batch Audio Transcription", "Subtitle ET", "Judicial
+  Transcribe", "Bench Notes", "Beta") do not appear in source: `tests/unit/naming.test.ts`
+  fails if one comes back. One identifier keeps the old name on purpose: the
+  `judicial-transcribe-cookie-preferences` cookie, so nobody's cookie choices are
+  reset (D25).
+- **One support contact** (D21). Every page that offers a way to get help reads
+  it from `supportContact()` (`lib/support-contact.ts`), set by
+  `NEXT_PUBLIC_SUPPORT_CONTACT` (an email address, or an https link such as a Halo
+  route). Unset, it shows the default `JudicialTranscribe@justice.gov.uk` until the
+  service owner chooses and monitors the real one. Do not write another address
+  in source; the naming test fails on a second one.
+- Wording and email templates that live outside this repo (per-jurisdiction
+  wording in each database, GOV.UK Notify templates) are listed in
+  `docs/naming-data-checklist.md`.
 - The recording area's nav link is in the header but only renders behind
   dictation's AccessGate, so it has not been visually confirmed in an
   authenticated session.

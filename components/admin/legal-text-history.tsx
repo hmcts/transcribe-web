@@ -18,6 +18,9 @@ import {
  * a page at a time; opening the tab loads it afresh.
  */
 
+export const LEGAL_HISTORY_INTRO =
+  "Every change to the legal wording, newest first: who made it, when, what it was before and what it became. Earlier changes are kept as they were.";
+
 type State =
   | { status: "loading" }
   | { status: "too-old" }
@@ -152,7 +155,14 @@ function SaveEntry({ save }: { save: LegalTextSave }) {
   );
 }
 
-export function LegalTextHistory({ label }: { label?: string }) {
+export function LegalTextHistory({
+  label,
+  heading = true,
+}: {
+  label?: string;
+  /** False where the page around it already has the title: Manage's history drawer. */
+  heading?: boolean;
+}) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
   // A load answering after the view has gone must not set its state. Set again on
@@ -222,17 +232,15 @@ export function LegalTextHistory({ label }: { label?: string }) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <div className="space-y-1">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <History className="h-5 w-5" aria-hidden />
-          History
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Every change to the legal wording, newest first: who made it, when,
-          what it was before and what it became. Earlier changes are kept as
-          they were.
-        </p>
-      </div>
+      {heading && (
+        <div className="space-y-1">
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <History className="h-5 w-5" aria-hidden />
+            History
+          </h2>
+          <p className="text-sm text-muted-foreground">{LEGAL_HISTORY_INTRO}</p>
+        </div>
+      )}
       {state.status === "loading" ? (
         <p className="flex items-center gap-2 text-sm" role="status">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

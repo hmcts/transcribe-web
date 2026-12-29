@@ -17,19 +17,27 @@ import { DT, IAC } from "../jurisdiction-helpers";
 let mockContext = jurisdictionContextValue(DT);
 // DIAAT-373: which tabs show follows the permissions the API returned.
 let mockPersona: MeResponse = ME.legalTextManager;
+// DIAAT-564: /admin shows the tabs once the runtime flags have been read and redesign_manage is off.
+vi.mock("@/hooks/use-manage-flag", () => ({
+  useManageFlag: () => ({ enabled: false, loaded: true }),
+}));
+// DIAAT-563: the Templates tab is the live editor once the flags have been read and templates_redesign is off.
+vi.mock("@/hooks/use-templates-redesign", () => ({
+  useTemplatesRedesign: () => ({ enabled: false, loaded: true }),
+}));
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => mockPersona)
 );
 vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => mockContext,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 vi.mock("@/components/admin/jurisdictions-panel", () => ({
   JurisdictionsPanel: () => <div>Jurisdictions panel</div>,
 }));
 
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const request = vi.mocked(apiClient.request);
 
@@ -235,7 +243,7 @@ describe("Admin area: legal wording of the active jurisdiction (DIAAT-342)", () 
       403,
       "The role you are working as is not tied to one jurisdiction",
     ],
-    ["context_required", 403, "Choose where and as what you are working"],
+    ["context_required", 403, "Choose where you are working"],
   ])("explains %s, without offering a retry", async (code, status, text) => {
     request.mockResolvedValue({ error: "raw message", status, code });
     render(<AdminPage />);

@@ -152,7 +152,7 @@ export default function FileUploadForm({
         <div className="mt-6 rounded-2xl bg-gray-50 p-4 text-left text-sm text-gray-600 dark:bg-slate-900/60 dark:text-gray-300">
           <p className="font-medium">Supported formats</p>
           <p>MP4, WebM, WAV, MP3, M4A, and most common audio/video files.</p>
-          <p className="mt-2 text-xs text-gray-500">
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
             Tip: For best results upload files under 2 hours in length.
           </p>
         </div>
@@ -168,7 +168,7 @@ export default function FileUploadForm({
               <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
                 {selectedFile.name}
               </p>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 {formatBytes(selectedFile.size)} •{" "}
                 {selectedFile.type || "Unknown type"}
               </p>

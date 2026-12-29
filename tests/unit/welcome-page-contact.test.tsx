@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // DIAAT-322: these screens as the IAC sees them.
 // DIAAT-373: as a judge, the role whose permissions these screens are for.
@@ -68,17 +68,46 @@ vi.mock("@/components/audio/upload/backup-uploader", () => ({
 }));
 
 import WelcomePage from "@/components/welcome-page";
+import { supportContact } from "@/lib/support-contact";
 
 describe("WelcomePage contact link", () => {
-  it("links to the support email address", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("links to the configured support contact (the default address)", () => {
     render(<WelcomePage />);
     const link = screen.getByRole("link", {
       name: /contact us/i,
     }) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe(supportContact().href);
     expect(link.getAttribute("href")).toBe(
       "mailto:JudicialTranscribe@justice.gov.uk"
     );
     expect(link.getAttribute("aria-label")).toBe("Contact us via email");
+  });
+
+  it("follows a configured address, so it never disagrees with Help", () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPPORT_CONTACT", "help@example.gov.uk");
+    render(<WelcomePage />);
+    const link = screen.getByRole("link", { name: /contact us/i });
+    expect(link.getAttribute("href")).toBe("mailto:help@example.gov.uk");
+    expect(link.getAttribute("href")).toBe(supportContact().href);
+  });
+
+  it("opens a configured https route in a new tab", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_SUPPORT_CONTACT",
+      "https://halo.example.gov.uk/new"
+    );
+    render(<WelcomePage />);
+    const link = screen.getByRole("link", { name: /contact us/i });
+    expect(link.getAttribute("href")).toBe("https://halo.example.gov.uk/new");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.getAttribute("aria-label")).toBe(
+      "Contact us (opens in a new tab)"
+    );
   });
 
   it("offers a Recordings button, in the jurisdiction's wording, alongside Decisions", () => {

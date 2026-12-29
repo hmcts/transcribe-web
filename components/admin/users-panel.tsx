@@ -2,7 +2,6 @@
 
 import { FlaskConical, Loader2, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Pager, SELECT_CLASS } from "@/components/admin/pager";
 import { RoleHistory } from "@/components/admin/role-history";
 import {
@@ -20,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
@@ -27,6 +27,10 @@ import {
 } from "@/components/ui/table";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import { JURISDICTION_SUPER_ADMINISTRATOR } from "@/lib/access/assignable-roles";
+import {
+  type JurisdictionRef,
+  roleLabel,
+} from "@/lib/access/types";
 import { errorMessage } from "@/lib/admin-request";
 import {
   type AdminAssignment,
@@ -39,10 +43,7 @@ import {
   reactivateUser,
   setTester,
 } from "@/lib/admin-users-api";
-import {
-  type JurisdictionRef,
-  roleLabel,
-} from "@/lib/access/types";
+import { toast } from "@/lib/toast";
 import { useAccess } from "@/providers/access";
 
 /**
@@ -330,6 +331,9 @@ function PeopleSection({
         ) : (
           <>
             <Table aria-busy={loading}>
+              <TableCaption className="sr-only">
+                Users, with their roles and status
+              </TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Email</TableHead>
@@ -605,12 +609,13 @@ function UserRow({
 // Add a user, or add roles to one
 // ---------------------------------------------------------------------------
 
-function AddRolesForm({
+export function AddRolesForm({
   roles,
   testerRoles,
   rolesError,
   jurisdictions,
   onAdded,
+  initialWho,
 }: {
   /** What the API says the caller may assign; null while it loads. */
   roles: string[] | null;
@@ -619,9 +624,11 @@ function AddRolesForm({
   rolesError: string | null;
   jurisdictions: JurisdictionRef[];
   onAdded: () => Promise<void>;
+  /** Start with this person chosen (the People page's "Give roles" on a row). */
+  initialWho?: PickedUser;
 }) {
   const { active } = useAccess();
-  const [who, setWho] = useState<PickedUser>(NOBODY);
+  const [who, setWho] = useState<PickedUser>(initialWho ?? NOBODY);
   const [chosen, setChosen] = useState<string[]>([]);
   const [inTestGroup, setInTestGroup] = useState(false);
   const [jurisdiction, setJurisdiction] = useState("");

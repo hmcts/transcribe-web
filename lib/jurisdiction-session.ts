@@ -1,4 +1,5 @@
 import type { SessionContext } from "@/lib/access/types";
+import { unionRolesOn } from "@/lib/flags/union-roles";
 
 /**
  * The context (jurisdiction and role) this tab works in (DIAAT-322, DIAAT-373).
@@ -70,12 +71,24 @@ export function getTabJurisdiction(): string | null {
   return getTabContext()?.jurisdiction ?? null;
 }
 
-/** The headers naming this tab's context, or none before it is known. */
+/**
+ * The headers naming this tab's context, or none before it is known. With `union_roles` on the
+ * role is not part of the choice (D1), so `X-Role` is not sent for a jurisdiction: the role the
+ * tab remembers is the primary one, and it would only say "stale" (BD-11-8) to a person who
+ * holds the others as well. A global context still names its role.
+ */
 export function jurisdictionHeaders(): Record<string, string> {
   const context = getTabContext();
   if (!context) return {};
-  return {
+  const headers: Record<string, string> = {
     [JURISDICTION_HEADER]: context.jurisdiction ?? NO_JURISDICTION,
-    [ROLE_HEADER]: context.role,
   };
+  if (!sendsRole(context)) return headers;
+  headers[ROLE_HEADER] = context.role;
+  return headers;
+}
+
+/** Whether a request for `context` names its role: always, except for a jurisdiction under the union. */
+export function sendsRole(context: SessionContext): boolean {
+  return !(unionRolesOn() && context.jurisdiction !== null);
 }

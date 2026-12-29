@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/database";
-import type { User } from "@/src/api/generated";
 import { type TelemetryRelay, telemetryRelay } from "@/lib/telemetry-relay";
+import type { User } from "@/src/api/generated";
 
 /**
  * Tell the relay who is signed in now, so it sends (and restores) only that

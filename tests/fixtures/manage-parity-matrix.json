@@ -1,0 +1,1190 @@
+{
+  "note": "DIAAT-547 manageother-30: one row per live Manage behaviour of the parity list in specs/manage-other.md section 3. Each row points at the tests that cover it (kind web, in this repo, checked by tests/unit/manage-parity-matrix.test.ts; kind api, in transcribe-api, checked when that repo is next to this one) or at a manual check performed.",
+  "rows": [
+    {
+      "risk": 1,
+      "behaviour": "The new lib/manage, components/manage and app/manage name no role; the system administrator is never named",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/no-role-strings.test.ts",
+          "test": "appear only in the documented exceptions"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/no-role-strings.test.ts",
+          "test": "never name the system administrator role"
+        }
+      ]
+    },
+    {
+      "risk": 1,
+      "behaviour": "Role descriptions live in lib/access/assignable-roles.ts and show under each role in the Add drawer",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "opens from the header button with the fields, a description under each role and the note about administrators"
+        }
+      ]
+    },
+    {
+      "risk": 1,
+      "behaviour": "The sidebar follows permissions, not role names",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-sections.test.ts",
+          "test": "labels the sections as the prototype does"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-shell.test.tsx",
+          "test": "is a navigation named Manage, with Overview first, then this jurisdiction's sections, in table order"
+        }
+      ]
+    },
+    {
+      "risk": 2,
+      "behaviour": "One active role: the sidebar and routes follow me.permissions, so a multi-role user sees the sections of the role they act in",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-shell.test.tsx",
+          "test": "shows both groups for permissions of two roles merged (DIAAT-555), in table order"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "follows the permissions it is given, so a union of roles shows each section it holds"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-sections.test.ts",
+          "test": "shows the sections of every role's permissions merged, in sidebar order (the DIAAT-555 case)"
+        }
+      ]
+    },
+    {
+      "risk": 2,
+      "behaviour": "The header role control stays until DIAAT-555 (D23)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/role-control.test.tsx",
+          "test": "is a native select labelled 'Role', with the user's roles in the active jurisdiction"
+        }
+      ]
+    },
+    {
+      "risk": 3,
+      "behaviour": "The email link /admin?tab=approvals&request=<id> lands on that request, after the flag is on",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-legacy-routes.test.ts",
+          "test": "sends the approvers' email link, with the request, to that request (DIAAT-398)"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "sends /admin?tab=approvals&request=abc to /manage/requests/abc, with the query dropped"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "opens Access requests on the request in the address, as the email link did"
+        }
+      ]
+    },
+    {
+      "risk": 3,
+      "behaviour": "With the flag off the link still opens the old Approvals tab",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "shows the old tabs, unchanged, with the flag off"
+        }
+      ]
+    },
+    {
+      "risk": 3,
+      "behaviour": "The request is highlighted (label, aria-current, name, in view, focused); the id grants nothing",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "highlights that request, only that one: a label, aria-current, a name, scrolled into view and focused"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "carries only the request id: the page reads the queue and decides nothing by itself"
+        }
+      ]
+    },
+    {
+      "risk": 3,
+      "behaviour": "A request that is not waiting gets the non-revealing notice",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "says so, and highlights nothing, when the request is not in the caller's queue"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "says what was decided, not that the request is missing, once the linked request is decided here"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "gives a jurisdiction super administrator who follows an old approvals link the notice, not an error, and the Overview"
+        }
+      ]
+    },
+    {
+      "risk": 3,
+      "behaviour": "The deep link survives cutover: /admin hands over to Manage and the registry row leaves it to manageHrefFor",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-legacy-routes.test.ts",
+          "test": "is the target of the registry row for /admin, which leaves it to this function"
+        }
+      ]
+    },
+    {
+      "risk": 4,
+      "behaviour": "The API enforces the rules; the UI shows its reason for anything that slips through (403 assignment_not_allowed on Deactivate)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-actions.test.tsx",
+          "test": "keeps the API's refusal on screen (roles in other jurisdictions), in the dialog and on the status line, and returns focus to the row's button"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_assignments.py",
+          "test": "test_a_jurisdiction_administrator_cannot_assign_in_another_jurisdiction"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_assignments.py",
+          "test": "test_a_jurisdiction_administrator_never_assigns_jurisdiction_administrator"
+        }
+      ]
+    },
+    {
+      "risk": 4,
+      "behaviour": "own_request: no reason box or buttons on your own request; plain words if the API still answers 403",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "offers no reason box and no buttons on your own request, and says why; others keep theirs"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "shows plain words when the API still answers 403 own_request (the user list was not current)"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_review_admin_rules.py",
+          "test": "test_an_administrator_cannot_decide_their_own_request"
+        }
+      ]
+    },
+    {
+      "risk": 4,
+      "behaviour": "jurisdiction_not_in_scope and assignment_not_allowed on adding a role: the refused role stays ticked with the API's reason",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "keeps a refused role ticked with the API's reason, still adds the others and leaves the drawer open"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_assignments.py",
+          "test": "test_a_jurisdiction_administrator_cannot_assign_in_another_jurisdiction"
+        }
+      ]
+    },
+    {
+      "risk": 4,
+      "behaviour": "cannot_deactivate_self: no Deactivate on your own row, and the API's refusal if it came",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-actions.test.tsx",
+          "test": "is offered where it can succeed: not on an administrator, the caller's own row or someone not signed in yet"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-accounts.test.tsx",
+          "test": "offers neither Deactivate nor Reactivate on your own row or one not signed in yet"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_users.py",
+          "test": "test_nobody_deactivates_themselves"
+        }
+      ]
+    },
+    {
+      "risk": 4,
+      "behaviour": "409 version conflict: a save from a stale form says so and offers Reload",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "says so with a Reload that drops the local copy and takes the new one"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdictions_admin_api.py",
+          "test": "test_a_save_from_a_stale_form_does_not_undo_a_change_made_meanwhile"
+        }
+      ]
+    },
+    {
+      "risk": 4,
+      "behaviour": "The API's reason is shown as it is in the confirm, which stays open (All accounts Deactivate, Remove role)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-accounts.test.tsx",
+          "test": "shows the API's reason as it is, in the dialog, and keeps the dialog open"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "shows the API's reason in the dialog, and keeps it open, when the removal is refused"
+        }
+      ]
+    },
+    {
+      "risk": 5,
+      "behaviour": "Jurisdiction and template edits survive visiting another Manage section (the draft context replaces forceMount, DIAAT-344)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-draft-context.test.tsx",
+          "test": "gives the form back its values after the section was left and come back to"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "are held in the Manage layout, so they come back after the section was left, and are said to"
+        }
+      ]
+    },
+    {
+      "risk": 5,
+      "behaviour": "A typed email, reason or half-edited list blocks a jurisdiction switch (useJurisdictionSwitchGuard)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/use-jurisdiction-switch-guard.test.ts",
+          "test": "stops a switch while busy, then while unsaved, and lets it through after"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "is held back for unsaved work (the live guard), and not once the drawer is closed"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "stops a jurisdiction switch while a reason is typed, and lets it go once it is gone"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-lists.test.tsx",
+          "test": "holds a jurisdiction switch while there is something unsaved"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdictions-add.test.tsx",
+          "test": "stops a jurisdiction switch while what was typed is unsaved, and not before (DIAAT-332)"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "stops a jurisdiction switch while changes are unsaved, not once discarded (DIAAT-332)"
+        }
+      ]
+    },
+    {
+      "risk": 5,
+      "behaviour": "useLeaveGuard asks before a link, a list change or closing the tab takes unsaved work away",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-lists.test.tsx",
+          "test": "asks before a link in the app is followed, and goes there on Discard changes"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-requests.test.tsx",
+          "test": "asks before a link in the app is followed, in a named dialog; Stay keeps the reason, Discard goes"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-draft-context.test.tsx",
+          "test": "asks when the tab is closed or reloaded, only while a draft is held"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "Remove a role only where the role is assignable and the jurisdiction in scope",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-helpers.test.ts",
+          "test": "removes only an assignable role in the caller's jurisdiction"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "offers no way to remove a role the API does not let the caller assign"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "Remove a role asks a named confirm that defaults to Keep",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "asks first with a named confirm, defaults to Keep, then removes that assignment by id"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "Deactivate is not offered where the visible data says the API would refuse",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-deactivation.test.ts",
+          "test": "offers nothing when the API has not said what the caller may give, and someone holds a role"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-actions.test.tsx",
+          "test": "is offered where it can succeed: not on an administrator, the caller's own row or someone not signed in yet"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "The API's refusal for what the list cannot show (roles elsewhere) is shown in the dialog (D35)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-actions.test.tsx",
+          "test": "keeps the API's refusal on screen (roles in other jurisdictions), in the dialog and on the status line, and returns focus to the row's button"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "Partial role-add failure keeps the refused roles ticked",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "keeps a refused role ticked with the API's reason, still adds the others and leaves the drawer open"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "The ambiguous email message",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "shows the ambiguous email message and keeps what was entered"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "Self rules: removing your own role asks in the first person, and the role you act in is refused with the API's reason",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-actions.test.tsx",
+          "test": "asks in the first person, says what they lose, defaults to Keep, then removes it and focuses the row's button"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-actions.test.tsx",
+          "test": "shows the API's refusal (the role they are acting in) in the dialog and keeps it open"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_assignments.py",
+          "test": "test_a_jurisdiction_administrator_cannot_remove_the_administrator_role_it_acts_in"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "The \"takes effect within a few minutes\" wording is kept",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "keeps the live takes-effect wording: the subtitle and the hint are its two sentences"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "Pending users are added by email and shown as not signed in yet",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "adds one person by email with two roles: one assignment each, a status line and toast, the list reloads, the drawer closes and focus returns to the button"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-helpers.test.ts",
+          "test": "reads a pending account as not signed in yet, whatever is_active says"
+        }
+      ]
+    },
+    {
+      "risk": 6,
+      "behaviour": "The typeahead is API-scoped (no cross-jurisdiction leak)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-add.test.tsx",
+          "test": "picks someone who has signed in from the API-scoped list and adds by their id"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_users.py",
+          "test": "test_a_system_administrator_lists_everyone_with_only_their_super_administrator_roles"
+        }
+      ]
+    },
+    {
+      "risk": 7,
+      "behaviour": "Test group per role: put in or out, as a pressed toggle",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "puts a role in it and takes it out again, as a pressed toggle"
+        }
+      ]
+    },
+    {
+      "risk": 7,
+      "behaviour": "The filter \"Only the test group\"",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "lists only the test group when asked, and says when nobody is in it"
+        }
+      ]
+    },
+    {
+      "risk": 7,
+      "behaviour": "Audit entries test_group.added and test_group.removed are in the role history",
+      "evidence": [
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_assignments.py",
+          "test": "test_the_test_group_changes_are_in_the_role_history"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-role-history.test.tsx",
+          "test": "names the table, with column headers, and shows the change as words"
+        }
+      ]
+    },
+    {
+      "risk": 7,
+      "behaviour": "tester_roles from the API decides which roles can be in the test group",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "is offered only for the roles the API says can be in it"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "is not offered, and has no filter or hint, from an API that does not say which roles can be in it"
+        }
+      ]
+    },
+    {
+      "risk": 8,
+      "behaviour": "System administrator accounts are never listed or named (DIAAT-389)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-accounts.test.tsx",
+          "test": "never names the system administrator, in the copy or the buttons"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-super-admins.test.tsx",
+          "test": "never shows a system administrator, in the list or the copy"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "never names the system administrator, in the list, the menu or the history"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_users.py",
+          "test": "test_the_list_does_not_tell_a_system_administrators_account_from_anyone_elses"
+        }
+      ]
+    },
+    {
+      "risk": 8,
+      "behaviour": "They are never deactivated (DIAAT-407); a super administrator cannot deactivate themselves",
+      "evidence": [
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_users.py",
+          "test": "test_nobody_deactivates_or_reactivates_an_account_that_holds_system_administrator"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_users.py",
+          "test": "test_a_super_administrator_does_not_deactivate_itself"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-accounts.test.tsx",
+          "test": "offers neither Deactivate nor Reactivate on your own row or one not signed in yet"
+        }
+      ]
+    },
+    {
+      "risk": 9,
+      "behaviour": "A flag change applies without a redeploy: PUT, the API's state shown, the provider re-read",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-flags.test.tsx",
+          "test": "sends PUT {value}, shows what the API now has, reloads the runtime flags and says so"
+        }
+      ]
+    },
+    {
+      "risk": 9,
+      "behaviour": "Flags honour requires and in_effect (DIAAT-433)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-flags.test.tsx",
+          "test": "names the flag it waits for by its readable name, and describes the switch with it"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-flags.test.tsx",
+          "test": "gives a general note when in_effect is false and the API does not say what it requires"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_flags.py",
+          "test": "test_long_recordings_is_in_effect_only_with_async_preparation_on"
+        }
+      ]
+    },
+    {
+      "risk": 9,
+      "behaviour": "A refused change leaves the switch where the API has it and says why",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-flags.test.tsx",
+          "test": "leaves the switch where the API has it, and says why, when a change is refused"
+        }
+      ]
+    },
+    {
+      "risk": 10,
+      "behaviour": "Stage gating: what is missing before Live is named, and the API's list shown when it refuses",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "shows the API's list of what is missing when it refuses to move the stage"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "needs the service lead's name and the box ticked, and each missing item is named"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdiction_stages.py",
+          "test": "test_the_list_says_what_stops_each_draft_being_switched_on"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdiction_stages.py",
+          "test": "test_it_goes_live_for_everyone_only_with_the_service_leads_sign_off"
+        }
+      ]
+    },
+    {
+      "risk": 10,
+      "behaviour": "Sign-off is cleared on leaving Live, and asked again next time",
+      "evidence": [
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdiction_stages.py",
+          "test": "test_it_goes_live_for_everyone_only_with_the_service_leads_sign_off"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "moves it when confirmed, and names Draft with only its administrators"
+        }
+      ]
+    },
+    {
+      "risk": 10,
+      "behaviour": "Moving a Live jurisdiction down or off asks first, by name",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "asks first, by name, and keeps it Live (nothing sent) when told to"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "asks the same for switching it off"
+        }
+      ]
+    },
+    {
+      "risk": 10,
+      "behaviour": "Optimistic version (409)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "says so with a Reload that drops the local copy and takes the new one"
+        }
+      ]
+    },
+    {
+      "risk": 10,
+      "behaviour": "Going back does not change who sees it",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "goes back after a named confirm that says what stays as it is, naming the version it edited"
+        }
+      ]
+    },
+    {
+      "risk": 10,
+      "behaviour": "enabled is left unchanged when not edited; a blank display name means the name",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "sends a blank display name and service as blank (none), and leaves enabled as it was when not edited"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit-lib.test.ts",
+          "test": "reads blank display name and service as none, and a missing stage as Live (an API before stages)"
+        }
+      ]
+    },
+    {
+      "risk": 11,
+      "behaviour": "Neutral defaults: no jurisdiction sees another's wording",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/jurisdiction-wording.test.ts",
+          "test": "never shows another jurisdiction's wording (the IAC's text does not leak to ET)"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/jurisdiction-wording.test.ts",
+          "test": "a jurisdiction with neither the new nor the old keys gets the defaults, not 'Title'"
+        }
+      ]
+    },
+    {
+      "risk": 11,
+      "behaviour": "Unknown stored keys are dropped and logged, never an error",
+      "evidence": [
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdiction_settings_four.py",
+          "test": "test_a_new_key_of_the_wrong_type_is_dropped_not_an_error"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-settings-lib.test.ts",
+          "test": "drops blank lines and keys the API no longer lists, as the live editor did"
+        }
+      ]
+    },
+    {
+      "risk": 11,
+      "behaviour": "The 16 keys stay stored and valid: the new editor sends the old keys back unchanged",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-settings-form.test.tsx",
+          "test": "sends every stored old key back unchanged beside the new settings"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-settings-form.test.tsx",
+          "test": "sends the old keys back unchanged when only something else was edited"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdiction_settings_four.py",
+          "test": "test_put_jurisdiction_mirrors_a_new_key_to_the_old"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_jurisdiction_settings_four.py",
+          "test": "test_put_jurisdiction_mirrors_an_old_key_to_the_new"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "Feedback entries are flag-gated",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/feedback-entry-points.test.tsx",
+          "test": "shows no entry anywhere while feedback_reports is off"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/account-menu-feedback.test.tsx",
+          "test": "is not there while the flag is off"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "The dialog is mounted at the root, above every page, so a recording survives page changes",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-parity-matrix.test.ts",
+          "test": "mounts the feedback provider, and so its dialog, once at the root above every page"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "Focus returns to the entry that opened the dialog (data-feedback-entry)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/feedback-entry-points.test.tsx",
+          "test": "closing with Escape gives focus back to the entry that opened it"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/feedback-dialog.test.tsx",
+          "test": "gives focus back to what opened it when it closes"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "Reports send the page's route name only, never ids or the query",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/feedback-technical-details.test.ts",
+          "test": "names every workspace page, so a report never carries the raw route"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/feedback-technical-details.test.ts",
+          "test": "never carries the page's query, the user-agent string or a version that is not one"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "A recording plays through the API's audited route",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-feedback.test.tsx",
+          "test": "plays a recording in a dialog, from the API's route"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_feedback.py",
+          "test": "test_a_recording_is_played_whole_as_its_type_and_the_play_is_audited"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "Retention comes from the API",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-feedback.test.tsx",
+          "test": "uses the retention the API gave, not a fixed number"
+        }
+      ]
+    },
+    {
+      "risk": 12,
+      "behaviour": "feedback.read gates the panel",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-feedback-mount.test.tsx",
+          "test": "still gives nothing to a role without feedback.read"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_admin_feedback.py",
+          "test": "test_only_a_system_administrator_acting_as_one_may_read_reports_or_play_a_recording"
+        }
+      ]
+    },
+    {
+      "risk": 13,
+      "behaviour": "lib/page-routes.ts lists every app/ page, and /manage static pages come before the dynamic one",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/page-routes.test.ts",
+          "test": "knows every page in the app, and only those, whatever is in a part of its address that takes an id"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/page-routes.test.ts",
+          "test": "lists every static /manage address before a dynamic one that would also match it"
+        }
+      ]
+    },
+    {
+      "risk": 13,
+      "behaviour": "Ids never reach telemetry",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/telemetry-page-route.test.ts",
+          "test": "is the only attribute in the telemetry contract that can hold a path"
+        }
+      ]
+    },
+    {
+      "risk": 14,
+      "behaviour": "Delete is blocked while a template uses a list or an unfinished decision chose an item; the UI explains",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-lists.test.tsx",
+          "test": "names the templates that use it as plain text, and cannot be deleted while they do"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-list-items.test.tsx",
+          "test": "asks with an alert dialog naming the item, and says why an item a draft chose cannot be deleted"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-lists.test.tsx",
+          "test": "shows the API's refusal in words and keeps the list"
+        }
+      ]
+    },
+    {
+      "risk": 14,
+      "behaviour": "A printed part keeps its kind and cannot be removed",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-lists.test.tsx",
+          "test": "keeps the name of a part a template prints, and fixes its kind and keeps it"
+        },
+        {
+          "kind": "api",
+          "file": "tests/unit/test_content_lists.py",
+          "test": "test_a_part_a_template_prints_keeps_its_kind_and_cannot_be_removed"
+        }
+      ]
+    },
+    {
+      "risk": 15,
+      "behaviour": "A context switch from a Manage page lands on the same section if still permitted, else /manage",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-landing.test.ts",
+          "test": "stays on a section page if the new context can still use that section"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-landing.test.ts",
+          "test": "lands on /manage if the new context cannot use the section but can use Manage"
+        }
+      ]
+    },
+    {
+      "risk": 15,
+      "behaviour": "Item pages never carry over to the new context",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-landing.test.ts",
+          "test": "takes a page about one item to its section's list page if allowed, else /manage"
+        }
+      ]
+    },
+    {
+      "risk": 16,
+      "behaviour": "Runtime flags reload after a flag change in Manage",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-flags.test.tsx",
+          "test": "sends PUT {value}, shows what the API now has, reloads the runtime flags and says so"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/runtime-flags.test.tsx",
+          "test": "reload() reads it again, so a change made in Manage reaches the screen"
+        }
+      ]
+    },
+    {
+      "risk": 17,
+      "behaviour": "Reduced motion: the Overview tile has no transform or transition; the reduced-motion block stops animation",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "gives the Overview tile no transform and no transition under reduced motion, and keeps its border in forced colours"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "has a forced-colours block that borders badges, toggles and buttons and keeps a 3 px focus ring, and a reduced-motion block that stops animation, transitions and smooth scrolling"
+        },
+        {
+          "kind": "manual",
+          "note": "browser check, 20 Dec 2026, real Chrome with reduced motion emulated: the Overview tile had no transform on hover, and nothing animated for ever on /manage, /manage/people, /manage/requests"
+        }
+      ]
+    },
+    {
+      "risk": 17,
+      "behaviour": "Forced colours: badges keep a border and say their meaning in words",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "$name: every badge is a kit badge that the forced-colours rule borders, and says its meaning in words"
+        },
+        {
+          "kind": "manual",
+          "note": "browser check, 20 Dec 2026, real Chrome with forced colours emulated on /manage and /manage/people: every badge, button and Overview tile kept a border"
+        }
+      ]
+    },
+    {
+      "risk": 17,
+      "behaviour": "Spinners stop under reduced motion (every Manage spinner carries motion-reduce, so the shell flag is not needed)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "guards every spinner of the Manage components with motion-reduce"
+        },
+        {
+          "kind": "manual",
+          "note": "browser check, 20 Dec 2026: with reduced motion emulated nothing animated for ever on any Manage page"
+        }
+      ]
+    },
+    {
+      "risk": 17,
+      "behaviour": "The drawer slide and the toggle's movement stop under reduced motion",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "stops the drawer slide and the toggle's movement under reduced motion without relying on the shell flag"
+        }
+      ]
+    },
+    {
+      "risk": 18,
+      "behaviour": "An API from before stages: no stage controls, none sent",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdiction-edit.test.tsx",
+          "test": "offers no stage, display name or service, and sends none, to an API that does not report stages"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-jurisdictions-add.test.tsx",
+          "test": "with an API from before stages, asks for no display name, service or stage and sends none"
+        }
+      ]
+    },
+    {
+      "risk": 18,
+      "behaviour": "An API from before content lists: no tile, a message on the page",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-overview.test.tsx",
+          "test": "has no content lists tile from an API from before content lists"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-lists.test.tsx",
+          "test": "says there are none against an API from before content lists"
+        }
+      ]
+    },
+    {
+      "risk": 18,
+      "behaviour": "An API with no requires/in_effect: no dependency note",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-flags.test.tsx",
+          "test": "says nothing when the flag takes effect, when it is off, or when the API sends no fields"
+        }
+      ]
+    },
+    {
+      "risk": 18,
+      "behaviour": "An API with no tester_roles: no test group controls",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-people-table.test.tsx",
+          "test": "is not offered, and has no filter or hint, from an API that does not say which roles can be in it"
+        }
+      ]
+    },
+    {
+      "risk": 18,
+      "behaviour": "An API with no redesign_manage: off",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/runtime-flags.test.tsx",
+          "test": "is off, and loaded, when the API sends none (an API from before the flag)"
+        }
+      ]
+    },
+    {
+      "risk": 19,
+      "behaviour": "No screen decides by redesign_manage before the flags are read once (no flash of old tabs, no not-found flash)",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "waits, and flashes neither the page nor not-found, until the flags have been read"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "shows neither the tabs nor a redirect until the flags have been read"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/runtime-flags.test.tsx",
+          "test": "is not loaded, and off, until the flags have been read, then follows them"
+        }
+      ]
+    },
+    {
+      "risk": 20,
+      "behaviour": "Only the exact /admin page redirects; /admin/templates/** is untouched",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-pages.test.tsx",
+          "test": "does not touch /admin/templates/**: the Admin layout holds no redirect and no flag"
+        }
+      ]
+    },
+    {
+      "risk": 21,
+      "behaviour": "Scrollable table regions are keyboard-reachable and named",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/ui-table.test.tsx",
+          "test": "becomes a focusable labelled region when it scrolls sideways"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "makes every sideways-scrolling region reachable and named, and uses no tabindex above 0 (AC-X9, AC-X10, 2.1.1)"
+        },
+        {
+          "kind": "manual",
+          "note": "browser check, 20 Dec 2026: on every Manage page, light and dark, 1280 and 320 px, every region that scrolled sideways was a Tab stop with a name"
+        }
+      ]
+    },
+    {
+      "risk": 21,
+      "behaviour": "The shell's headings and landmarks are unique: one h1, one main, one navigation named Manage, the current link marked",
+      "evidence": [
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "has one h1, one main, unique ids, and every control named (AC-X9, AC-X10)"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-a11y-gate.test.tsx",
+          "test": "has one navigation named Manage, and its one current link is the page's section (AC-X9, AC-X10)"
+        },
+        {
+          "kind": "web",
+          "file": "tests/unit/manage-shell.test.tsx",
+          "test": "draws the sidebar's group names as labels, not headings, so the page's h1 is the first heading"
+        }
+      ]
+    }
+  ]
+}

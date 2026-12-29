@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { markClassName } from "@/components/recording/transcript/search-marks";
-import { Button } from "@/components/recording/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   MAX_QUERY_LENGTH,
   MIN_QUERY_LETTERS,
@@ -84,6 +84,9 @@ export interface SearchProblem {
 }
 
 interface TranscriptSearchProps {
+  // "workspace" is the hearing workspace's strip (DIAAT-557): the same logic and the same words,
+  // drawn with the redesign's kit. The legacy hearing page keeps the default.
+  variant?: "legacy" | "workspace";
   query: string | null;
   valid: boolean;
   total: number;
@@ -122,6 +125,7 @@ function countText({
 }
 
 export function TranscriptSearch({
+  variant = "legacy",
   query,
   valid,
   total,
@@ -137,8 +141,11 @@ export function TranscriptSearch({
   onChoose,
   onClear,
 }: TranscriptSearchProps) {
+  const workspace = variant === "workspace";
   const fieldId = useId();
   const listId = useId();
+  const helpId = useId();
+  const problemId = useId();
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const firstNewLine = useRef<number | null>(null);
@@ -262,40 +269,95 @@ export function TranscriptSearch({
     setShown((count) => count + earlier);
   };
 
+  const count = countText({ query, valid, total, current, complete });
+  const invalid = searching && !valid;
+
+  const searchField = (
+    <input
+      ref={field}
+      id={fieldId}
+      type="search"
+      value={draft}
+      maxLength={MAX_QUERY_LENGTH}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={step}
+      placeholder={workspace ? "Search the transcript" : undefined}
+      autoComplete={workspace ? "off" : undefined}
+      aria-describedby={
+        workspace ? (invalid ? `${helpId} ${problemId}` : helpId) : undefined
+      }
+      aria-invalid={workspace && invalid ? true : undefined}
+      className={
+        workspace
+          ? "h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          : "h-9 w-56 max-w-full rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+      }
+    />
+  );
+
   return (
-    <div className="border-b border-border bg-background px-4 py-2">
+    <div
+      className={
+        workspace
+          ? "rounded-b-lg border border-t-0 border-border bg-card/95 px-3 py-2 backdrop-blur"
+          : "border-b border-border bg-background px-4 py-2"
+      }
+    >
       <form
         role="search"
-        aria-label="Transcript"
+        aria-label={workspace ? "Search the transcript" : "Transcript"}
         onSubmit={submit}
         className="flex flex-wrap items-center gap-2"
       >
-        <label htmlFor={fieldId} className="text-sm font-medium">
+        <label
+          htmlFor={fieldId}
+          className={workspace ? "sr-only" : "text-sm font-medium"}
+        >
           Search the transcript
         </label>
-        <input
-          ref={field}
-          id={fieldId}
-          type="search"
-          value={draft}
-          maxLength={MAX_QUERY_LENGTH}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={step}
-          className="h-9 w-56 max-w-full rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        <Button type="submit" size="sm">
-          <Search className="size-4" />
+        {workspace ? (
+          <div className="relative w-full max-w-sm sm:w-72">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            {searchField}
+          </div>
+        ) : (
+          searchField
+        )}
+        <Button
+          type="submit"
+          size="sm"
+          variant={workspace ? "outline" : undefined}
+        >
+          {!workspace && <Search className="size-4" />}
           Search
         </Button>
+        {workspace && (
+          <span id={helpId} className="sr-only">
+            Press Enter to search, then Enter for the next result and
+            Shift+Enter for the previous one.
+          </span>
+        )}
         {searching && (
           <>
-            <span className="min-w-0 text-sm wrap-anywhere">
-              {countText({ query, valid, total, current, complete })}
-            </span>
+            {workspace && invalid ? (
+              <span
+                id={problemId}
+                className="flex min-w-0 items-center gap-1.5 text-sm text-destructive wrap-anywhere"
+              >
+                <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+                {count}
+              </span>
+            ) : (
+              <span className="min-w-0 text-sm wrap-anywhere">{count}</span>
+            )}
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant={workspace ? "ghost" : "outline"}
+              aria-label={workspace ? "Previous result" : undefined}
               onClick={() => onStep(-1)}
               disabled={total === 0}
             >
@@ -305,14 +367,21 @@ export function TranscriptSearch({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant={workspace ? "ghost" : "outline"}
+              aria-label={workspace ? "Next result" : undefined}
               onClick={() => onStep(1)}
               disabled={total === 0}
             >
               <ChevronDown className="size-4" />
               Next
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={clear}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label={workspace ? "Clear search" : undefined}
+              onClick={clear}
+            >
               <X className="size-4" />
               Clear
             </Button>
@@ -320,7 +389,7 @@ export function TranscriptSearch({
               <Button
                 type="button"
                 size="sm"
-                variant="link"
+                variant={workspace ? "ghost" : "link"}
                 aria-expanded={listOpen}
                 aria-controls={listId}
                 onClick={(event) => {
@@ -374,7 +443,7 @@ export function TranscriptSearch({
             <Button
               type="button"
               size="sm"
-              variant="link"
+              variant={workspace ? "ghost" : "link"}
               onClick={showEarlier}
             >
               Show {earlier} earlier
@@ -395,11 +464,22 @@ export function TranscriptSearch({
                   aria-current={line.place === current ? "true" : undefined}
                   className={cn(
                     "group block w-full px-3 py-2 text-left text-sm hover:bg-foreground/5 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary",
+                    workspace
+                      ? // The current line also has a bar at its edge, so it is not told by tint alone.
+                        "sm:grid sm:grid-cols-[10.5rem_1fr] sm:gap-x-3 border-l-2 border-l-transparent"
+                      : null,
                     line.place === current &&
-                      "bg-yellow-50 dark:bg-yellow-400/10"
+                      (workspace
+                        ? "border-l-primary bg-muted"
+                        : "bg-yellow-50 dark:bg-yellow-400/10")
                   )}
                 >
-                  <span className="block text-xs text-muted-foreground group-hover:text-foreground">
+                  <span
+                    className={cn(
+                      "block text-xs text-muted-foreground group-hover:text-foreground",
+                      workspace && "font-mono"
+                    )}
+                  >
                     {line.label}
                   </span>
                   <span>
@@ -420,9 +500,21 @@ export function TranscriptSearch({
             ))}
           </ol>
           {more > 0 && (
-            <Button type="button" size="sm" variant="link" onClick={showMore}>
+            <Button
+              type="button"
+              size="sm"
+              variant={workspace ? "ghost" : "link"}
+              onClick={showMore}
+            >
               Show {more} more
             </Button>
+          )}
+          {workspace && (earlier > 0 || more > 0) && (
+            <p className="px-1 text-xs text-muted-foreground">
+              {from === 0
+                ? `Showing the first ${listed.length} of ${total}.`
+                : `Showing ${listed.length} of ${total}.`}
+            </p>
           )}
         </div>
       )}

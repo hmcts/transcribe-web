@@ -13,12 +13,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Treat the test environment as "local development" so that getAuthToken()
 // returns null immediately and doesn't try to call /.auth/me via fetch,
 // which would otherwise consume mock responses set up for the real API calls.
+const env = vi.hoisted(() => ({ local: true }));
 vi.mock("@/lib/environment", () => ({
-  isLocalDevelopment: () => true,
+  isLocalDevelopment: () => env.local,
   isLocalhostRuntime: () => true,
   shouldPrepopulateLocalDemoData: () => false,
 }));
 
+import {
+  markSessionEstablished,
+  resetSessionState,
+  setSessionEndHandled,
+} from "@/lib/access/session-state";
 import { apiClient } from "@/lib/api-client";
 
 const BASE = "http://localhost:8000";
@@ -72,6 +78,35 @@ describe("apiClient.request — success", () => {
     expect(result.data).toBe(file);
     expect(response.blob).toHaveBeenCalled();
     expect(response.json).not.toHaveBeenCalled();
+  });
+
+  it("hands back a file's Content-Disposition (its name) with as: blob, and only then (decision-15)", async () => {
+    const file = new Blob(["docx bytes"]);
+    const withName = {
+      ...jsonResponse(null),
+      headers: {
+        get: vi.fn((name: string) =>
+          name === "Content-Disposition"
+            ? 'attachment; filename="IA-1.docx"'
+            : null
+        ),
+      },
+      blob: vi.fn().mockResolvedValue(file),
+    };
+    mockFetch.mockResolvedValueOnce(withName);
+    const blob = await apiClient.request<Blob>(
+      "/decisions/h/document",
+      {},
+      { as: "blob" }
+    );
+    expect(blob.contentDisposition).toBe('attachment; filename="IA-1.docx"');
+
+    mockFetch.mockResolvedValueOnce({
+      ...withName,
+      json: vi.fn().mockResolvedValue({}),
+    });
+    const json = await apiClient.request("/decisions/h");
+    expect(json).not.toHaveProperty("contentDisposition");
   });
 
   it("constructs the correct URL from base + endpoint", async () => {
@@ -432,5 +467,91 @@ describe("apiClient convenience methods", () => {
       `${BASE}/api/transcriptions/t1/jobs/j1/audio-url`,
       expect.any(Object)
     );
+  });
+});
+
+// ─── a 401 deployed (DIAAT-565a, BD-shell-19-2) ───────────────────────────────
+
+describe("apiClient.request — a 401 outside local development", () => {
+  const unauthorized = () => ({
+    ok: false,
+    status: 401,
+    statusText: "Unauthorized",
+    headers: { get: vi.fn().mockReturnValue(null) },
+    json: vi.fn().mockResolvedValue({ detail: { code: "not_authenticated" } }),
+  });
+
+  beforeEach(() => {
+    env.local = false;
+    vi.stubGlobal("location", {
+      ...window.location,
+      pathname: "/hearings",
+      search: "?id=7",
+      href: "http://localhost/hearings?id=7",
+    });
+  });
+  afterEach(() => {
+    env.local = true;
+    resetSessionState();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the browser to sign in, returning to this page, before the tab has loaded `me`", async () => {
+    mockFetch.mockResolvedValueOnce(unauthorized());
+
+    const result = await apiClient.request("/me/permissions");
+
+    expect(window.location.href).toBe("/auth/login?returnTo=%2Fhearings%3Fid%3D7");
+    expect(result).toMatchObject({ status: 401, code: "not_authenticated" });
+  });
+
+  it("still redirects after `me` has loaded while nothing on the page can show the banner", async () => {
+    markSessionEstablished();
+    mockFetch.mockResolvedValueOnce(unauthorized());
+
+    await apiClient.request("/templates");
+
+    expect(window.location.href).toBe("/auth/login?returnTo=%2Fhearings%3Fid%3D7");
+  });
+
+  it("does not navigate after `me` has loaded when the banner can show: it fails as before", async () => {
+    markSessionEstablished();
+    setSessionEndHandled(true);
+    mockFetch.mockResolvedValueOnce(unauthorized());
+
+    const result = await apiClient.request("/templates");
+
+    expect(window.location.href).toBe("http://localhost/hearings?id=7");
+    expect(result.status).toBe(401);
+    expect(result.code).toBe("not_authenticated");
+    expect(result.error).toContain("Authentication failed");
+  });
+
+  it("still redirects before `me` has loaded, even when a banner is ready", async () => {
+    setSessionEndHandled(true);
+    mockFetch.mockResolvedValueOnce(unauthorized());
+
+    await apiClient.request("/me/permissions");
+
+    expect(window.location.href).toBe("/auth/login?returnTo=%2Fhearings%3Fid%3D7");
+  });
+
+  it.each([
+    "/privacy",
+    "/cookies",
+    "/accessibility",
+  ])("does not bounce a visitor with a stale session cookie off %s", async (path) => {
+    vi.stubGlobal("location", {
+      ...window.location,
+      pathname: path,
+      search: "",
+      href: `http://localhost${path}`,
+    });
+    mockFetch.mockResolvedValueOnce(unauthorized());
+
+    const result = await apiClient.request("/me/permissions");
+
+    expect(window.location.href).toBe(`http://localhost${path}`);
+    expect(result).toMatchObject({ status: 401, code: "not_authenticated" });
   });
 });

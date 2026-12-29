@@ -19,13 +19,17 @@ import { DT } from "../jurisdiction-helpers";
 
 const mockContext = jurisdictionContextValue(DT);
 const mockPersona: MeResponse = ME.legalTextManager;
+// DIAAT-564: /admin shows the tabs once the runtime flags have been read and redesign_manage is off.
+vi.mock("@/hooks/use-manage-flag", () => ({
+  useManageFlag: () => ({ enabled: false, loaded: true }),
+}));
 vi.mock("@/providers/access", async () =>
   (await import("../access-helpers")).mockAccessModule(() => mockPersona)
 );
 vi.mock("@/providers/jurisdiction", () => ({
   useJurisdiction: () => mockContext,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: { request: vi.fn() } }));
 vi.mock("@/components/admin/jurisdictions-panel", () => ({
   JurisdictionsPanel: () => <div>Jurisdictions panel</div>,

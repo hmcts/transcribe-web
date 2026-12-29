@@ -2,6 +2,11 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../../e2e/support/preview-user";
 import { openRecording } from "../../e2e/support/recordings";
 
+// TODO(workspace-23) (2026-12-18, DIAAT-557): retarget to the workspace route at the cutover. The
+// workspace player names them "Back 10 seconds" and "Forward 10 seconds" (what they show) and adds a
+// "Position in recording" slider (was "Audio timeline"); check the selectors then. See
+// decisions/workspace-6-transcript-player-toolbar.md.
+
 // E2E coverage for the -10s / +10s audio skip controls (DIAAT-238), on a
 // recording the setup uploaded: 30 seconds of audio.
 

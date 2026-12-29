@@ -125,22 +125,37 @@ describe("the help page", () => {
   it("guides a judge through dictation", () => {
     render(<HelpPage />);
 
-    expect(screen.getByText("Features overview")).toBeTruthy();
-    expect(screen.getByText("Live Transcription")).toBeTruthy();
-    expect(screen.getByText("Troubleshooting")).toBeTruthy();
-    expect(screen.getByText("Microphone not working")).toBeTruthy();
+    for (const title of [
+      "Dictating",
+      "Recordings and transcripts",
+      "Privacy",
+      "Troubleshooting: the microphone isn’t working",
+      "Troubleshooting: the transcription is inaccurate",
+    ]) {
+      expect(screen.getByRole("button", { name: title }), title).toBeTruthy();
+    }
   });
 
   it.each(PERSONAS)("leaves dictation and recording guidance out for %s", (_n, persona) => {
     mockPersona = persona;
     render(<HelpPage />);
 
-    for (const heading of ["Quick Start Guide", "Features overview", "Live Transcription", "Troubleshooting"]) {
-      expect(screen.queryByText(heading), heading).toBeNull();
+    for (const title of [
+      "Dictating",
+      "Recordings and transcripts",
+      "Troubleshooting: the microphone isn’t working",
+      "Troubleshooting: the transcription is inaccurate",
+    ]) {
+      expect(screen.queryByRole("button", { name: title }), title).toBeNull();
     }
-    expect(screen.queryByText("Microphone not working")).toBeNull();
     // What anyone needs: privacy and how to reach support.
-    expect(screen.getByText("Privacy")).toBeTruthy();
-    expect(screen.getAllByText(/support/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Privacy" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("heading", { name: "Contact the BenchNotes team" })
+        .length
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("link", { name: "Email us" }).length
+    ).toBeGreaterThan(0);
   });
 });

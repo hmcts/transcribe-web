@@ -12,7 +12,7 @@ export interface HistoryEntry {
   outcome: string;
   // DIAAT-428: the recording day the row is about, if it is about one.
   job_id?: string | null;
-  // DIAAT-459: what a hearing.edit changed, "hearing_date" or "case_reference".
+  // DIAAT-459: what a hearing.edit changed, "hearing_date", "case_reference", "template", "workspace_created" or "workspace_cleared".
   kind?: string | null;
 }
 
@@ -22,6 +22,27 @@ export interface HistoryPage {
 }
 
 export const HISTORY_PAGE_SIZE = 20;
+
+/**
+ * What a hearing.edit changed. A kind this release does not know (or a row with
+ * none) gets a neutral sentence, never a claim about the hearing date.
+ */
+function describeHearingEdit(kind?: string | null): string {
+  switch (kind) {
+    case "case_reference":
+      return "Case reference changed";
+    case "template":
+      return "Template changed";
+    case "hearing_date":
+      return "Hearing date changed";
+    case "workspace_created":
+      return "Workspace created";
+    case "workspace_cleared":
+      return "Workspace cleared";
+    default:
+      return "Hearing changed";
+  }
+}
 
 /** What an audit action reads as. An action this release does not know is shown as the API sent it. */
 export function describeHistoryAction(
@@ -43,16 +64,26 @@ export function describeHistoryAction(
       return "Segment accepted";
     case "audio.export":
       return "Audio exported";
+    case "transcript.export":
+      return "Transcript exported";
     case "job.delete":
       return "Recording deleted";
     case "hearing.add_recording":
       return "Recording added";
     case "hearing.edit":
-      return kind === "case_reference"
-        ? "Case reference changed"
-        : "Hearing date changed";
+      return describeHearingEdit(kind);
     case "hearing.delete":
       return "Hearing deleted";
+    case "decision.ready":
+      return "Marked as ready to issue";
+    case "decision.issue":
+      return "Marked as issued";
+    case "decision.reopen":
+      return "Made a new version of the decision";
+    case "decision.export":
+      return "Downloaded the decision";
+    case "decision.restore":
+      return "Restored a version of the decision";
     default:
       return action;
   }

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/providers/transcripts", () => ({
   useTranscripts: vi.fn(),
 }));
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
 }));
 vi.mock("@/lib/download", () => ({ downloadTranscriptDocument: vi.fn() }));
@@ -33,7 +33,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { toast } from "sonner";
 import MeetingsList from "@/components/meetings-list";
 import { DONE_MEETING_TAG } from "@/components/meetings-table/types";
 import { track } from "@/lib/analytics";
@@ -44,6 +43,7 @@ import {
   removeTagFromTranscription,
 } from "@/lib/database";
 import { downloadTranscriptDocument } from "@/lib/download";
+import { toast } from "@/lib/toast";
 import { useTranscripts } from "@/providers/transcripts";
 import type { TranscriptionJob } from "@/src/api/generated";
 import type { TranscriptionMetadata } from "@/src/api/generated/models/TranscriptionMetadata";
@@ -451,7 +451,16 @@ describe("MeetingsList actions", () => {
       expect(screen.queryByText("First recording.")).toBeNull();
     });
 
-    it("scrolls to a section, just above its divider, when its tab is chosen", async () => {
+    it.each([
+      [false, "smooth"],
+      [true, "auto"],
+    ])("scrolls to a section, just above its divider, when its tab is chosen (less motion: %s)", async (reduce, behavior) => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: reduce && query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
       const scrollTo = vi.fn();
       const offsetTop = vi
         .spyOn(HTMLElement.prototype, "offsetTop", "get")
@@ -484,7 +493,7 @@ describe("MeetingsList actions", () => {
 
         expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
           top: 112,
-          behavior: "smooth",
+          behavior,
         });
       } finally {
         offsetTop.mockRestore();

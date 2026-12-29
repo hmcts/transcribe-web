@@ -160,6 +160,11 @@ export interface TemplateField {
   /** DIAAT-438: the judge's form shows the question without its title. Sent only
    * when set, so a field without it is saved as before. */
   hide_label?: boolean;
+  /** The headed section of the judge's form the question is in (templates-19, D31/SD-4):
+   * absent or empty for the default group, called "Questions". Kept only for a question, or a
+   * Same as box repeating one; sent only when set, so a template with no groups is saved as
+   * before and its revision (DIAAT-339) does not change. */
+  group?: string | null;
   /** DIAAT-526: Choose one or Choose several also offers "Other", for the judge to
    * type their own answer. Sent only when set, so a field without it is saved as
    * before. */
@@ -187,6 +192,33 @@ export interface AdminTemplate {
   /** The shared template it was copied from, as it was then; null for one uploaded
    * here. */
   started_from?: StartedFrom | null;
+  /** When it was last changed, ISO 8601 UTC (DIAAT-563, templates-4); absent from an API
+   * from before then. */
+  updated_at?: string | null;
+  /** What stops it, one item per problem, with the setting that fixes it (templates-4);
+   * the same messages as `problems`, plus the content-list problems a save also checks. */
+  problem_items?: TemplateProblemItem[];
+  /** For each box with no field, the field the API would suggest, by box key. */
+  proposals?: Record<string, TemplateField>;
+  /** Versioning (templates-9, behind `template_versioning`): the version judges get while
+   * a newer one is worked on. Absent or null when none is in progress. */
+  live_version?: number | null;
+  /** The stage of the version in progress (templates-9). */
+  revision_stage?: "draft" | "test" | null;
+  /** The number of the latest version (templates-10). */
+  version_number?: number;
+  /** The stage of the version judges get while another is in progress (templates-9); null
+   * when none is in progress. `stage` is that stage too, so this is for completeness. */
+  live_stage?: TemplateStage | null;
+}
+
+/** One thing that stops a template being saved or moved on (templates-4). */
+export interface TemplateProblemItem {
+  tag: string | null;
+  setting: string;
+  message: string;
+  /** The paragraph, 1-based, for a problem with a written paragraph. */
+  index?: number;
 }
 
 export interface StartedFrom {
@@ -271,6 +303,9 @@ export interface TemplateSave {
   sign_off?: { service_lead: string; confirmed: true } | null;
   /** Share it as a base, or stop (DIAAT-336); left out, as it is. */
   shared_as_base?: boolean;
+  /** Move the version in progress (templates-10, behind `template_versioning`): Draft, Test
+   * or Live (Live needs `sign_off`). Left out, the version stays where it is. */
+  revision_stage?: TemplateStage;
   version: string;
 }
 
@@ -278,14 +313,26 @@ export interface TemplateSave {
 export class TemplateRefusedError extends Error {
   readonly problems: string[];
   readonly status?: number;
+  /** The refusal's machine-readable code (`detail.code`), when it has one. */
+  readonly code?: string;
 
-  constructor(message: string, problems: string[] = [], status?: number) {
+  constructor(
+    message: string,
+    problems: string[] = [],
+    status?: number,
+    code?: string
+  ) {
     super(message);
     this.name = "TemplateRefusedError";
     this.problems = problems;
     this.status = status;
+    this.code = code;
   }
 }
+
+/** The API's refusals to delete a template that is not in Draft, or has a version in progress. */
+export const TEMPLATE_NOT_DRAFT = "template_not_draft";
+export const VERSION_IN_PROGRESS = "version_in_progress";
 
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const response = await apiClient.request<T>(endpoint, options);
@@ -293,7 +340,8 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     throw new TemplateRefusedError(
       response.error,
       response.problems,
-      response.status
+      response.status,
+      response.code
     );
   return response.data as T;
 }
@@ -307,16 +355,79 @@ export function fetchTemplates(code: string): Promise<AdminTemplate[]> {
 
 export const UPLOAD_CONTENT_TYPE = "application/octet-stream";
 
-/** Upload a template, or (``replace``) a new file for one. */
+/** The largest Word file the API takes (its `MAX_TEMPLATE_BYTES`): 2 MB. A file over it is
+ * refused before it is sent, in the API's own words ("The file is larger than 2 MB."). */
+export const MAX_TEMPLATE_BYTES = 2 * 1024 * 1024;
+
+/** What a new template is called and for which service (DIAAT-563, S-6.10), sent with the
+ * file as the API reads them: only when a template is created, never with a new file. */
+export interface TemplateNaming {
+  name: string;
+  service?: string | null;
+}
+
+/** Upload a template, or (``replace``) a new file for one. ``named`` gives a new template its
+ * name and service, URL-encoded in headers like the file's name (the body is the raw file, so
+ * they cannot travel with it; the WAF reads JSON bodies). */
 export function uploadTemplate(
   code: string,
   file: File,
-  replace?: { id: string; version: string }
+  replace?: { id: string; version: string },
+  named?: TemplateNaming
 ): Promise<AdminTemplate> {
   const query = replace
     ? `?${new URLSearchParams({ replace: replace.id, version: replace.version })}`
     : "";
+  const naming: Record<string, string> = {};
+  if (!replace && named) {
+    if (named.name) naming["X-Template-Name"] = encodeURIComponent(named.name);
+    if (named.service) {
+      naming["X-Template-Service"] = encodeURIComponent(named.service);
+    }
+  }
   return request(`${base(code)}${query}`, {
+    method: "POST",
+    body: file,
+    headers: {
+      "Content-Type": UPLOAD_CONTENT_TYPE,
+      "X-Upload-Filename": encodeURIComponent(file.name),
+      ...naming,
+    },
+  });
+}
+
+/** One content control of a Word file. */
+export interface InspectedBox {
+  key: string;
+  label: string;
+  kind: "text" | "dropdown" | "date";
+  /** How many times it appears in the file. */
+  count: number;
+}
+
+/** What is in a Word file, before any template is made from it (DIAAT-563, S-6.10). */
+export interface TemplateInspection {
+  file_name: string;
+  size: number;
+  /** A name no template of the jurisdiction has. */
+  name_suggestion: string;
+  boxes: InspectedBox[];
+  /** How many boxes of each kind. A box proposed as a dictated section is a text box. */
+  counts: { text: number; dropdown: number; date: number };
+  /** The field each box would start with, by box key. */
+  proposals: Record<
+    string,
+    { type?: TemplateFieldType } & Record<string, unknown>
+  >;
+}
+
+/** Ask what is in a Word file without creating anything. The same raw body and headers as
+ * an upload, and refused in the same words. An older API has no such route (404 or 405). */
+export function inspectTemplateFile(
+  code: string,
+  file: File
+): Promise<TemplateInspection> {
+  return request(`${base(code)}/inspect`, {
     method: "POST",
     body: file,
     headers: {
@@ -360,6 +471,23 @@ export function startFromSharedTemplate(
   });
 }
 
+/**
+ * Discard the version in progress (templates-32, behind `template_versioning`): the live
+ * version's content comes back as the working copy and judges are untouched. Names the
+ * `version` it was made from, so a change made meanwhile is refused (409), never undone.
+ */
+export function discardRevision(
+  code: string,
+  id: string,
+  version: string
+): Promise<AdminTemplate> {
+  return request(`${base(code)}/${encodeURIComponent(id)}/revision/discard`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version }),
+  });
+}
+
 export function deleteTemplate(code: string, id: string): Promise<void> {
   return request(`${base(code)}/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -393,6 +521,9 @@ export interface TemplateFormField {
    * empty, the document prints that question's answer. Absent from an API from
    * before it. */
   same_as?: string | null;
+  /** The headed section of the form the question is in; null or absent for the default
+   * group (templates-7). */
+  group?: string | null;
   /** DIAAT-526: also offers "Other": the judge's own text is the answer itself (Choose
    * one's text, or one more entry in Choose several's). Absent from an API from
    * before it. */
@@ -417,6 +548,10 @@ export interface AvailableTemplate {
    * so the document is made from the version the draft started with. Absent from
    * an API from before then. */
   revision?: string;
+  /** Which stage it is at, when the API says: "test" for a template only its test group and
+   * administrators can choose (DIAAT-347). Absent until the API sends it (a backend dependency of
+   * New hearing, hearings-14): a screen shows the "Test" label only when it is "test". */
+  stage?: "live" | "test";
 }
 
 export type TemplateValue = string | boolean | string[];
@@ -502,23 +637,32 @@ export function missingValues(
 export function withPrefills(
   template: AvailableTemplate,
   values: TemplateValues,
-  judgeName: string
+  judgeName: string,
+  /**
+   * The hearing's stored case reference (D41, workspace-26): shown in the template's first
+   * short-text question until the judge answers it. Not an answer of theirs until they do.
+   */
+  caseReference?: string | null
 ): TemplateValues {
-  const prefilled = judgeName
-    ? template.fields.filter(
-        (field) =>
-          field.prefill === "judge_name" && !Object.hasOwn(values, field.tag)
-      )
-    : [];
+  // The first short-text question, unless it starts with the judge's name: that is not a case reference.
+  const firstText = template.fields.find((field) => field.type === "text");
+  const caseField =
+    caseReference && firstText && !firstText.prefill ? firstText : undefined;
+  const prefilled = (
+    judgeName
+      ? template.fields.filter(
+          (field) =>
+            field.prefill === "judge_name" && !Object.hasOwn(values, field.tag)
+        )
+      : []
+  ).map((field) => [field.tag, judgeName] as const);
+  if (caseField && caseReference && !Object.hasOwn(values, caseField.tag)) {
+    prefilled.push([caseField.tag, caseReference]);
+  }
   const named: TemplateValues =
     prefilled.length === 0
       ? values
-      : {
-          ...values,
-          ...Object.fromEntries(
-            prefilled.map((field) => [field.tag, judgeName])
-          ),
-        };
+      : { ...values, ...Object.fromEntries(prefilled) };
   const following = template.fields.flatMap((field) => {
     if (!field.same_as || Object.hasOwn(values, field.tag)) return [];
     const source = ownValue(named, field.same_as);
@@ -696,4 +840,55 @@ export async function previewTemplate(
   );
   if (response.error) throw previewFailure(response);
   return response.data as Blob;
+}
+
+// The preview's document on screen (DIAAT-563, D10, templates-8) -----------------------
+
+/** A stretch of a block's text with its formatting (only sent where some is formatted). */
+export interface PreviewRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
+/** One block of the filled document, in document order. */
+export interface PreviewBlock {
+  kind: "heading" | "paragraph" | "list_item" | "table_row";
+  /** A heading's level (from 1) or a list item's (from 0). */
+  level?: number;
+  text: string;
+  runs?: PreviewRun[];
+  /** A table row: the text of each cell (`text` has them side by side). */
+  cells?: string[];
+  /** The sample text where the judge's dictation goes, and whose section it is. */
+  dictated?: boolean;
+  tag?: string;
+}
+
+export interface PreviewBlocks {
+  blocks: PreviewBlock[];
+  /** The tags of the dictation sections shown, in order. */
+  dictated_tags: string[];
+  /** The document was longer than the screen version carries and was cut at a block. */
+  truncated?: boolean;
+}
+
+/**
+ * The template filled with ``values`` as the download fills it, read back as blocks for the
+ * screen. The same body and refusals as ``previewTemplate`` (so it is sent the same way); the
+ * .docx stays the document a judge would get, this is an approximation of it (D10). A 404
+ * (``status``) is an API from before the route.
+ */
+export async function previewBlocks(
+  code: string,
+  id: string,
+  body: { values: Record<string, TemplateValue>; version: string }
+): Promise<PreviewBlocks> {
+  const response = await apiClient.request<PreviewBlocks>(
+    `${templatePath(code, id)}/preview-blocks`,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  if (response.error) throw previewFailure(response);
+  return response.data as PreviewBlocks;
 }

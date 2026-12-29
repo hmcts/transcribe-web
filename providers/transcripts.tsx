@@ -24,6 +24,7 @@ import {
   saveTranscriptionJob,
 } from "../lib/database";
 import { DECISIONS_HREF } from "@/lib/navigation";
+import { ROUTES } from "@/lib/routes";
 import { useAccess } from "@/providers/access";
 import { useJurisdiction } from "@/providers/jurisdiction";
 import { useDictationEnabled } from "@/providers/runtime-flags";
@@ -36,6 +37,8 @@ interface TranscriptsContextType {
   deleteTranscription: (id: string) => void;
   newTranscription: () => void;
   isLoading: boolean;
+  /** True when the last metadata load or refresh failed (the list may be stale or empty). */
+  metadataError: boolean;
   audioBlob: Blob | null;
   setAudioBlob: (blob: Blob | null) => void;
   audioPlaybackUrl: string | null;
@@ -80,6 +83,7 @@ function TranscriptsProviderContent({
   const [currentTranscription, setCurrentTranscription] =
     useState<Transcription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [metadataError, setMetadataError] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioPlaybackUrl, setAudioPlaybackUrl] = useState<string | null>(null);
   const [isProcessingTranscription, setIsProcessingTranscription] =
@@ -141,7 +145,9 @@ function TranscriptsProviderContent({
     try {
       const returnedMetadata = await getAllTranscriptionMetadata();
       setTranscriptsMetadata(returnedMetadata);
+      setMetadataError(false);
     } catch (error) {
+      setMetadataError(true);
       console.error("Failed to refresh metadata:", error);
     }
   }, [hasJurisdiction]);
@@ -156,7 +162,9 @@ function TranscriptsProviderContent({
       try {
         const returnedMetadata = await getAllTranscriptionMetadata();
         setTranscriptsMetadata(returnedMetadata);
+        setMetadataError(false);
       } catch (error) {
+        setMetadataError(true);
         // A refusal (dictation switched off meanwhile, a role removed) is
         // handled where it is seen (lib/access/refusals.ts); the list is empty.
         console.error("Failed to load metadata:", error);
@@ -181,11 +189,13 @@ function TranscriptsProviderContent({
     };
   }, [refreshMetadata]);
 
-  // Auto-refresh whenever we land on the Decisions page, which lists them.
+  // Auto-refresh whenever we land on the Decisions page, which lists them, or
+  // on the Hearings list (DIAAT-548a), which lists them with the recordings.
   // This covers returning from the recorder, where transcriptId stays null
   // across the navigation from /record back to /decisions.
   useEffect(() => {
-    const isDecisionsPage = pathname === DECISIONS_HREF;
+    const isDecisionsPage =
+      pathname === DECISIONS_HREF || pathname === ROUTES.hearings;
 
     if (isDecisionsPage && !transcriptId) {
       refreshMetadata();
@@ -195,7 +205,7 @@ function TranscriptsProviderContent({
     }
   }, [pathname, transcriptId, refreshMetadata]);
 
-  // Poll for new recordings every 5 seconds for the first minute on the Decisions page
+  // Poll for new recordings every 5 seconds for the first minute on the Decisions page and the Hearings list
   useEffect(() => {
     if (!pollingStartTime || transcriptId) {
       return;
@@ -423,6 +433,7 @@ function TranscriptsProviderContent({
       deleteTranscription: handleDeleteTranscription,
       newTranscription: handleNewTranscription,
       isLoading,
+      metadataError,
       audioBlob,
       setAudioBlob,
       audioPlaybackUrl,
@@ -446,6 +457,7 @@ function TranscriptsProviderContent({
       handleDeleteTranscription,
       handleNewTranscription,
       isLoading,
+      metadataError,
       audioBlob,
       audioPlaybackUrl,
       isProcessingTranscription,

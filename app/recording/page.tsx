@@ -1,10 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { AudioUpload } from "@/components/recording/audio-upload/audio-upload";
 import { FilterableJobsSection } from "@/components/recording/jobs-table/filterable-jobs-section";
+import { LegacyRedirect } from "@/components/shell/legacy-redirect";
+import {
+  JurisdictionSwitchError,
+  onBeforeJurisdictionSwitch,
+} from "@/lib/jurisdiction-switch";
 import { apiPath } from "@/lib/recording/base-path";
+import { recordingFetch } from "@/lib/recording/browser-fetch";
 import {
   type HearingRow,
   hasTranscript,
@@ -13,14 +18,28 @@ import {
   transcriptRow,
 } from "@/lib/recording/hearing-rows";
 import type { HearingSummary, TranscriptionJob } from "@/lib/recording/types";
-import { recordingFetch } from "@/lib/recording/browser-fetch";
-import {
-  JurisdictionSwitchError,
-  onBeforeJurisdictionSwitch,
-} from "@/lib/jurisdiction-switch";
+import { legacyRow } from "@/lib/routes/redirects";
+import { toast } from "@/lib/toast";
+import { useWording } from "@/providers/jurisdiction";
 import { useMultiDayHearings } from "@/providers/runtime-flags";
 
 const POLL_INTERVAL_MS = 5000;
+
+// DIAAT-560b, D18: the row for `/recording` in lib/routes/redirects.ts. With
+// `redesign_add_recording` on it goes to the Recordings list on Hearings
+// (`/hearings?type=recording`), where "Add a recording" opens the new page; with
+// it off nothing changes. The page's own state (the fetch, the polling) is in
+// `DashboardPage`, which only mounts when the page is shown (AC-X15). Decided once per load, so
+// turning the redesign on does not end an upload that is under way here.
+const ROW = legacyRow("/recording");
+
+export default function RecordingPage() {
+  return (
+    <LegacyRedirect to={ROW.to} when={ROW.when} oncePerLoad>
+      <DashboardPage />
+    </LegacyRedirect>
+  );
+}
 
 // DIAAT-428: one row per hearing, whatever its number of days.
 async function fetchJobs(): Promise<HearingRow[]> {
@@ -36,8 +55,9 @@ async function fetchJobs(): Promise<HearingRow[]> {
     .map(hearingRow);
 }
 
-export default function DashboardPage() {
+function DashboardPage() {
   const multiDayHearings = useMultiDayHearings();
+  const wording = useWording();
   const [jobs, setJobs] = useState<HearingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -98,16 +118,14 @@ export default function DashboardPage() {
   const transcripts = jobs.filter(hasTranscript).map(transcriptRow);
 
   return (
-    <main className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="border-b border-border bg-white">
         <div className="max-w-5xl mx-auto px-4 py-4 flex items-center gap-3">
+          {/* The jurisdiction's word for hearing recordings (DIAAT-553b): not a product name. */}
           <h1 className="text-xl font-bold text-foreground">
-            Batch Audio Transcription
+            {wording("nav.recordings")}
           </h1>
-          <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">
-            Beta
-          </span>
         </div>
       </header>
 
@@ -147,6 +165,6 @@ export default function DashboardPage() {
           onDelete={handleDelete}
         />
       </div>
-    </main>
+    </div>
   );
 }

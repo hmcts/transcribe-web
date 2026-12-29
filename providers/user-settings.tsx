@@ -124,7 +124,8 @@ export function UserSettingsProvider({
       const updated = await updateCurrentUser(updates);
       // Not saved: keep the user as they were (null would sign them out of every
       // setting), and say so to the caller.
-      if (!updated) throw new Error("Your details could not be saved. Try again.");
+      if (!updated)
+        throw new Error("Your details could not be saved. Try again.");
       // Saved: what the API now holds. A read started meanwhile may predate it.
       generation.current += 1;
       // Unless someone else was signed in meanwhile: their details stay.

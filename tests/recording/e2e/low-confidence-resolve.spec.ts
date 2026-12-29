@@ -8,13 +8,17 @@ import { openRecording } from "../../e2e/support/recordings";
 // the two that need them wait for a transcript with some. Picking a suggested
 // alternative mutates the job, so the tests run in order.
 
+/** The word's editor, and not the page's other boxes (the hearing's date, for one). */
+const editorBox = (page: Page) =>
+  page.getByRole("dialog", { name: "Edit text" }).getByRole("textbox");
+
 /** True if the word offered the resolve menu, false if it opened the editor. */
 async function clickLowConfidenceWord(page: Page): Promise<boolean> {
   const lowConfidenceWord = page.locator("p [data-low-confidence]").first();
   await expect(lowConfidenceWord).toBeVisible();
   await lowConfidenceWord.click();
   const menu = page.getByRole("menu", { name: /resolve/i });
-  await expect(menu.or(page.getByRole("textbox"))).toBeVisible();
+  await expect(menu.or(editorBox(page))).toBeVisible();
   return menu.isVisible();
 }
 
@@ -45,10 +49,10 @@ test.describe("Low-confidence click-to-resolve menu", () => {
 
     // Edit preserves today's inline text box.
     await page.getByRole("menuitem", { name: /edit/i }).click();
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect(editorBox(page)).toBeVisible();
     // Cancel out without changing anything.
     await page.getByRole("button", { name: /cancel/i }).click();
-    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(editorBox(page)).toHaveCount(0);
   });
 
   test("picking a suggested alternative applies it as a correction that persists in history", async ({
@@ -104,6 +108,6 @@ test.describe("Low-confidence click-to-resolve menu", () => {
     // behaviour. Scoped by name so unrelated menus elsewhere on the page
     // (e.g. header dropdowns) can't make this flaky.
     await expect(page.getByRole("menu", { name: /resolve/i })).toHaveCount(0);
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect(editorBox(page)).toBeVisible();
   });
 });

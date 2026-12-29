@@ -5,7 +5,7 @@ vi.mock("@/lib/auth-utils", () => ({
 }));
 
 import { getAuthToken } from "@/lib/auth-utils";
-import { downloadTranscriptDocument } from "@/lib/download";
+import { downloadTranscriptDocument, saveBlob } from "@/lib/download";
 
 const mockFetch = vi.fn();
 
@@ -168,5 +168,27 @@ describe("downloadTranscriptDocument", () => {
 
     await expect(downloadTranscriptDocument("t1")).rejects.toThrow();
     expect(anchorEl.click).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveBlob", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("clicks a link to the bytes with the file name, then releases the object URL", () => {
+    const anchor = { href: "", download: "", click: vi.fn() };
+    vi.spyOn(document, "createElement").mockReturnValue(anchor as any);
+    const create = vi.fn().mockReturnValue("blob:file-1");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL: create, revokeObjectURL: revoke });
+    const blob = new Blob(["x"]);
+
+    saveBlob(blob, "My transcript.docx");
+
+    expect(create).toHaveBeenCalledWith(blob);
+    expect(anchor.href).toBe("blob:file-1");
+    expect(anchor.download).toBe("My transcript.docx");
+    expect(anchor.click).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledWith("blob:file-1");
+    vi.unstubAllGlobals();
   });
 });

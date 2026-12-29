@@ -2,7 +2,18 @@
  * Vitest setup file for test configuration
  */
 
-import { afterEach, beforeAll, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, vi } from "vitest";
+import {
+  assertNoUnnamedTables,
+  installUnnamedTableGuard,
+  takeUnnamedTables,
+} from "./unnamed-table-guard";
+
+// An unnamed <Table> fails the test that rendered it (AC-X9, AC-X10).
+installUnnamedTableGuard();
+beforeEach(() => {
+  takeUnnamedTables();
+});
 
 // Setup environment variables for tests
 beforeAll(() => {
@@ -14,6 +25,7 @@ beforeAll(() => {
 // Clean up after each test
 afterEach(() => {
   vi.clearAllMocks();
+  assertNoUnnamedTables();
 });
 
 // Mock window.URL.createObjectURL and revokeObjectURL

@@ -13,7 +13,7 @@ vi.mock("@/providers/runtime-flags", async (importOriginal) => ({
   useMultiDayHearings: () => false,
 }));
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -210,6 +210,17 @@ describe("changing a hearing's case reference", () => {
     expect(patches()).toHaveLength(0);
     await user.click(opener());
     expect(field().value).toBe("PA/00001/2026");
+  });
+
+  it("has no Escape key on this page: Escape is the hearing workspace's (flag off keeps the old behaviour)", async () => {
+    const user = userEvent.setup();
+    render(<HearingDetailView initialHearing={oneDayHearing(job("day-1"))} />);
+
+    await user.click(opener());
+    await user.keyboard("{Escape}");
+
+    expect(field()).toBeDefined();
+    expect(document.activeElement).toBe(field());
   });
 
   it("keeps what is being typed, and the cursor in it, when the recording's transcript arrives", async () => {

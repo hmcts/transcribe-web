@@ -53,6 +53,28 @@ export function getAuthConfig(): AuthConfig {
   };
 }
 
+/** The address sign-out lands on when the signed-out page is switched on. */
+export const SIGNED_OUT_PATH = "/signed-out";
+
+/**
+ * Whether sign-out ends on the signed-out page (`SIGNED_OUT_PAGE=true`, shell-20-signed-out).
+ * Default off: Entra only returns the browser to a post-logout redirect URI that is
+ * registered on the app registration, so `${appUrl}/signed-out` must be registered in every
+ * environment first (a person's job), or users land on an Entra error page. Read per call.
+ */
+export function signedOutPageEnabled(): boolean {
+  return process.env.SIGNED_OUT_PAGE === "true";
+}
+
+/** Where the browser comes back to after sign-out: `/signed-out` behind the switch, else `/`. */
+export function postLogoutRedirectUri(
+  config: AuthConfig = getAuthConfig()
+): string {
+  return signedOutPageEnabled()
+    ? `${config.appUrl}${SIGNED_OUT_PATH}`
+    : config.appUrl;
+}
+
 /** Fail loudly on a half-configured deployment rather than at a user's first login. */
 export function assertAuthConfigured(config: AuthConfig): void {
   const missing = [

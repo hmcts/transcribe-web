@@ -1,17 +1,14 @@
 "use client";
 
 import { ChevronDown, History } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useRecordingHistory } from "@/hooks/use-recording-history";
+import { roleLabel } from "@/lib/access/types";
 import {
   describeHistoryAction,
   describeOutcome,
-  HISTORY_PAGE_SIZE,
-  type HistoryPage,
 } from "@/lib/recording/history";
-import { apiPath } from "@/lib/recording/base-path";
-import { recordingFetch } from "@/lib/recording/browser-fetch";
 import { cn } from "@/lib/recording/utils";
-import { roleLabel } from "@/lib/access/types";
 import { useAccess } from "@/providers/access";
 
 function formatTimestamp(timestamp: string): string {
@@ -58,66 +55,14 @@ function HistorySection({
 }: RecordingHistoryProps) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<HistoryPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  // The page whose rows are on screen. Read again after a change made
-  // elsewhere on the page, its rows and paging buttons stay as they are,
-  // keeping the focus, and stay if that read fails.
-  const shown = useRef<string | null>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `revision` is not read here, it only says the rows must be read again
-  useEffect(() => {
-    if (!open) {
-      shown.current = null;
-      return;
-    }
-    const view = `${hearingId}:${page}`;
-    const again = shown.current === view;
-    let current = true;
-    if (!again) {
-      shown.current = null;
-      setLoading(true);
-      setError(null);
-    }
-    recordingFetch(
-      apiPath(
-        `/api/hearings/${encodeURIComponent(hearingId)}/history?page=${page}&page_size=${HISTORY_PAGE_SIZE}`
-      )
-    )
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(
-            response.status === 404
-              ? "The history is not available for this recording."
-              : "The history could not be loaded. Try again."
-          );
-        }
-        return (await response.json()) as HistoryPage;
-      })
-      .then((result) => {
-        if (!current) return;
-        shown.current = view;
-        setData(result);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (!current || again) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "The history could not be loaded."
-        );
-        setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [open, hearingId, page, revision]);
-
-  const pages = data
-    ? Math.max(1, Math.ceil(data.total / HISTORY_PAGE_SIZE))
-    : 1;
+  // Read again after a change made elsewhere on the page (`revision`); the hook keeps the rows
+  // on screen, and the focus, as they were.
+  const { data, error, loading, pages } = useRecordingHistory({
+    hearingId,
+    page,
+    revision,
+    enabled: open,
+  });
 
   return (
     <section className="mt-8" aria-labelledby="recording-history-toggle">

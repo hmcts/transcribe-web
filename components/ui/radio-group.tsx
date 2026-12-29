@@ -7,6 +7,7 @@ import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { Circle } from "lucide-react";
 import * as React from "react";
 
+import { FOCUS_RING } from "@/components/ui/focus";
 import { cn } from "@/lib/utils";
 
 const RadioGroup = React.forwardRef<
@@ -31,7 +32,10 @@ const RadioGroupItem = React.forwardRef<
     <RadioGroupPrimitive.Item
       ref={ref}
       className={cn(
-        "aspect-square size-4 rounded-full border border-primary text-primary ring-offset-background focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+        // 18 px under the redesign (P:555); a caller's own size wins.
+        "aspect-square h-[var(--check)] w-[var(--check)] [--check:1rem] [.bn_&]:[--check:18px] rounded-full border border-primary text-primary",
+        FOCUS_RING,
+        "disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}

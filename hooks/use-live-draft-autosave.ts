@@ -10,13 +10,13 @@ import {
   recordAutosaveFailure,
   recordAutosaveSuccess,
 } from "@/lib/autosave-state";
-import { putLiveDraft } from "@/lib/live-draft-api";
 import { LiveDraftError, liveDraftFailureKind } from "@/lib/live-draft-errors";
 import {
   type AutosaveTrigger,
   liveDraftTelemetry,
 } from "@/lib/live-draft-telemetry";
 import type { DraftFormData } from "@/lib/record-draft";
+import { type DraftStore, liveDraftStore } from "@/lib/workspace/draft-store";
 
 export interface LiveDraftPayload {
   transcript: SectionedTranscript;
@@ -33,6 +33,11 @@ export interface UseLiveDraftAutosaveOptions {
    * re-decided here.
    */
   getPayload: () => LiveDraftPayload | null;
+  /**
+   * Where the draft is written: the user's live draft (the default) or a hearing's own copy
+   * (workspace-26). Read when a write starts, so a store that changes is followed.
+   */
+  store?: DraftStore;
 }
 
 export interface UseLiveDraftAutosaveResult {
@@ -56,11 +61,14 @@ export interface UseLiveDraftAutosaveResult {
   stop: () => Promise<void>;
   /**
    * Write the current payload now and resolve once it is stored; reject if it
-   * could not be. Nothing else writes meanwhile. Does nothing once stopped (the
-   * draft was submitted). For leaving the page on purpose (DIAAT-332: switching
-   * jurisdiction), where the caller must know the work is safe.
+   * could not be. Nothing else writes meanwhile. Resolves true when it wrote,
+   * false when it did not because there was nothing to write (the payload is
+   * null) or saving has stopped (the draft was submitted): a caller that tells
+   * the judge something is stored must check it. For leaving the page on
+   * purpose (DIAAT-332: switching jurisdiction), where the caller must know the
+   * work is safe.
    */
-  flush: () => Promise<void>;
+  flush: () => Promise<boolean>;
 }
 
 /**
@@ -80,6 +88,7 @@ export interface UseLiveDraftAutosaveResult {
  */
 export function useLiveDraftAutosave({
   getPayload,
+  store = liveDraftStore,
 }: UseLiveDraftAutosaveOptions): UseLiveDraftAutosaveResult {
   const [state, setState] = useState<AutosaveState>(INITIAL_AUTOSAVE_STATE);
 
@@ -111,6 +120,8 @@ export function useLiveDraftAutosave({
   const flushHeldRef = useRef(false);
   const getPayloadRef = useRef(getPayload);
   getPayloadRef.current = getPayload;
+  const storeRef = useRef(store);
+  storeRef.current = store;
 
   const commit = useCallback((next: AutosaveState) => {
     stateRef.current = next;
@@ -124,7 +135,9 @@ export function useLiveDraftAutosave({
       liveDraftTelemetry.saveRecovered({
         consecutiveFailures: previous.consecutiveFailures,
         outageMs:
-          previous.failingSince === null ? 0 : Date.now() - previous.failingSince,
+          previous.failingSince === null
+            ? 0
+            : Date.now() - previous.failingSince,
       });
     }
     escalatedRef.current = false;
@@ -151,9 +164,11 @@ export function useLiveDraftAutosave({
     }
     const payload = getPayloadRef.current();
     if (!payload) return;
-    void putLiveDraft(payload.transcript, payload.formData).catch(() => {
-      // Best-effort only — component is unmounted, nothing to update.
-    });
+    void storeRef.current
+      .put(payload.transcript, payload.formData)
+      .catch(() => {
+        // Best-effort only — component is unmounted, nothing to update.
+      });
   }, []);
 
   const attemptRef = useRef<((trigger: AutosaveTrigger) => void) | null>(null);
@@ -178,7 +193,8 @@ export function useLiveDraftAutosave({
       pendingTriggerRef.current = null;
       inFlightRef.current = true;
 
-      const write = putLiveDraft(payload.transcript, payload.formData)
+      const write = storeRef.current
+        .put(payload.transcript, payload.formData)
         .then(() => {
           inFlightRef.current = false;
           if (stoppedRef.current) return;
@@ -331,14 +347,17 @@ export function useLiveDraftAutosave({
     await settleInFlight();
   }, [clearRetry, settleInFlight]);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (): Promise<boolean> => {
     try {
-      await runExclusive(async () => {
-        if (stoppedRef.current) return;
+      return await runExclusive(async () => {
+        if (stoppedRef.current) return false;
         const payload = getPayloadRef.current();
-        if (!payload) return;
+        if (!payload) return false;
         // In flight like any write, so stop() and a delete wait for it.
-        const write = putLiveDraft(payload.transcript, payload.formData);
+        const write = storeRef.current.put(
+          payload.transcript,
+          payload.formData
+        );
         const settled = write.then(
           () => undefined,
           () => undefined
@@ -355,6 +374,7 @@ export function useLiveDraftAutosave({
         }
         clearRetry(); // superseded
         if (isMountedRef.current) markSaved();
+        return true;
       });
     } catch (error) {
       // Back to the usual path, which records the failure, alerts and retries.

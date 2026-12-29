@@ -381,7 +381,7 @@ describe("adding a recording to a hearing", () => {
     const fetchMock = mockFetch(jsonResponse(backendDay(), 201));
     await submitJob(
       "https://storage/x.wav",
-      { caseReference: "x", tribunal: "t", audioFileName: "x.wav" },
+      { caseReference: "x", audioFileName: "x.wav" },
       "uploads/x.wav",
       undefined,
       null,
@@ -396,7 +396,7 @@ describe("adding a recording to a hearing", () => {
     const fetchMock = mockFetch(jsonResponse(backendDay(), 201));
     await submitJob(
       "https://storage/x.wav",
-      { caseReference: "x", tribunal: "t", audioFileName: "x.wav" },
+      { caseReference: "x", audioFileName: "x.wav" },
       "uploads/x.wav",
       undefined,
       null
@@ -526,7 +526,6 @@ describe("recording names and day places", () => {
       "https://storage.example/a.wav",
       {
         caseReference: "PA/1",
-        tribunal: "T",
         audioFileName: "day1.mp3",
       },
       "uploads/u/a.wav",

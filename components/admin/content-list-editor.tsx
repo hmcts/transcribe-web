@@ -9,8 +9,8 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import { toast } from "sonner";
+import { createElement, useEffect, useId, useState } from "react";
+import { AdminEditor } from "@/components/editor/admin-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,7 +24,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { AdminEditor } from "@/components/editor/admin-editor";
 import { useJurisdictionSwitchGuard } from "@/hooks/use-jurisdiction-switch-guard";
 import {
   type ContentItemWrite,
@@ -42,6 +41,7 @@ import {
   updateContentList,
 } from "@/lib/admin-api";
 import { holdJurisdictionSwitch } from "@/lib/jurisdiction-switch";
+import { toast } from "@/lib/toast";
 
 /**
  * One of the jurisdiction's content lists, as its Legal Text Manager keeps it: its
@@ -302,14 +302,17 @@ export function ContentListEditor({
 }
 
 /** A list's items, in order, and the one being edited. */
-function ContentItems({
+export function ContentItems({
   list,
   disabled,
   onUnsaved,
   onBusy,
   onChanged,
+  headingLevel = 2,
 }: {
   list: ContentList;
+  /** The level of the "Items" heading: 3 under a list's name (/manage/lists), 2 on /admin. */
+  headingLevel?: 2 | 3;
   /** While the list itself saves. */
   disabled: boolean;
   onUnsaved: (unsaved: boolean) => void;
@@ -362,9 +365,11 @@ function ContentItems({
 
   return (
     <section className="space-y-3" aria-labelledby={`items-${list.id}`}>
-      <h2 id={`items-${list.id}`} className="text-sm font-medium">
-        Items
-      </h2>
+      {createElement(
+        `h${headingLevel}`,
+        { id: `items-${list.id}`, className: "text-sm font-medium" },
+        "Items"
+      )}
       <p className="text-xs text-muted-foreground">
         Judges choose by title, in this order, and documents print them in it.
       </p>
@@ -551,7 +556,9 @@ function ContentItemForm({
         <div key={part.id} className="space-y-1.5">
           <Label
             id={`${ids}-${part.id}-label`}
-            htmlFor={part.kind === "long_text" ? undefined : `${ids}-${part.id}`}
+            htmlFor={
+              part.kind === "long_text" ? undefined : `${ids}-${part.id}`
+            }
           >
             {part.name}{" "}
             <span className="font-normal text-muted-foreground">

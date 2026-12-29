@@ -304,6 +304,18 @@ describe("TranscriptsProvider — the Decisions page, which lists the dictations
     await waitFor(() => expect(getAllTranscriptionMetadata).toHaveBeenCalledTimes(2));
   });
 
+  it("refreshes the list on landing on /hearings too, which lists the dictations with the recordings (DIAAT-548a)", async () => {
+    vi.mocked(getAllTranscriptionMetadata).mockResolvedValue([]);
+    mockPathname = "/hearings";
+    const { result } = renderHook(() => useTranscripts(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    // The initial load, and the refresh for landing on the page.
+    await waitFor(() =>
+      expect(getAllTranscriptionMetadata).toHaveBeenCalledTimes(2)
+    );
+  });
+
   it("does not refresh it again on the home page, which no longer shows it", async () => {
     vi.mocked(getAllTranscriptionMetadata).mockResolvedValue([]);
     mockPathname = "/";

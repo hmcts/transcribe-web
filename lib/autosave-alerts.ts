@@ -113,10 +113,30 @@ export function describeAutosaveAlert({
  */
 export function describeDraftRestoreAlert({
   kind,
+  store = "live",
 }: {
   kind: LiveDraftFailureKind;
+  /** A hearing's own notes (workspace-26) are not an earlier draft: see below. */
+  store?: "live" | "hearing";
 }): RecordAlert {
   const isAuth = kind === "auth";
+  if (store === "hearing") {
+    // A hearing's notes could not be read, so nothing is saved over them: what the judge types
+    // now is not being saved at all, and the alert stays while it is on the page. Wording only:
+    // nothing here says how long a hearing's notes are kept (D38).
+    return {
+      kind: "draft-restore-failed",
+      severity: "error",
+      heading: "This hearing's notes could not be loaded",
+      body: isAuth
+        ? "Your sign-in was rejected, so this hearing's notes could not be loaded. Nothing you type will be saved."
+        : "This hearing's notes could not be loaded, so nothing you type will be saved.",
+      guidance: isAuth
+        ? "Sign in again, then reload the page."
+        : "Reload the page.",
+      dismissible: false,
+    };
+  }
   return {
     kind: "draft-restore-failed",
     severity: "error",
@@ -132,7 +152,7 @@ export function describeDraftRestoreAlert({
 }
 
 /** Whole hours left, phrased for someone who needs to act, not to calculate. */
-function formatHoursRemaining(remainingMs: number): string {
+export function formatHoursRemaining(remainingMs: number): string {
   const hours = Math.floor(remainingMs / (60 * 60 * 1000));
   if (hours < 1) return "less than an hour";
   if (hours === 1) return "1 hour";

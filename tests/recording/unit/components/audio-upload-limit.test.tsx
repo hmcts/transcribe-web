@@ -148,7 +148,7 @@ describe("max_recording_seconds in the flags", () => {
         dictation_enabled: true,
         max_recording_seconds: 14_400,
       })
-    ).toEqual({ dictation_enabled: true, max_recording_seconds: 14_400 });
+    ).toMatchObject({ dictation_enabled: true, max_recording_seconds: 14_400 });
     for (const bad of ["x", 0, -5, null, Number.NaN]) {
       expect(
         parseRuntimeFlags({

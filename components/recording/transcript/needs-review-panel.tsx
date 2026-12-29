@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/recording/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { confidencePercent, formatTime } from "@/lib/recording/mock-data";
 import type { LowConfidenceSegment } from "@/lib/recording/types";
 import { cn } from "@/lib/recording/utils";

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { FOCUS_RING } from "@/components/ui/focus";
 import { cn } from "@/lib/utils";
 
 interface SwitchProps
@@ -32,7 +33,16 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       data-state={checked ? "checked" : "unchecked"}
       disabled={disabled}
       className={cn(
-        "peer inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent bg-input shadow-sm transition-colors outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary",
+        // Live: 44 x 24 with a 20 px knob. Redesign (P:153-157): a 40 x 24 track with a 1 px
+        // border and an 18 px knob with its own border; on is the success colour. The sizes
+        // are properties so a caller's `w-*` or `h-*` still wins.
+        "peer inline-flex h-6 w-[var(--sw-w)] shrink-0 items-center rounded-full border-2 border-transparent bg-input shadow-sm transition-colors motion-reduce:transition-none outline-none",
+        "[--sw-w:2.75rem] [--sw-knob:1.25rem] [--sw-shift:1.25rem]",
+        "[.bn_&]:[--sw-w:2.5rem] [.bn_&]:[--sw-knob:18px] [.bn_&]:[--sw-shift:16px]",
+        "[.bn_&]:border [.bn_&]:border-input [.bn_&]:bg-[color:var(--bn-surface-3)] [.bn_&]:shadow-none",
+        "[.bn_&]:data-[state=checked]:border-[color:var(--bn-success)] [.bn_&]:data-[state=checked]:bg-[color:var(--bn-success)]",
+        FOCUS_RING,
+        "disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary",
         className
       )}
       onClick={(event) => {
@@ -45,7 +55,7 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       <span
         aria-hidden="true"
         data-state={checked ? "checked" : "unchecked"}
-        className="pointer-events-none block size-5 rounded-full bg-background shadow transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0"
+        className="pointer-events-none block h-[var(--sw-knob)] w-[var(--sw-knob)] rounded-full bg-background shadow transition-transform motion-reduce:transition-none data-[state=checked]:translate-x-[var(--sw-shift)] data-[state=unchecked]:translate-x-0 [.bn_&]:ml-0.5 [.bn_&]:border [.bn_&]:border-input [.bn_&]:bg-[color:var(--bn-paper)]"
       />
     </button>
   )

@@ -62,6 +62,14 @@ describe("JobProgress", () => {
     expect(screen.getByRole("progressbar")).toBeDefined();
   });
 
+  it("names the bar after the case, so it is not an unnamed progressbar (AC-X6)", () => {
+    render(<JobProgress job={makeJob({ audioDurationSeconds: 9360 })} />);
+    const bar = screen.getByRole("progressbar", {
+      name: "Transcription of PA/00001/2026",
+    });
+    expect(bar.getAttribute("aria-valuenow")).toBe("32");
+  });
+
   it("shows an estimated remaining time consistent with the bar", () => {
     // remaining = 1872 - 600 = 1272s ≈ 21m — the same model as the bar above.
     render(<JobProgress job={makeJob({ audioDurationSeconds: 9360 })} />);

@@ -23,7 +23,8 @@
     "test:mutation": "stryker run",
     "test:smoke": "playwright install --only-shell chromium && E2E_OUTPUT=smoke-output playwright test --project smoke",
     "test:functional": "playwright install --only-shell chromium && E2E_OUTPUT=functional-output playwright test",
-    "test:a11y": "echo 'No automated accessibility tests yet. ACCESSIBILITY.md holds the manual WCAG 2.1 AA audit; automating it is an open follow-up.'"
+    "test:a11y": "echo 'The accessibility scan needs a running app, so it is not run here: yarn test:a11y:scan (ACCESSIBILITY.md).'",
+    "test:a11y:scan": "A11Y_PROJECT=1 playwright test --project a11y --workers=1"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.14.0",
@@ -120,7 +121,6 @@
     "remark-stringify": "^11.0.0",
     "server-only": "^0.0.1",
     "sharp": "^0.35.4",
-    "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "tailwindcss-animate": "^1.0.7",
     "tiptap-markdown": "^0.9.0",
@@ -131,6 +131,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.4.14",
     "@commitlint/cli": "^21.0.0",
     "@commitlint/config-conventional": "^21.0.0",
@@ -153,6 +154,8 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "@vitest/coverage-v8": "^4.1.12",
+    "axe-core": "4.14.1",
+    "dom-accessibility-api": "0.7.1",
     "jsdom": "^29.1.1",
     "lint-staged": "^17.0.3",
     "openapi-typescript-codegen": "^0.30.0",

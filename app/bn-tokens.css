@@ -1,0 +1,327 @@
+/*
+ * BenchNotes redesign tokens (DIAAT-547, shell-5-tokens, ticket DIAAT-550a).
+ *
+ * Everything here sits under `.bn` (the class `redesign_shell` puts on <html>, or any
+ * element inside the dark <html>), so with the flag off no page changes. One exception:
+ * the five `--bn-toast-*` tokens at the end are defined on :root and .dark, because the
+ * toast system is not flagged and must draw the same dark toast with the redesign off.
+ *
+ * Light is `.bn`; dark is `.bn.dark, .dark .bn` (next-themes puts `dark` on <html>).
+ * These blocks are un-layered on purpose: they have to beat the shadcn variables that
+ * globals.css keeps in `@layer base`. The element rules (headings, links) are in
+ * `@layer base` with :where(), so Tailwind utility classes still win over them.
+ *
+ * The hex values are checked by tests/a11y/contrast.test.ts (contrast) and
+ * tests/unit/bn-tokens.test.ts (the HSL triplets must match the hex). Change a value
+ * in both places the test names, never one.
+ */
+
+/* ---------- Light ---------- */
+.bn {
+  color-scheme: light;
+
+  /* Raw tokens */
+  --bn-bg: #f7f7f5;
+  --bn-surface: #ffffff;
+  --bn-surface-2: #f2f2ef;
+  --bn-surface-3: #e9e9e5;
+  --bn-border: #e4e3df;
+  --bn-border-strong: #cfcec9;
+  --bn-text: #1c1c1e;
+  --bn-text-2: #55555b;
+  --bn-text-3: #626268;
+  --bn-border-input: #8a8a90;
+  --bn-focus: #2450d6;
+  --bn-accent: #2450d6;
+  --bn-accent-hover: #1d43ba;
+  --bn-accent-soft: #edf1fd;
+  --bn-accent-text: #1e44b8;
+  --bn-success: #146b3d;
+  --bn-success-soft: #e8f5ee;
+  --bn-warning: #a35a05;
+  --bn-warning-soft: #fdf3e4;
+  --bn-danger: #c22f1d;
+  --bn-danger-soft: #fcebe8;
+  --bn-danger-solid: #c22f1d;
+  --bn-rec: #c8271d;
+  --bn-rec-hover: #a81f16;
+  --bn-sp-1: #2450d6;
+  --bn-sp-2: #8a3ffc;
+  --bn-sp-3: #0f8a6e;
+  --bn-sp-4: #c2410c;
+  --bn-sp-5: #6b7280;
+  --bn-paper: #ffffff;
+
+  /* Shadows, radii, spacing (4 px grid), header height */
+  --bn-shadow-1: 0 1px 2px rgba(20, 20, 30, 0.05);
+  --bn-shadow-2: 0 1px 2px rgba(20, 20, 30, 0.04),
+    0 6px 20px rgba(20, 20, 30, 0.07);
+  --bn-shadow-3: 0 12px 48px rgba(20, 20, 30, 0.18),
+    0 2px 6px rgba(20, 20, 30, 0.06);
+  --bn-r-sm: 7px;
+  --bn-r: 10px;
+  --bn-r-lg: 14px;
+  --bn-r-xl: 20px;
+  --header-h: 3.5rem;
+
+  /* Type */
+  --bn-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter",
+    "Segoe UI", system-ui, sans-serif;
+  --bn-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "Inter", system-ui, sans-serif;
+  --bn-font-doc: "Charter", "Iowan Old Style", "Georgia", serif;
+  --bn-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* The shadcn variables, so every components/ui/* component restyles with no edit.
+     --accent is the neutral hover surface here (the prototype's .btn:hover), not blue. */
+  --background: 60 11.1% 96.5%;
+  --foreground: 240 3.4% 11.4%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 3.4% 11.4%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 3.4% 11.4%;
+  --primary: 225.2 71.2% 49%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 60 10.3% 94.3%;
+  --secondary-foreground: 240 3.4% 11.4%;
+  --muted: 60 10.3% 94.3%;
+  --muted-foreground: 240 3.4% 34.5%;
+  --accent: 60 10.3% 94.3%;
+  --accent-foreground: 240 3.4% 11.4%;
+  --destructive: 6.5 74% 43.7%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 48 8.5% 88.4%;
+  --input: 240 2.6% 55.3%;
+  --ring: 225.2 71.2% 49%;
+  --radius: 0.625rem;
+}
+
+/* ---------- Dark ---------- */
+.bn.dark,
+.dark .bn {
+  color-scheme: dark;
+
+  --bn-bg: #0f0f11;
+  --bn-surface: #17171a;
+  --bn-surface-2: #1e1e22;
+  --bn-surface-3: #28282d;
+  --bn-border: #2a2a2f;
+  --bn-border-strong: #3a3a40;
+  --bn-text: #f2f2f4;
+  --bn-text-2: #a9a9b1;
+  --bn-text-3: #9a9aa4;
+  --bn-border-input: #74747e;
+  --bn-focus: #7596ff;
+  --bn-accent: #3a62e8;
+  --bn-accent-hover: #2f55d6;
+  --bn-accent-soft: #1b2340;
+  --bn-accent-text: #93acff;
+  --bn-success: #3ccf86;
+  --bn-success-soft: #12291d;
+  --bn-warning: #f0a54a;
+  --bn-warning-soft: #2d2213;
+  --bn-danger: #ff6b5b;
+  --bn-danger-soft: #331715;
+  /* White on --bn-danger (#ff6b5b) is 2.80:1 and fails; the solid button uses this. */
+  --bn-danger-solid: #c22f1d;
+  --bn-rec: #c8271d;
+  --bn-rec-hover: #a81f16;
+  --bn-sp-1: #6d8fff;
+  --bn-sp-2: #b88cff;
+  --bn-sp-3: #3fd0a8;
+  --bn-sp-4: #ff9a5c;
+  --bn-sp-5: #9ca3af;
+  --bn-paper: #1c1c20;
+
+  --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --bn-shadow-3: 0 16px 56px rgba(0, 0, 0, 0.6);
+
+  --background: 240 6.3% 6.3%;
+  --foreground: 240 8.3% 95.3%;
+  --card: 240 6.1% 9.6%;
+  --card-foreground: 240 8.3% 95.3%;
+  --popover: 240 6.1% 9.6%;
+  --popover-foreground: 240 8.3% 95.3%;
+  --primary: 226.2 79.1% 56.9%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 240 6.3% 12.5%;
+  --secondary-foreground: 240 8.3% 95.3%;
+  --muted: 240 6.3% 12.5%;
+  --muted-foreground: 240 4.9% 67.8%;
+  --accent: 240 6.3% 12.5%;
+  --accent-foreground: 240 8.3% 95.3%;
+  --destructive: 6.5 74% 43.7%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 240 5.6% 17.5%;
+  --input: 240 4.1% 47.5%;
+  --ring: 225.7 100% 72.9%;
+}
+
+/* ---------- Type, links, focus (flag on) ---------- */
+
+/* The body copy size. Not on <html> itself: that would change every rem. */
+html.bn body,
+.bn:not(html) {
+  font-family: var(--bn-font);
+  font-size: 14.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html.bn {
+  /* A focused control is never behind the sticky header or the dictation dock
+     (WCAG 2.4.11). --chrome-top is defined on :root in globals.css and the feedback
+     recording bar moves it, so this only reads it. */
+  scroll-padding-top: calc(var(--chrome-top) + 1.5rem);
+  scroll-padding-bottom: calc(140px + var(--dock-h, 0px) + var(--banner-bottom-h, 0px));
+}
+
+@layer base {
+  :where(.bn) :where(h1, h2, h3, h4) {
+    font-family: var(--bn-font-display);
+    letter-spacing: -0.015em;
+    margin: 0;
+  }
+  :where(.bn) h1 {
+    font-size: 28px;
+    font-weight: 650;
+    line-height: 1.2;
+  }
+  :where(.bn) h2 {
+    font-size: 19px;
+    font-weight: 620;
+  }
+  :where(.bn) h3 {
+    font-size: 15.5px;
+    font-weight: 600;
+  }
+  @media (max-width: 760px) {
+    :where(.bn) h1 {
+      font-size: 24px;
+      overflow-wrap: anywhere;
+    }
+  }
+  :where(.bn) .small {
+    font-size: 13px;
+  }
+  :where(.bn) .xs {
+    font-size: 12px;
+  }
+
+  /* Links are underlined so colour is not the only cue (WCAG 1.4.1). Nav items, buttons,
+     menu items, the brand and the skip link opt out with `data-bn-plain`, or by role. */
+  :where(.bn) a:where(:not([data-bn-plain], [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="option"])) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1px;
+  }
+  :where(.bn) a:where(:not([data-bn-plain], [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="option"])):hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+
+/* Focus (AC-X3): 3 px, 2 px off the edge, on everything. The shadcn components still carry
+   `focus-visible:ring-2`; the ring is switched off here so the two do not stack. */
+.bn :focus-visible,
+.bn:focus-visible {
+  outline: 3px solid var(--bn-focus);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+/* A container that is focused by script after navigation (main, a heading) is not a
+   control: no ring round the whole page. Real controls keep theirs. */
+.bn :where(main, h1, h2, [data-bn-focus-target])[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* ---------- Brand and danger as TEXT in dark (AC-X11, 4.5:1) ----------
+   The shadcn --primary is the button fill (white text on it needs L <= 0.18) so it cannot
+   also be readable text on the dark surfaces: #3a62e8 is 3.7:1 on --bn-bg and 2.9:1 on
+   --bn-surface-3, where live dark was 5.5:1. Un-layered (it must beat Tailwind's layered
+   utilities); it recolours only the text-* utilities, never bg-primary or bg-destructive.
+   Light needs nothing (--primary 5.9 to 6.6:1). The same maps --destructive text to
+   --bn-danger, which is also an improvement on live (2.6 to 3.4:1). Not covered: variants
+   other than hover:, focus: and dark: (data-[state=...]:text-primary, text-primary/NN). */
+.bn.dark .text-primary,
+.dark .bn .text-primary,
+.bn.dark .hover\:text-primary:hover,
+.dark .bn .hover\:text-primary:hover,
+.bn.dark .focus\:text-primary:focus,
+.dark .bn .focus\:text-primary:focus,
+.bn.dark .dark\:text-primary,
+.dark .bn .dark\:text-primary {
+  color: var(--bn-accent-text);
+}
+.bn.dark .text-destructive,
+.dark .bn .text-destructive,
+.bn.dark .hover\:text-destructive:hover,
+.dark .bn .hover\:text-destructive:hover,
+.bn.dark .focus\:text-destructive:focus,
+.dark .bn .focus\:text-destructive:focus,
+.bn.dark [class~="[&>svg]:text-destructive"] > svg,
+.dark .bn [class~="[&>svg]:text-destructive"] > svg {
+  color: var(--bn-danger);
+}
+
+/* ---------- Motion (AC-X12) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .bn *,
+  .bn *::before,
+  .bn *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  /* app/layout.tsx puts scroll-smooth on <html>; smooth scrolling is motion too (WCAG 2.3.3). */
+  html.bn {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Forced colours (AC-X11) ---------- */
+@media (forced-colors: active) {
+  .bn [data-slot="badge"],
+  .bn [data-bn-badge],
+  .bn [data-bn-tag],
+  .bn [data-bn-toggle],
+  .bn [data-bn-avatar],
+  .bn button,
+  .bn [role="switch"] {
+    border: 1px solid CanvasText;
+  }
+  .bn :focus-visible,
+  .bn:focus-visible {
+    outline: 3px solid Highlight;
+  }
+  /* Not while focused: the focus ring above must win for a pressed or current control. */
+  .bn [aria-pressed="true"]:not(:focus-visible),
+  .bn [aria-current]:not([aria-current="false"]):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  .bn input:focus,
+  .bn select:focus,
+  .bn textarea:focus {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+
+/* ---------- Toast tokens: not flagged, so on :root and .dark, not under .bn ---------- */
+:root {
+  --bn-toast-bg: #1c1c1f;
+  --bn-toast-text: #f4f4f6;
+  --bn-toast-action: #a9c0ff;
+  --bn-toast-ok: #7fe0a8;
+  --bn-toast-warn: #f0a54a;
+}
+.dark {
+  --bn-toast-bg: #2b2b31;
+  --bn-toast-text: #f4f4f6;
+  --bn-toast-action: #a9c0ff;
+  --bn-toast-ok: #7fe0a8;
+  --bn-toast-warn: #f0a54a;
+}

@@ -475,14 +475,26 @@ describe("flushing before leaving on purpose (DIAAT-332)", () => {
       useLiveDraftAutosave({ getPayload: payloadGetter() })
     );
 
-    await act(() => result.current.flush());
+    expect(await act(() => result.current.flush())).toBe(true);
 
     expect(mockPutLiveDraft).toHaveBeenCalledWith(TRANSCRIPT, {});
     expect(result.current.state.lastSavedAt).not.toBeNull();
   });
 
+  it("resolves false, having written nothing, when there is no payload to write", async () => {
+    const { result } = renderHook(() =>
+      useLiveDraftAutosave({ getPayload: () => null })
+    );
+
+    expect(await act(() => result.current.flush())).toBe(false);
+
+    expect(mockPutLiveDraft).not.toHaveBeenCalled();
+  });
+
   it("rejects when the payload could not be stored", async () => {
-    mockPutLiveDraft.mockRejectedValueOnce(new LiveDraftError("network", "boom"));
+    mockPutLiveDraft.mockRejectedValueOnce(
+      new LiveDraftError("network", "boom")
+    );
     const { result } = renderHook(() =>
       useLiveDraftAutosave({ getPayload: payloadGetter() })
     );
@@ -496,7 +508,7 @@ describe("flushing before leaving on purpose (DIAAT-332)", () => {
     );
     await act(() => result.current.stop());
 
-    await act(() => result.current.flush());
+    expect(await act(() => result.current.flush())).toBe(false);
 
     expect(mockPutLiveDraft).not.toHaveBeenCalled();
   });
