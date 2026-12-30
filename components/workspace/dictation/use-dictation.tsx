@@ -1845,15 +1845,18 @@ export function useDictation(options: UseDictationOptions = {}) {
   // (`flushDraft`: the live draft, or the hearing's own store), so there is one save path and the
   // dialog can tell a judge when it failed. The write waits for the render that holds the new answer,
   // because the draft is built from what the page holds (`workRef`, set by an effect above).
+  // Details is ready for answers once it has its template and the saved work is on the page (the
+  // lookup has settled): answers put in before that would be merged into values not yet loaded.
+  const answersReady = Boolean(answeringTemplate) && draftLookup === "settled";
   const answersRef = useRef({
     templateValues,
     handleValuesChange,
-    ready: Boolean(answeringTemplate),
+    ready: answersReady,
   });
   answersRef.current = {
     templateValues,
     handleValuesChange,
-    ready: Boolean(answeringTemplate),
+    ready: answersReady,
   };
   const answerWaiters = useRef<Array<() => void>>([]);
   const [answerTick, setAnswerTick] = useState(0);
@@ -1912,11 +1915,18 @@ export function useDictation(options: UseDictationOptions = {}) {
     change({ ...held, ...overlay } as typeof held);
   }, []);
   useEffect(() => {
-    if (!answeringTemplate || waitingAnswers.current === null) return;
+    if (!answersReady || waitingAnswers.current === null) return;
     const waiting = waitingAnswers.current;
     waitingAnswers.current = null;
     applyStoredAnswers(waiting);
-  }, [answeringTemplate, applyStoredAnswers]);
+  }, [answersReady, applyStoredAnswers]);
+  // Before a restore: save what Details holds. Nothing to save (a settled, empty workspace) is saved.
+  const flushAnswers = useCallback(async () => {
+    if (await flushDraft()) return true;
+    return (
+      draftLookupRef.current === "settled" && getAutosavePayload() === null
+    );
+  }, [flushDraft, getAutosavePayload]);
   const shownValues = useMemo(
     () =>
       answeringTemplate
@@ -1936,7 +1946,8 @@ export function useDictation(options: UseDictationOptions = {}) {
       yourDetailsHref: YOUR_DETAILS_HREF,
       setAnswer,
       applyStoredAnswers,
-      flush: flushDraft,
+      flush: flushAnswers,
+      holdSaves: runWithoutDraftSaves,
     }),
     [
       noTemplate,
@@ -1944,7 +1955,8 @@ export function useDictation(options: UseDictationOptions = {}) {
       shownValues,
       setAnswer,
       applyStoredAnswers,
-      flushDraft,
+      flushAnswers,
+      runWithoutDraftSaves,
     ]
   );
 

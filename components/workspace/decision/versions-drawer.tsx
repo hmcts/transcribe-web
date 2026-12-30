@@ -418,13 +418,16 @@ export function VersionsControl({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
   const autosave = useDecisionAutosave();
-  const flushDetails = useDecisionAnswers()?.flush;
+  const detailsAnswers = useDecisionAnswers();
+  const flushDetails = detailsAnswers?.flush;
+  const holdDetails = detailsAnswers?.holdSaves;
   const latest = useRef({
     current,
     onRestored,
     onChanged,
     latestDocument,
     flushDetails,
+    holdDetails,
   });
   latest.current = {
     current,
@@ -432,6 +435,7 @@ export function VersionsControl({
     onChanged,
     latestDocument,
     flushDetails,
+    holdDetails,
   };
   const issued = current.state === "issued";
 
@@ -492,15 +496,19 @@ export function VersionsControl({
         return;
       }
       const held = latest.current.latestDocument?.() ?? latest.current.current;
-      const { document, restoredAnswers } = await restoreVersion(
-        hearingId,
-        number,
-        held.version
-      );
-      restored.current = true;
-      setRestoring(null);
-      setOpen(false);
-      latest.current.onRestored(document, restoredAnswers);
+      // Details' saves are held from the request until the page holds the restored answers: a save
+      // in between would be measured against answers the restore has just replaced.
+      const hold =
+        latest.current.holdDetails ??
+        (<T,>(operation: () => Promise<T>) => operation());
+      const { document } = await hold(async () => {
+        const made = await restoreVersion(hearingId, number, held.version);
+        restored.current = true;
+        setRestoring(null);
+        setOpen(false);
+        latest.current.onRestored(made.document, made.restoredAnswers);
+        return made;
+      });
       focusButton();
       const saved = document.version;
       // How many boxes and answers were not restored is in the new version's own summary lines, so

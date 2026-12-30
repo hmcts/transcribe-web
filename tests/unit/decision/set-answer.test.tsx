@@ -319,3 +319,35 @@ describe("applyStoredAnswers before Details has its template", () => {
     await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
   });
 });
+
+describe("flush before a restore", () => {
+  it("counts a settled Details with nothing in it as saved (nothing to write)", async () => {
+    await mount([JUDGMENT]);
+    await waitFor(() => expect(seen?.flush).toBeDefined());
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await (seen as DecisionAnswers).flush?.();
+    });
+    expect(result).toBe(true);
+  });
+});
+
+describe("applyStoredAnswers while the saved work is still being looked for", () => {
+  it("waits for it, so the answers are put on top of what was saved", async () => {
+    let found: (draft: unknown) => void = () => undefined;
+    h.getDraft.mockReturnValue(
+      new Promise((resolve) => {
+        found = resolve;
+      })
+    );
+    await mount([JUDGMENT]);
+    act(() => {
+      (seen as DecisionAnswers).applyStoredAnswers?.({ Reference: "OLD/9" });
+    });
+    expect(seen?.values.Reference).toBeUndefined();
+
+    await act(async () => found(null));
+
+    await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
+  });
+});

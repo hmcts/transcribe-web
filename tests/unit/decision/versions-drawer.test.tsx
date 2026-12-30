@@ -615,6 +615,41 @@ describe("Restore", () => {
     ).toBeInTheDocument();
   });
 
+  it("holds Details' saves from the request until the page has the restored answers", async () => {
+    const steps: string[] = [];
+    h.restoreVersion.mockImplementation(async () => {
+      steps.push("restore");
+      return { document: restoredDocument(6), restoredAnswers: {} };
+    });
+    const holdSaves = vi.fn(async (operation: () => Promise<unknown>) => {
+      steps.push("hold");
+      const out = await operation();
+      steps.push("release");
+      return out;
+    });
+    spies.onRestored.mockImplementation(() => steps.push("shown"));
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        flush: vi.fn().mockResolvedValue(true),
+        holdSaves,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <Harness />
+      </DictationContextProvider>
+    );
+    await askRestore();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Restore version 3" })
+    );
+    await waitFor(() => expect(steps).toContain("release"));
+    expect(steps).toEqual(["hold", "restore", "shown", "release"]);
+  });
+
   it("hands the Details answers the restore put back to the page (DIAAT-543 AC 5.1.3)", async () => {
     h.restoreVersion.mockResolvedValue({
       document: restoredDocument(6),

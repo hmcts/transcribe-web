@@ -71,6 +71,8 @@ export interface DecisionAnswers {
   applyStoredAnswers?: (changes: Record<string, unknown>) => void;
   /** Save what Details and Notes hold now; resolves whether nothing is left unsaved. */
   flush?: () => Promise<boolean>;
+  /** Run an operation with Details' and Notes' saves held until it ends (a restore, DIAAT-543). */
+  holdSaves?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 /**
