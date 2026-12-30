@@ -27,6 +27,7 @@ import {
   restoreUnsavedFailure,
   staleRefusalText,
 } from "@/components/workspace/decision/restore-dialog";
+import { useDecisionAnswers } from "@/components/workspace/dictation/dictation-context";
 import { listVersions, restoreVersion } from "@/lib/decision/api";
 import { useDecisionAutosave } from "@/lib/decision/autosave-context";
 import { DecisionError } from "@/lib/decision/errors";
@@ -417,8 +418,21 @@ export function VersionsControl({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
   const autosave = useDecisionAutosave();
-  const latest = useRef({ current, onRestored, onChanged, latestDocument });
-  latest.current = { current, onRestored, onChanged, latestDocument };
+  const flushDetails = useDecisionAnswers()?.flush;
+  const latest = useRef({
+    current,
+    onRestored,
+    onChanged,
+    latestDocument,
+    flushDetails,
+  });
+  latest.current = {
+    current,
+    onRestored,
+    onChanged,
+    latestDocument,
+    flushDetails,
+  };
   const issued = current.state === "issued";
 
   useEffect(() => {
@@ -467,6 +481,13 @@ export function VersionsControl({
       // Words typed in the last 2 s are saved first (S-5.4, D10): a restore made against the version
       // they are about to make stale would be refused, or would put the old text over them.
       if (autosave && !(await autosave.flush())) {
+        if (alive.current) setFailure(restoreUnsavedFailure(number));
+        return;
+      }
+      // So are Details' answers (DIAAT-543 AC 5.1.3): the restore compares the stored answers with
+      // the version's, and an answer still waiting on the page would be saved over the restored one.
+      const flushDetails = latest.current.flushDetails;
+      if (flushDetails && !(await flushDetails())) {
         if (alive.current) setFailure(restoreUnsavedFailure(number));
         return;
       }

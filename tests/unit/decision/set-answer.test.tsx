@@ -292,3 +292,30 @@ describe("applyStoredAnswers (DIAAT-543 AC 5.1.3)", () => {
     expect(h.put.mock.calls.length).toBe(writes);
   });
 });
+
+describe("applyStoredAnswers before Details has its template", () => {
+  it("keeps the answers until the template is there, then shows them", async () => {
+    let give: (templates: AvailableTemplate[]) => void = () => undefined;
+    h.fetchTemplates.mockReturnValue(
+      new Promise<AvailableTemplate[]>((resolve) => {
+        give = resolve;
+      })
+    );
+    render(
+      <WorkspaceExtrasProvider>
+        <DictationWorkspace layout="workspace" tab="decision">
+          <Probe />
+        </DictationWorkspace>
+      </WorkspaceExtrasProvider>
+    );
+    await waitFor(() => expect(seen).not.toBeNull());
+    expect(seen?.template).toBeNull();
+    act(() => {
+      (seen as DecisionAnswers).applyStoredAnswers?.({ Reference: "OLD/9" });
+    });
+
+    await act(async () => give([JUDGMENT]));
+
+    await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
+  });
+});

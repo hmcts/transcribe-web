@@ -1845,8 +1845,16 @@ export function useDictation(options: UseDictationOptions = {}) {
   // (`flushDraft`: the live draft, or the hearing's own store), so there is one save path and the
   // dialog can tell a judge when it failed. The write waits for the render that holds the new answer,
   // because the draft is built from what the page holds (`workRef`, set by an effect above).
-  const answersRef = useRef({ templateValues, handleValuesChange });
-  answersRef.current = { templateValues, handleValuesChange };
+  const answersRef = useRef({
+    templateValues,
+    handleValuesChange,
+    ready: Boolean(answeringTemplate),
+  });
+  answersRef.current = {
+    templateValues,
+    handleValuesChange,
+    ready: Boolean(answeringTemplate),
+  };
   const answerWaiters = useRef<Array<() => void>>([]);
   const [answerTick, setAnswerTick] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the tick is the trigger
@@ -1879,17 +1887,36 @@ export function useDictation(options: UseDictationOptions = {}) {
     },
     [flushDraft, getAutosavePayload]
   );
-  // A decision restore stored the version's answers (DIAAT-543 AC 5.1.3): Details shows them now.
-  // Nothing is written here; the hearing's store finds the workspace saved since and keeps them.
+  // A decision restore stored the version's answers (DIAAT-543 AC 5.1.3): Details shows them now,
+  // as its own change of answers (so the case reference follows the first text answer, as when the
+  // judge types it). The draft is not written here: the hearing's store finds the workspace saved
+  // since and keeps them. While Details has no template yet the answers wait for it.
+  const waitingAnswers = useRef<Record<string, unknown> | null>(null);
   const applyStoredAnswers = useCallback((changes: Record<string, unknown>) => {
-    const { templateValues: held, handleValuesChange: change } =
-      answersRef.current;
-    const next: Record<string, unknown> = { ...held };
-    for (const [tag, value] of Object.entries(changes)) {
-      next[tag] = value === null ? undefined : value;
+    const {
+      templateValues: held,
+      handleValuesChange: change,
+      ready,
+    } = answersRef.current;
+    if (!ready) {
+      waitingAnswers.current = { ...waitingAnswers.current, ...changes };
+      return;
     }
-    change(next as typeof held);
+    // Own properties for every tag (`Object.fromEntries`), whatever its name.
+    const overlay = Object.fromEntries(
+      Object.entries(changes).map(([tag, value]) => [
+        tag,
+        value === null ? undefined : value,
+      ])
+    );
+    change({ ...held, ...overlay } as typeof held);
   }, []);
+  useEffect(() => {
+    if (!answeringTemplate || waitingAnswers.current === null) return;
+    const waiting = waitingAnswers.current;
+    waitingAnswers.current = null;
+    applyStoredAnswers(waiting);
+  }, [answeringTemplate, applyStoredAnswers]);
   const shownValues = useMemo(
     () =>
       answeringTemplate
@@ -1909,8 +1936,16 @@ export function useDictation(options: UseDictationOptions = {}) {
       yourDetailsHref: YOUR_DETAILS_HREF,
       setAnswer,
       applyStoredAnswers,
+      flush: flushDraft,
     }),
-    [noTemplate, answeringTemplate, shownValues, setAnswer, applyStoredAnswers]
+    [
+      noTemplate,
+      answeringTemplate,
+      shownValues,
+      setAnswer,
+      applyStoredAnswers,
+      flushDraft,
+    ]
   );
 
   // What the hearing workspace's shell shows of this dictation (workspace-12): the template's

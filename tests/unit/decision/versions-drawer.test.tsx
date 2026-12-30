@@ -28,6 +28,10 @@ import {
   VersionsControl,
   versionsTitle,
 } from "@/components/workspace/decision/versions-drawer";
+import {
+  DictationContextProvider,
+  type DictationContextValue,
+} from "@/components/workspace/dictation/dictation-context";
 import { DecisionError } from "@/lib/decision/errors";
 import type {
   DecisionDocument,
@@ -586,6 +590,29 @@ describe("Restore", () => {
         "Restored version 3. Saved as version 6."
       )
     );
+  });
+
+  it("saves Details' answers first, and restores nothing when they can't be saved (DIAAT-543 AC 5.1.3)", async () => {
+    const flush = vi.fn().mockResolvedValue(false);
+    const context = {
+      answers: { template: null, values: {}, setAnswer: vi.fn(), flush },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <Harness />
+      </DictationContextProvider>
+    );
+    await askRestore();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Restore version 3" })
+    );
+    await waitFor(() => expect(flush).toHaveBeenCalled());
+    expect(h.restoreVersion).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        /haven't been saved yet, so version 3 wasn't restored/
+      )
+    ).toBeInTheDocument();
   });
 
   it("hands the Details answers the restore put back to the page (DIAAT-543 AC 5.1.3)", async () => {
