@@ -75,7 +75,7 @@ describe("TranslationClient", () => {
       translation: "Përshëndetje.",
     });
     expect(t.state().statements).toEqual([
-      expect.objectContaining({ id: "u1", source: "Hello.", final: true }),
+      expect.objectContaining({ id: "s1:u1", source: "Hello.", final: true }),
     ]);
   });
 
@@ -155,6 +155,33 @@ describe("TranslationClient", () => {
     expect(t.state().phase).toBe("live");
     expect(t.state().statements).toHaveLength(1);
     expect(t.stopAudio).not.toHaveBeenCalled();
+  });
+
+  it("keeps the statements of each session apart when the new session's ids start again", async () => {
+    const t = setup();
+    await live(t);
+    t.last().receive({
+      type: "final",
+      id: "u1",
+      detectedLanguage: "en",
+      source: "Before.",
+      translation: "Para.",
+    });
+    t.last().drop(1006);
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[0]);
+    t.last().open();
+    t.last().receive({ type: "ready", language: "sq", speechInput: true });
+    t.last().receive({
+      type: "partial",
+      id: "u1",
+      detectedLanguage: "en",
+      source: "Aft",
+      translation: "",
+    });
+    expect(t.state().statements.map((s) => [s.id, s.source])).toEqual([
+      ["s1:u1", "Before."],
+      ["s2:u1", "Aft"],
+    ]);
   });
 
   it("asks the new connection to pause if the user had paused", async () => {

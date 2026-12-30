@@ -163,7 +163,15 @@ export class TranslationClient {
         this.attempt = 0;
         if (this.paused) this.sendControl({ type: "pause" });
       }
-      this.dispatch({ type: "server", message, at: this.now() });
+      this.dispatch({
+        type: "server",
+        // Each reconnect is a new session whose ids may start again (u1, u2, ...).
+        message:
+          message.type === "partial" || message.type === "final"
+            ? { ...message, id: `${session.sessionId}:${message.id}` }
+            : message,
+        at: this.now(),
+      });
       if (message.type === "ended") {
         this.stopped = true;
         this.stopAudio();

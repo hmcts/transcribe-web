@@ -74,41 +74,17 @@ function LiveView({ session }: { session: TranslationSessionControls }) {
   );
 }
 
-export function TranslationPage({
+// Its own component so that switching the flag off unmounts it, which ends the session and
+// releases the microphone and socket.
+function TranslationWorkspace({
   deps,
+  onSwitchedOff,
 }: {
   deps?: TranslationClientDeps;
-} = {}) {
-  usePageTitle("Live translation");
-  const enabled = useLiveTranslation();
-  const flagsRead = useFlagsRead();
-  const { reload } = useRuntimeFlags();
-  const [switchedOff, setSwitchedOff] = useState(false);
-  const onSwitchedOff = useCallback(() => {
-    setSwitchedOff(true);
-    void reload();
-  }, [reload]);
+  onSwitchedOff: () => void;
+}) {
   const session = useTranslationSession({ onSwitchedOff, deps });
   const { state } = session;
-
-  if (!enabled && !flagsRead) {
-    return (
-      <p
-        role="status"
-        className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-8 text-sm text-muted-foreground sm:px-6"
-      >
-        <Loader2
-          aria-hidden="true"
-          className="size-4 motion-safe:animate-spin"
-        />
-        Loading…
-      </p>
-    );
-  }
-  if (!enabled || switchedOff || state.failure === "switched_off") {
-    return <TranslationSwitchedOff />;
-  }
-
   const showSetup =
     state.phase === "idle" ||
     (state.phase === "failed" && state.statements.length === 0);
@@ -127,4 +103,38 @@ export function TranslationPage({
       )}
     </TooltipProvider>
   );
+}
+
+export function TranslationPage({
+  deps,
+}: {
+  deps?: TranslationClientDeps;
+} = {}) {
+  usePageTitle("Live translation");
+  const enabled = useLiveTranslation();
+  const flagsRead = useFlagsRead();
+  const { reload } = useRuntimeFlags();
+  const [switchedOff, setSwitchedOff] = useState(false);
+  const onSwitchedOff = useCallback(() => {
+    setSwitchedOff(true);
+    void reload();
+  }, [reload]);
+
+  if (!enabled && !flagsRead) {
+    return (
+      <p
+        role="status"
+        className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-8 text-sm text-muted-foreground sm:px-6"
+      >
+        <Loader2
+          aria-hidden="true"
+          className="size-4 motion-safe:animate-spin"
+        />
+        Loading…
+      </p>
+    );
+  }
+  if (!enabled || switchedOff) return <TranslationSwitchedOff />;
+
+  return <TranslationWorkspace deps={deps} onSwitchedOff={onSwitchedOff} />;
 }

@@ -210,9 +210,9 @@ describe("TranslationPage live", () => {
     const top = screen.getByRole("region", { name: "English captions" });
     const items = within(top).getAllByRole("listitem");
     expect(items.map((li) => li.dataset.statementId)).toEqual([
-      "u3",
-      "u2",
-      "u1",
+      "s1:u3",
+      "s1:u2",
+      "s1:u1",
     ]);
     expect(items[0].className).toContain("text-[30px]");
     expect(items[1].className).toContain("text-[18px]");
@@ -351,6 +351,16 @@ describe("TranslationPage live", () => {
 
     await user.click(screen.getByRole("button", { name: "Start again" }));
     expect(await screen.findByLabelText("Language")).toBeTruthy();
+  });
+
+  it("ends the session and releases the microphone when the flag is switched off mid-session", async () => {
+    const { fake, view } = await startLive();
+    const socket = fake.last();
+    flags.enabled = false;
+    view.rerender(<TranslationPage deps={fake.deps} />);
+    expect(screen.getByTestId("translation-switched-off")).toBeTruthy();
+    expect(fake.stopAudio).toHaveBeenCalled();
+    expect(socket.closedWith).toBe(1000);
   });
 
   it("shows switched off when the service closes with 4403", async () => {

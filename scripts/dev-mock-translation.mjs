@@ -118,7 +118,11 @@ function connection(socket, claims) {
   };
 
   const speak = () => {
-    if (!open || paused) return;
+    if (!open) return;
+    if (paused) {
+      timer = setTimeout(speak, WORD_MS);
+      return;
+    }
     const [detected, source, translation] = script[line % script.length];
     line += 1;
     counter += 1;
