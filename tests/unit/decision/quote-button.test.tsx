@@ -21,11 +21,14 @@ vi.mock("@/lib/decision/api", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 // Ask offers Quote only on a recording the hearing still has.
+let workspaceDays: { id: string; segments?: { id: string }[] }[] = [
+  { id: "job-day-1" },
+];
 vi.mock("@/components/workspace/workspace-context", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/components/workspace/workspace-context")
   >()),
-  useWorkspace: () => ({ hearing: { days: [{ id: "job-day-1" }] } }),
+  useWorkspace: () => ({ hearing: { days: workspaceDays } }),
 }));
 
 import { AskSources } from "@/components/ask/ask-sources";
@@ -33,7 +36,10 @@ import {
   DecisionStateProvider,
   useDecisionState,
 } from "@/components/workspace/decision/use-decision-state";
-import { QuotesProvider } from "@/components/workspace/decision/use-quotes";
+import {
+  QuotesProvider,
+  QuoteViewProvider,
+} from "@/components/workspace/decision/use-quotes";
 import { PassageRow } from "@/components/workspace/transcript/passage-row";
 import {
   InDecisionBadge,
@@ -382,7 +388,13 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
     );
     await waitFor(() => expect(flush).toHaveBeenCalled());
     expect(h.addQuote).not.toHaveBeenCalled();
-    expect(await screen.findByText(QUOTE_ADD_UNSAVED)).toBeInTheDocument();
+    // Shown by the button, and announced once (only at the button that was pressed).
+    expect(await screen.findAllByText(QUOTE_ADD_UNSAVED)).toHaveLength(2);
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter((el) => el.textContent === QUOTE_ADD_UNSAVED)
+    ).toHaveLength(1);
   });
 
   it("shares one provider with the transcript, so a press in one is pending in the other", async () => {
@@ -490,6 +502,35 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
     expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
   });
 
+  it("is not offered for a passage the loaded transcript no longer has (merged away)", async () => {
+    workspaceDays = [{ id: JOB, segments: [{ id: SEG_B }] }];
+    render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalled());
+    await screen.findByRole("button", { name: /^Play from/ });
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
+    workspaceDays = [{ id: JOB }];
+  });
+
+  it("View in the toast goes to the decision and lets Ask get out of the way", async () => {
+    const user = userEvent.setup();
+    const onView = vi.fn();
+    h.addQuote.mockResolvedValue(withQuotes(completeDocument(), quoteOf()));
+    render(
+      <QuotesProvider hearingId="hearing-1">
+        <QuoteViewProvider value={onView}>{sources()}</QuoteViewProvider>
+      </QuotesProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    act(() => toasts()[0].action?.onClick?.({} as never));
+    expect(h.push).toHaveBeenCalled();
+    expect(onView).toHaveBeenCalledTimes(1);
+  });
+
   it("is not there where a quote can't be made (no quotes provider)", () => {
     render(sources());
     expect(screen.getByRole("button", { name: /^Play from/ })).toBeTruthy();
@@ -567,7 +608,7 @@ describe("a quote that could not be made", () => {
     });
     await user.click(button);
     const row = button.closest("[data-slot='passage-row']") as HTMLElement;
-    await within(row).findByText("The quote couldn't be added. Try again.");
+    await within(row).findAllByText("The quote couldn't be added. Try again.");
     expect(button).not.toHaveAttribute("aria-pressed");
     expect(button.getAttribute("aria-describedby")).toBeTruthy();
     expect(toasts()).toHaveLength(0);
@@ -592,7 +633,7 @@ describe("a quote that could not be made", () => {
     await user.click(
       await screen.findByRole("button", { name: /^Quote passage at 13:49/ })
     );
-    await screen.findByText(
+    await screen.findAllByText(
       "This decision has no dictated section to quote into."
     );
   });
@@ -607,7 +648,7 @@ describe("a quote that could not be made", () => {
     await user.click(
       await screen.findByRole("button", { name: /^Quoted passage at 13:49/ })
     );
-    await screen.findByText("The quote couldn't be taken out. Try again.");
+    await screen.findAllByText("The quote couldn't be taken out. Try again.");
     expect(buttonA()).not.toHaveAttribute("aria-pressed");
   });
 });

@@ -2,6 +2,10 @@
 
 import { ArrowRight, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  type QuotesValue,
+  useQuotes,
+} from "@/components/workspace/decision/use-quotes";
 import { QuoteButton } from "@/components/workspace/transcript/quote-button";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import type { AskSource } from "@/lib/ask/answer";
@@ -31,6 +35,7 @@ export function AskSources({
   // two say the same and stay in step. It draws nothing where a quote can't be made (no quotes
   // provider: outside a hearing workspace, no template, no Decision tab).
   const days = useWorkspace()?.hearing?.days ?? [];
+  const quotes = useQuotes();
   return (
     <div className="mt-4">
       <h4 className="text-sm font-semibold">
@@ -96,7 +101,7 @@ export function AskSources({
                   Go to passage
                 </Button>
                 {/* Only a passage of a recording the hearing still has: a deleted one can't be quoted. */}
-                {days.some((day) => day.id === source.dayId) ? (
+                {quotable(days, source, quotes) ? (
                   <QuoteButton
                     jobId={source.dayId}
                     segmentId={source.segmentId}
@@ -122,4 +127,23 @@ function dayLabelOf(
   if (!severalDays) return undefined;
   const day = days.find((d) => d.id === dayId);
   return day ? dayName(day) : undefined;
+}
+
+/**
+ * Quote is offered on a source of a recording the hearing still has, and, once that recording's
+ * transcript is loaded, of a passage it still has (one merged away can't be quoted). A passage
+ * already quoted keeps its button, so the quote can be taken out.
+ */
+function quotable(
+  days: readonly { id: string; segments?: readonly { id: string }[] }[],
+  source: AskSource,
+  quotes: QuotesValue | null
+): boolean {
+  const day = days.find((d) => d.id === source.dayId);
+  if (!day) return false;
+  if (quotes?.isQuoted(source.dayId, source.segmentId)) return true;
+  const segments = day.segments ?? [];
+  return (
+    segments.length === 0 || segments.some((s) => s.id === source.segmentId)
+  );
 }

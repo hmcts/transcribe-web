@@ -58,6 +58,10 @@ export interface QuoteRequest {
   segmentId: string;
   /** How the time is said in toasts: "13:49", or "day 2, 13:49" (`quoteTimeLabel`). */
   timeLabel: string;
+  /** The button pressed: only it announces a failure (the same passage can show in several places). */
+  origin?: string;
+  /** Run after the toast's View has gone to the Decision tab (Ask on a narrow screen gets out of the way). */
+  onView?: () => void;
 }
 
 export interface QuotesValue {
@@ -73,6 +77,8 @@ export interface QuotesValue {
   toggle: (request: QuoteRequest) => Promise<void>;
   /** The failure of the last press on this passage, in words; null when none. */
   failureOf: (jobId: string, segmentId: string) => string | null;
+  /** The button whose press failed (it alone announces it); null when none or not said. */
+  failureOriginOf: (jobId: string, segmentId: string) => string | null;
   /** A call for this passage is out. */
   pendingOf: (jobId: string, segmentId: string) => boolean;
 }
@@ -160,7 +166,9 @@ function OwnQuotesProvider({
   const latestDocument = sharedLoad ? sharedLoad.latest : undefined;
   const { apply, refresh } = load;
   const document: DecisionDocument | null = load.document;
-  const [failures, setFailures] = useState<Record<string, string>>({});
+  const [failures, setFailures] = useState<
+    Record<string, { words: string; origin: string | null }>
+  >({});
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const pendingRef = useRef<Set<string>>(new Set());
   const documentRef = useRef(document);
@@ -174,19 +182,23 @@ function OwnQuotesProvider({
   const quotes = document?.quotes ?? NO_QUOTES;
   const offered = document !== null && target !== null;
 
-  const setFailure = useCallback((key: string, words: string | null) => {
-    setFailures((all) => {
-      if (words === null) {
-        if (!(key in all)) return all;
-        const { [key]: _gone, ...rest } = all;
-        return rest;
-      }
-      return { ...all, [key]: words };
-    });
-  }, []);
+  const setFailure = useCallback(
+    (key: string, words: string | null, origin: string | null = null) => {
+      setFailures((all) => {
+        if (words === null) {
+          if (!(key in all)) return all;
+          const { [key]: _gone, ...rest } = all;
+          return rest;
+        }
+        return { ...all, [key]: { words, origin } };
+      });
+    },
+    []
+  );
 
   const toggle = useCallback(
-    async ({ jobId, segmentId, timeLabel }: QuoteRequest) => {
+    async ({ jobId, segmentId, timeLabel, origin, onView }: QuoteRequest) => {
+      const from = origin ?? null;
       const key = passageKey(jobId, segmentId);
       const current = documentRef.current;
       // One call per passage at a time; an issued decision takes no change (the button says why).
@@ -203,33 +215,31 @@ function OwnQuotesProvider({
         // turns it round.
         const adding = !findQuote(current.quotes, jobId, segmentId);
         if (flushWaiting && !(await flushWaiting())) {
-          setFailure(key, adding ? QUOTE_ADD_UNSAVED : QUOTE_REMOVE_UNSAVED);
+          setFailure(
+            key,
+            adding ? QUOTE_ADD_UNSAVED : QUOTE_REMOVE_UNSAVED,
+            from
+          );
           return;
         }
         const now = latestDocument?.() ?? documentRef.current ?? current;
         if (now.state === "issued") {
-          setFailure(key, QUOTE_ISSUED);
+          setFailure(key, QUOTE_ISSUED, from);
           return;
         }
         const existing = findQuote(now.quotes, jobId, segmentId);
         // Already as asked (the save, or another place, did it meanwhile): nothing to send.
         if (adding === Boolean(existing)) return;
-        // Answers can arrive out of order: one older than what the page holds is not taken.
-        const take = (next: DecisionDocument) => {
-          const held = latestDocument?.() ?? documentRef.current;
-          if (held && (next.version ?? -1) < (held.version ?? -1)) return;
-          apply(next);
-        };
         if (existing) {
           const next = await removeQuote(hearingId, existing.id);
-          take(next);
+          apply(next);
           toast(unquotedMessage(timeLabel));
         } else {
           const next = await addQuote(hearingId, {
             job_id: jobId,
             segment_id: segmentId,
           });
-          take(next);
+          apply(next);
           const made = findQuote(next.quotes, jobId, segmentId);
           const section =
             (made ? next.blocks[made.section_tag]?.label : undefined) ??
@@ -240,7 +250,10 @@ function OwnQuotesProvider({
             {
               action: {
                 label: "View",
-                onClick: () => router.push(tabHref(hearingId, "decision")),
+                onClick: () => {
+                  router.push(tabHref(hearingId, "decision"));
+                  onView?.();
+                },
               },
             }
           );
@@ -248,7 +261,8 @@ function OwnQuotesProvider({
       } catch (caught) {
         setFailure(
           key,
-          failureWords(caught, !findQuote(current.quotes, jobId, segmentId))
+          failureWords(caught, !findQuote(current.quotes, jobId, segmentId)),
+          from
         );
         // A refusal that says the decision is not as the page held it carries it as it is now.
         if (caught instanceof DecisionError && caught.document) {
@@ -284,7 +298,9 @@ function OwnQuotesProvider({
       isQuoted: (jobId, segmentId) => isQuoted(quotes, jobId, segmentId),
       toggle,
       failureOf: (jobId, segmentId) =>
-        failures[passageKey(jobId, segmentId)] ?? null,
+        failures[passageKey(jobId, segmentId)]?.words ?? null,
+      failureOriginOf: (jobId, segmentId) =>
+        failures[passageKey(jobId, segmentId)]?.origin ?? null,
       pendingOf: (jobId, segmentId) =>
         pending.has(passageKey(jobId, segmentId)),
     }),
@@ -296,4 +312,16 @@ function OwnQuotesProvider({
       {children}
     </QuotesContext.Provider>
   );
+}
+
+/**
+ * What "View" in a quote's toast does after it has gone to the Decision tab, where the button sits:
+ * the Ask sheet on a narrow screen gets out of the way (DIAAT-545).
+ */
+const QuoteViewContext = createContext<(() => void) | null>(null);
+
+export const QuoteViewProvider = QuoteViewContext.Provider;
+
+export function useQuoteView(): (() => void) | null {
+  return useContext(QuoteViewContext);
 }

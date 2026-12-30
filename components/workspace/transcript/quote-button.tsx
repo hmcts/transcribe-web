@@ -4,7 +4,10 @@ import { Check, Quote as QuoteIcon } from "lucide-react";
 import { useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useQuotes } from "@/components/workspace/decision/use-quotes";
+import {
+  useQuotes,
+  useQuoteView,
+} from "@/components/workspace/decision/use-quotes";
 import { QUOTE_ISSUED, quoteTimeLabel } from "@/lib/decision/quotes";
 import { isSegmentId } from "@/lib/recording/segment-id";
 
@@ -41,6 +44,7 @@ export function QuoteButton({
   dayLabel?: string;
 }) {
   const quotes = useQuotes();
+  const onView = useQuoteView() ?? undefined;
   const reasonId = useId();
   const failureId = useId();
   if (!quotes?.offered || !isSegmentId(segmentId)) return null;
@@ -64,7 +68,13 @@ export function QuoteButton({
         data-slot="quote-button"
         className="min-h-6 gap-1 px-2"
         onClick={() => {
-          void quotes.toggle({ jobId, segmentId, timeLabel });
+          void quotes.toggle({
+            jobId,
+            segmentId,
+            timeLabel,
+            origin: failureId,
+            onView,
+          });
         }}
       >
         {quoted ? (
@@ -81,9 +91,9 @@ export function QuoteButton({
           {QUOTE_ISSUED}
         </span>
       ) : null}
-      {/* The failure stays until the next press: a persistent status, not a toast (D24). */}
+      {/* The failure stays until the next press: a persistent status, not a toast (D24). It shows at
+          every copy of the passage's button, and is announced only at the one that was pressed. */}
       <span
-        role="status"
         id={failureId}
         className={
           failure
@@ -92,6 +102,11 @@ export function QuoteButton({
         }
       >
         {failure}
+      </span>
+      <span role="status" className="sr-only">
+        {failure && quotes.failureOriginOf(jobId, segmentId) === failureId
+          ? failure
+          : ""}
       </span>
     </>
   );
