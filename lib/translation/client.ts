@@ -187,8 +187,8 @@ export class TranslationClient {
         message.state === "listening" &&
         this.paused
       ) {
-        if (!this.userPaused) this.setPaused(false);
-        return;
+        if (this.userPaused) return;
+        this.setPaused(false);
       }
       this.dispatch({
         type: "server",

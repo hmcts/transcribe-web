@@ -1,7 +1,14 @@
 "use client";
 
 import { Loader2, Mic } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { TranslationKey } from "@/components/translation/translation-notices";
 import { Button } from "@/components/ui/button";
 import { FOCUS_RING } from "@/components/ui/focus";
@@ -38,10 +45,13 @@ export function SetupPanel({
   const [result, setResult] = useState<LanguagesResult | null>(null);
   const [code, setCode] = useState(initialLanguage);
   const [problem, setProblem] = useState(false);
+  const request = useRef(0);
 
   const load = useCallback(async () => {
+    const current = ++request.current;
     setResult(null);
     const next = await fetchTranslationLanguages();
+    if (current !== request.current) return;
     setResult(next);
     if (!next.ok && next.switchedOff) onSwitchedOff();
   }, [onSwitchedOff]);
@@ -49,6 +59,9 @@ export function SetupPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount
   useEffect(() => {
     void load();
+    return () => {
+      request.current++;
+    };
   }, []);
 
   const languages = result?.ok ? result.languages : [];

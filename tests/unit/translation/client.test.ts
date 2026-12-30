@@ -137,6 +137,15 @@ describe("TranslationClient", () => {
     expect(t.state().phase).toBe("live");
   });
 
+  it("clears an earlier warning when the service pauses and then listens again", async () => {
+    const t = setup();
+    await live(t);
+    t.last().receive({ type: "status", state: "no_audio" });
+    t.last().receive({ type: "status", state: "paused" });
+    t.last().receive({ type: "status", state: "listening" });
+    expect(t.state()).toMatchObject({ phase: "live", status: "listening" });
+  });
+
   it("stays paused if the service says listening while the user has paused", async () => {
     const t = setup();
     await live(t);

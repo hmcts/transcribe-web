@@ -25,6 +25,7 @@ vi.mock("@/lib/translation/api", async (importOriginal) => ({
 }));
 
 import { TranslationPage } from "@/components/translation/translation-page";
+import { fetchTranslationLanguages } from "@/lib/translation/api";
 
 beforeEach(() => {
   flags.enabled = true;
@@ -70,6 +71,23 @@ describe("TranslationPage gating", () => {
     render(<TranslationPage deps={fakeDeps().deps} />);
     expect(await screen.findByTestId("translation-switched-off")).toBeTruthy();
     expect(flags.reload).toHaveBeenCalled();
+  });
+
+  it("ignores a languages refusal that arrives after the setup screen has gone", async () => {
+    let answer: (value: { ok: false; switchedOff: boolean }) => void = () =>
+      undefined;
+    vi.mocked(fetchTranslationLanguages).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    const deps = fakeDeps().deps;
+    const view = render(<TranslationPage deps={deps} />);
+    flags.enabled = false;
+    view.rerender(<TranslationPage deps={deps} />);
+    flags.enabled = true;
+    view.rerender(<TranslationPage deps={deps} />);
+    await act(async () => answer({ ok: false, switchedOff: true }));
+    expect(screen.queryByTestId("translation-switched-off")).toBeNull();
+    expect(flags.reload).not.toHaveBeenCalled();
   });
 
   it("shows the unavailable banner with a retry when the languages cannot be read", async () => {
