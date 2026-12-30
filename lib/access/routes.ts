@@ -48,6 +48,11 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
     anyOf: ["dictation.use", "recording.own"],
     staysAfterSwitch: true,
   },
+  {
+    prefix: "/translation",
+    anyOf: ["translation.use"],
+    staysAfterSwitch: true,
+  },
   // The hearing workspace is a page about one item: it never carries over a
   // switch, so no `staysAfterSwitch`.
   { prefix: "/hearing", anyOf: ["recording.own", "dictation.use"] },

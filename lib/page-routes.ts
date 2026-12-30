@@ -59,6 +59,7 @@ export const PAGE_ROUTES: readonly string[] = [
   "/request-access",
   "/signed-out",
   "/today",
+  "/translation",
   "/upload",
   "/your-details",
 ];

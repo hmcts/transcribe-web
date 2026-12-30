@@ -44,6 +44,7 @@ export const PERMISSIONS = [
   "system.settings",
   "security.alert_test",
   "feedback.read",
+  "translation.use",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

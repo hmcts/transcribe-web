@@ -3,6 +3,7 @@
 import {
   FileAudio,
   HelpCircle,
+  Languages,
   Menu,
   MessageSquareWarning,
   Mic,
@@ -33,11 +34,15 @@ import {
   isHearingRecordingsPathActive,
   isPathActive,
 } from "@/lib/navigation";
+import { ROUTES } from "@/lib/routes";
 import cn from "@/lib/utils";
 import { useAccess } from "@/providers/access";
 import { useFeedback } from "@/providers/feedback";
 import { useJurisdiction } from "@/providers/jurisdiction";
-import { useDictationEnabled } from "@/providers/runtime-flags";
+import {
+  useDictationEnabled,
+  useRedesignFlag,
+} from "@/providers/runtime-flags";
 import { useTranscripts } from "@/providers/transcripts";
 
 export default function LegacyHeader() {
@@ -79,6 +84,10 @@ export default function LegacyHeader() {
   const isDecisionsActive =
     isPathActive(pathname, DECISIONS_HREF) || isDictationPathActive(pathname);
   const isHearingRecordingsActive = isHearingRecordingsPathActive(pathname);
+  const liveTranslation = useRedesignFlag("live_translation");
+  const showTranslation =
+    !hideNavLinks && liveTranslation && can("translation.use");
+  const isTranslationActive = isPathActive(pathname, ROUTES.translation);
 
   const handleHomeClick = useCallback(() => {
     const hasQueryParams = (searchParams?.toString().length ?? 0) > 0;
@@ -170,6 +179,19 @@ export default function LegacyHeader() {
             >
               <FileAudio className="mr-1 size-5" />
               <span className="text-base">{recordingsLabel}</span>
+            </Link>
+          )}
+          {showTranslation && (
+            <Link
+              href={ROUTES.translation}
+              className={cn(
+                "flex h-10 items-center justify-center gap-1 rounded-md px-3 text-foreground transition-colors duration-100 hover:bg-foreground/5",
+                isTranslationActive && "bg-foreground/5"
+              )}
+              aria-current={isTranslationActive ? "page" : undefined}
+            >
+              <Languages className="mr-1 size-5" aria-hidden="true" />
+              <span className="text-base">Live translation</span>
             </Link>
           )}
           {showYourDetails && (
@@ -290,6 +312,21 @@ export default function LegacyHeader() {
                   >
                     <FileAudio className="size-4" />
                     {recordingsLabel}
+                  </Link>
+                </SheetClose>
+              )}
+              {showTranslation && (
+                <SheetClose asChild>
+                  <Link
+                    href={ROUTES.translation}
+                    aria-current={isTranslationActive ? "page" : undefined}
+                    className={cn(
+                      "inline-flex h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-foreground/5 hover:text-accent-foreground",
+                      isTranslationActive && "bg-foreground/5"
+                    )}
+                  >
+                    <Languages className="size-4" aria-hidden="true" />
+                    Live translation
                   </Link>
                 </SheetClose>
               )}

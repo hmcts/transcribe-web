@@ -14,6 +14,7 @@ import {
   DICTATION_DISABLED,
   FEEDBACK_REPORTS_DISABLED,
   HEARING_ASSISTANT_DISABLED,
+  TRANSLATION_DISABLED,
   watchRefusals,
 } from "@/lib/access/refusals";
 import { isDictationEnabled } from "@/lib/environment";
@@ -257,7 +258,8 @@ export function RuntimeFlagsProvider({
       if (
         code !== DICTATION_DISABLED &&
         code !== FEEDBACK_REPORTS_DISABLED &&
-        code !== HEARING_ASSISTANT_DISABLED
+        code !== HEARING_ASSISTANT_DISABLED &&
+        code !== TRANSLATION_DISABLED
       ) {
         return;
       }
@@ -411,6 +413,14 @@ export function useTranscriptExport(): boolean {
  */
 export function useHearingAssistant(): boolean {
   return useRuntimeFlags().hearingAssistant;
+}
+
+/**
+ * Whether live translation is switched on (`live_translation`, Admin > Feature flags): the API's value,
+ * else `NEXT_PUBLIC_LIVE_TRANSLATION`, else off. The header reads the same through `useRedesignFlag`.
+ */
+export function useLiveTranslation(): boolean {
+  return useRuntimeFlag("live_translation");
 }
 
 /** Whether the redesigned Templates pages in Admin are shown (DIAAT-563, D18). Off until read. */

@@ -247,6 +247,13 @@ export const A11Y_ROUTES: readonly A11yRoute[] = [
     seed: "decision-draft",
   },
   { route: "/upload", persona: "judge-iac", status: "ratchet" },
+  // Live translation's setup state (DIAAT-577): the dev mock API has `live_translation` on.
+  {
+    route: "/translation",
+    persona: "judge-iac",
+    status: "strict",
+    stays: true,
+  },
   { route: "/your-details", persona: "judge-iac", status: "ratchet" },
 ];
 

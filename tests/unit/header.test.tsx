@@ -749,3 +749,41 @@ describe("Header: the count beside Manage (redesign_shell on)", () => {
     expect(mockFetchPendingRequests).not.toHaveBeenCalled();
   });
 });
+
+describe("Header: Live translation (DIAAT-577)", () => {
+  const translator: MeResponse = {
+    ...ME.judge,
+    permissions: [...ME.judge.permissions, "translation.use"],
+  };
+
+  afterEach(() => {
+    for (const key of Object.keys(flagOverrides)) delete flagOverrides[key];
+    mockPersona = ME.judge;
+    mockPathname = "/";
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["the live header", false],
+    ["the redesigned header", true],
+  ])("links to /translation in %s with the flag on and translation.use", (_, redesign) => {
+    if (redesign) vi.stubEnv("NEXT_PUBLIC_REDESIGN", "true");
+    flagOverrides.live_translation = true;
+    mockPersona = translator;
+    mockPathname = "/translation";
+    render(<Header />);
+    const links = screen.getAllByRole("link", { name: "Live translation" });
+    expect(links[0].getAttribute("href")).toBe("/translation");
+    expect(links[0].getAttribute("aria-current")).toBe("page");
+  });
+
+  it.each([
+    ["the flag is off", false, translator],
+    ["the role lacks translation.use", true, ME.judge],
+  ])("has no link when %s", (_, flag, persona) => {
+    flagOverrides.live_translation = flag;
+    mockPersona = persona;
+    render(<Header />);
+    expect(screen.queryByRole("link", { name: "Live translation" })).toBeNull();
+  });
+});

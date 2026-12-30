@@ -40,6 +40,7 @@ export function useShellNav(): {
     redesign_today: useRedesignFlag("redesign_today"),
     redesign_hearings: useRedesignFlag("redesign_hearings"),
     redesign_manage: useRedesignFlag("redesign_manage"),
+    live_translation: useRedesignFlag("live_translation"),
   } as Record<string, boolean>;
   const flag = (name: string) => named[name] ?? false;
 
