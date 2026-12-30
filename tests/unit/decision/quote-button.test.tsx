@@ -20,6 +20,13 @@ vi.mock("@/lib/decision/api", () => ({
   removeQuote: h.removeQuote,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
+// Ask offers Quote only on a recording the hearing still has.
+vi.mock("@/components/workspace/workspace-context", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/workspace/workspace-context")
+  >()),
+  useWorkspace: () => ({ hearing: { days: [{ id: "job-day-1" }] } }),
+}));
 
 import { AskSources } from "@/components/ask/ask-sources";
 import {
@@ -406,6 +413,81 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
         name: "Quoted passage at 13:49 in the decision",
       })
     ).toHaveLength(2);
+  });
+
+  it("turning the provider on never remounts what it holds (a recording goes on)", () => {
+    const mounted = vi.fn();
+    function Recording() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return null;
+    }
+    const { rerender } = render(
+      <QuotesProvider hearingId="hearing-1" enabled={false}>
+        <Recording />
+      </QuotesProvider>
+    );
+    rerender(
+      <QuotesProvider hearingId="hearing-1" enabled>
+        <Recording />
+      </QuotesProvider>
+    );
+    expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the action chosen at the press: a passage quoted meanwhile is not taken out", async () => {
+    const user = userEvent.setup();
+    let saved: (done: boolean) => void = () => undefined;
+    const flush = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          saved = resolve;
+        })
+    );
+    let applyShared: (doc: DecisionDocument) => void = () => undefined;
+    function DecisionTabOpen() {
+      const state = useDecisionState();
+      applyShared = state?.load.apply ?? applyShared;
+      useEffect(() => {
+        state?.registerFlush(flush);
+        return () => state?.registerFlush(null);
+      }, [state?.registerFlush]);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <DecisionTabOpen />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    // The save lands, and with it a decision where the passage is quoted already.
+    act(() => applyShared(withQuotes(completeDocument(), quoteOf())));
+    await act(async () => saved(true));
+    expect(h.removeQuote).not.toHaveBeenCalled();
+    expect(h.addQuote).not.toHaveBeenCalled();
+  });
+
+  it("is not there for a recording the hearing no longer has", async () => {
+    render(
+      <QuotesProvider hearingId="hearing-1">
+        <AskSources
+          sources={[{ ...source, dayId: "deleted-day" }]}
+          severalDays={false}
+          noteWordsToCheck={false}
+          shownPlace={null}
+          onShowPassage={vi.fn()}
+        />
+      </QuotesProvider>
+    );
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: /^Play from/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
   });
 
   it("is not there where a quote can't be made (no quotes provider)", () => {

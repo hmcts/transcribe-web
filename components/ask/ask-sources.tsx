@@ -95,12 +95,15 @@ export function AskSources({
                   <ArrowRight aria-hidden="true" className="size-3.5" />
                   Go to passage
                 </Button>
-                <QuoteButton
-                  jobId={source.dayId}
-                  segmentId={source.segmentId}
-                  time={source.startTime}
-                  dayLabel={dayLabelOf(days, source.dayId, severalDays)}
-                />
+                {/* Only a passage of a recording the hearing still has: a deleted one can't be quoted. */}
+                {days.some((day) => day.id === source.dayId) ? (
+                  <QuoteButton
+                    jobId={source.dayId}
+                    segmentId={source.segmentId}
+                    time={source.startTime}
+                    dayLabel={dayLabelOf(days, source.dayId, severalDays)}
+                  />
+                ) : null}
               </div>
             </li>
           );

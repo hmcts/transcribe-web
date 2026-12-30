@@ -102,18 +102,27 @@ function failureWords(error: unknown, adding: boolean): string {
  */
 export function QuotesProvider({
   hearingId,
+  enabled = true,
   children,
 }: {
   hearingId: string;
+  /**
+   * Off: no quotes are offered and nothing is read, but the provider stays where it is in the tree,
+   * so turning it on (a template is pinned while the judge records) never remounts what it holds.
+   */
+  enabled?: boolean;
   children: ReactNode;
 }) {
   // One provider per hearing: the workspace's (around the tabs and Ask) is used by the Transcript
-  // tab's too, so a press in one place is pending, and failed, in the other (DIAAT-545).
+  // tab's too, so a press in one place is pending, and failed, in the other (DIAAT-545). The tree
+  // is the same either way: an inner one for the same hearing hands on the outer one's quotes.
   const outer = useContext(QuotesHearing);
-  if (outer === hearingId) return <>{children}</>;
+  const own = enabled && outer !== hearingId;
   return (
-    <QuotesHearing.Provider value={hearingId}>
-      <OwnQuotesProvider hearingId={hearingId}>{children}</OwnQuotesProvider>
+    <QuotesHearing.Provider value={enabled ? hearingId : outer}>
+      <OwnQuotesProvider hearingId={hearingId} enabled={own} off={!enabled}>
+        {children}
+      </OwnQuotesProvider>
     </QuotesHearing.Provider>
   );
 }
@@ -123,17 +132,25 @@ const QuotesHearing = createContext<string | null>(null);
 
 function OwnQuotesProvider({
   hearingId,
+  enabled,
+  off,
   children,
 }: {
   hearingId: string;
+  /** This provider offers its own quotes (else it hands on the enclosing one's). */
+  enabled: boolean;
+  /** Quotes are off here: nothing is offered, whatever encloses it. */
+  off: boolean;
   children: ReactNode;
 }) {
+  const inherited = useContext(QuotesContext);
   const router = useRouter();
   const shared = useDecisionState();
-  const sharedLoad = shared?.hearingId === hearingId ? shared.load : null;
+  const sharedLoad =
+    enabled && shared?.hearingId === hearingId ? shared.load : null;
   const source = useMemo<DecisionSource | null>(
-    () => (sharedLoad ? null : { kind: "hearing", hearingId }),
-    [sharedLoad, hearingId]
+    () => (enabled && !sharedLoad ? { kind: "hearing", hearingId } : null),
+    [enabled, sharedLoad, hearingId]
   );
   // `null` asks for nothing: with the workspace's copy there is no second read.
   const ownLoad = useDecision(source);
@@ -182,9 +199,11 @@ function OwnQuotesProvider({
         // What the judge has typed in the Decision tab is saved first (it can be open beside Ask):
         // the server puts the quote into the text as it then is, and a save still waiting would
         // otherwise write over it. With no Decision tab on the page there is nothing to save.
-        const before = findQuote(current.quotes, jobId, segmentId);
+        // The press asked for one thing (add, or take out), chosen now: what happens meanwhile never
+        // turns it round.
+        const adding = !findQuote(current.quotes, jobId, segmentId);
         if (flushWaiting && !(await flushWaiting())) {
-          setFailure(key, before ? QUOTE_REMOVE_UNSAVED : QUOTE_ADD_UNSAVED);
+          setFailure(key, adding ? QUOTE_ADD_UNSAVED : QUOTE_REMOVE_UNSAVED);
           return;
         }
         const now = latestDocument?.() ?? documentRef.current ?? current;
@@ -193,16 +212,24 @@ function OwnQuotesProvider({
           return;
         }
         const existing = findQuote(now.quotes, jobId, segmentId);
+        // Already as asked (the save, or another place, did it meanwhile): nothing to send.
+        if (adding === Boolean(existing)) return;
+        // Answers can arrive out of order: one older than what the page holds is not taken.
+        const take = (next: DecisionDocument) => {
+          const held = latestDocument?.() ?? documentRef.current;
+          if (held && (next.version ?? -1) < (held.version ?? -1)) return;
+          apply(next);
+        };
         if (existing) {
           const next = await removeQuote(hearingId, existing.id);
-          apply(next);
+          take(next);
           toast(unquotedMessage(timeLabel));
         } else {
           const next = await addQuote(hearingId, {
             job_id: jobId,
             segment_id: segmentId,
           });
-          apply(next);
+          take(next);
           const made = findQuote(next.quotes, jobId, segmentId);
           const section =
             (made ? next.blocks[made.section_tag]?.label : undefined) ??
@@ -219,12 +246,10 @@ function OwnQuotesProvider({
           );
         }
       } catch (caught) {
-        const quoted = findQuote(
-          (latestDocument?.() ?? documentRef.current ?? current).quotes,
-          jobId,
-          segmentId
+        setFailure(
+          key,
+          failureWords(caught, !findQuote(current.quotes, jobId, segmentId))
         );
-        setFailure(key, failureWords(caught, !quoted));
         // A refusal that says the decision is not as the page held it carries it as it is now.
         if (caught instanceof DecisionError && caught.document) {
           apply(caught.document);
@@ -267,6 +292,8 @@ function OwnQuotesProvider({
   );
 
   return (
-    <QuotesContext.Provider value={value}>{children}</QuotesContext.Provider>
+    <QuotesContext.Provider value={off ? null : enabled ? value : inherited}>
+      {children}
+    </QuotesContext.Provider>
   );
 }

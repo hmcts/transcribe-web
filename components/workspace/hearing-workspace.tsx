@@ -448,6 +448,10 @@ function QuotesScope({
   hearingId: string;
   children: ReactNode;
 }) {
-  if (!on) return children;
-  return <QuotesProvider hearingId={hearingId}>{children}</QuotesProvider>;
+  // Always mounted, so turning quotes on (a template pinned while recording) never remounts the workspace.
+  return (
+    <QuotesProvider hearingId={hearingId} enabled={on}>
+      {children}
+    </QuotesProvider>
+  );
 }
