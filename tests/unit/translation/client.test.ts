@@ -356,6 +356,27 @@ describe("TranslationClient", () => {
     expect(t.actions).toHaveLength(before);
   });
 
+  it.each([
+    ["dispose", (client: TranslationClient) => client.dispose()],
+    ["End", (client: TranslationClient) => client.end()],
+  ])("aborts a microphone still starting on %s", async (_name, stop) => {
+    let signal: AbortSignal | undefined;
+    const t = setup({
+      startAudio: vi.fn((_onFrame, s?: AbortSignal) => {
+        signal = s;
+        return new Promise<never>((_resolve, reject) =>
+          s?.addEventListener("abort", () => reject(s.reason))
+        );
+      }),
+    });
+    const starting = t.client.start(ALBANIAN);
+    stop(t.client);
+    await starting;
+    expect(signal?.aborted).toBe(true);
+    expect(t.state().phase).not.toBe("failed");
+    expect(t.deps.createSession).not.toHaveBeenCalled();
+  });
+
   it("stops a microphone that opens after dispose", async () => {
     let resolve: (value: { stop: () => void }) => void = () => undefined;
     const stop = vi.fn();

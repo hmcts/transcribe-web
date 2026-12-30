@@ -176,6 +176,22 @@ describe("startAudioCapture", () => {
     expect(error.kind).toBe(kind);
   });
 
+  it("releases the microphone at once when aborted while the worklet is loading", async () => {
+    const audio = stubAudio({ getUserMedia: async () => undefined });
+    audio.context.audioWorklet.addModule.mockReturnValue(
+      new Promise(() => undefined)
+    );
+    const controller = new AbortController();
+    const started = startAudioCapture(() => undefined, controller.signal);
+    await vi.waitFor(() =>
+      expect(audio.context.audioWorklet.addModule).toHaveBeenCalled()
+    );
+    controller.abort();
+    await expect(started).rejects.toBeDefined();
+    expect(audio.track.stop).toHaveBeenCalled();
+    expect(audio.context.close).toHaveBeenCalled();
+  });
+
   it("stops the microphone when the worklet cannot load", async () => {
     const audio = stubAudio({ getUserMedia: async () => undefined });
     audio.context.audioWorklet.addModule.mockRejectedValue(

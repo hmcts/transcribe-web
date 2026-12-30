@@ -27,13 +27,28 @@ function microphoneError(error: unknown): MicrophoneError {
   );
 }
 
+// Rejects as soon as the signal aborts, so a step that never settles can't
+// hold the microphone open after the session has gone.
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /**
  * Opens the microphone and streams it, through the PCM worklet, as 16 kHz
  * 16-bit mono frames of about 100 ms. Each frame is handed to `onFrame` as an
  * ArrayBuffer ready to send.
  */
 export async function startAudioCapture(
-  onFrame: (frame: ArrayBuffer) => void
+  onFrame: (frame: ArrayBuffer) => void,
+  signal?: AbortSignal
 ): Promise<AudioCapture> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new MicrophoneError(
@@ -41,16 +56,18 @@ export async function startAudioCapture(
       "This browser has no microphone access"
     );
   }
+  signal?.throwIfAborted();
+  const request = navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+    stream = await request;
   } catch (error) {
     throw microphoneError(error);
   }
@@ -61,8 +78,9 @@ export async function startAudioCapture(
 
   let context: AudioContext | undefined;
   try {
+    signal?.throwIfAborted();
     context = new AudioContext();
-    await context.audioWorklet.addModule(PCM_WORKLET_URL);
+    await abortable(context.audioWorklet.addModule(PCM_WORKLET_URL), signal);
     const source = context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(context, PCM_PROCESSOR, {
       numberOfInputs: 1,
@@ -74,7 +92,9 @@ export async function startAudioCapture(
       if (event.data instanceof ArrayBuffer) onFrame(event.data);
     };
     source.connect(node);
-    if (context.state === "suspended") await context.resume();
+    if (context.state === "suspended") {
+      await abortable(context.resume(), signal);
+    }
 
     const audio = context;
     return {

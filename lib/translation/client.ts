@@ -24,7 +24,10 @@ export interface SocketLike {
 export interface TranslationClientDeps {
   createSession: (language: string) => Promise<TranslationSession>;
   openSocket: (url: string, protocols: string[]) => SocketLike;
-  startAudio: (onFrame: (frame: ArrayBuffer) => void) => Promise<AudioCapture>;
+  startAudio: (
+    onFrame: (frame: ArrayBuffer) => void,
+    signal?: AbortSignal
+  ) => Promise<AudioCapture>;
   socketUrl: (websocketPath: string) => string;
   now?: () => number;
   onSwitchedOff?: () => void;
@@ -45,6 +48,7 @@ export const MAX_BUFFERED_BYTES = 64000;
 export class TranslationClient {
   private socket: SocketLike | undefined;
   private audio: AudioCapture | undefined;
+  private audioStarting: AbortController | undefined;
   private paused = false;
   private userPaused = false;
   private stopped = true;
@@ -75,9 +79,13 @@ export class TranslationClient {
 
     let audio: AudioCapture;
     try {
-      audio = await this.deps.startAudio((frame) => this.sendFrame(frame));
+      this.audioStarting = new AbortController();
+      audio = await this.deps.startAudio(
+        (frame) => this.sendFrame(frame),
+        this.audioStarting.signal
+      );
     } catch (error) {
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || this.stopped) return;
       const kind = (error as { kind?: unknown } | null)?.kind;
       this.fail(
         kind === "microphone_blocked" || kind === "no_microphone"
@@ -90,6 +98,7 @@ export class TranslationClient {
       audio.stop();
       return;
     }
+    this.audioStarting = undefined;
     this.audio = audio;
     await this.connect(generation, language.code);
   }
@@ -257,6 +266,8 @@ export class TranslationClient {
   }
 
   private stopAudio(): void {
+    this.audioStarting?.abort();
+    this.audioStarting = undefined;
     this.audio?.stop();
     this.audio = undefined;
   }
