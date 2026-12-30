@@ -2,9 +2,12 @@
 
 import { ArrowRight, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { QuoteButton } from "@/components/workspace/transcript/quote-button";
+import { useWorkspace } from "@/components/workspace/workspace-context";
 import type { AskSource } from "@/lib/ask/answer";
 import { whenSaid } from "@/lib/ask/citations";
 import { CHECK_WORDS, WORDS_TO_CHECK } from "@/lib/ask/copy";
+import { dayName } from "@/lib/recording/recording-label";
 import { colorForSpeaker } from "@/lib/recording/speaker-color";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +27,10 @@ export function AskSources({
   onShowPassage,
 }: AskSourcesProps) {
   const count = sources.length;
+  // Quote (DIAAT-545 AC 7.1.1, "Quote on a source in Ask"): the Transcript tab's own button, so the
+  // two say the same and stay in step. It draws nothing where a quote can't be made (no quotes
+  // provider: outside a hearing workspace, no template, no Decision tab).
+  const days = useWorkspace()?.hearing?.days ?? [];
   return (
     <div className="mt-4">
       <h4 className="text-sm font-semibold">
@@ -88,6 +95,12 @@ export function AskSources({
                   <ArrowRight aria-hidden="true" className="size-3.5" />
                   Go to passage
                 </Button>
+                <QuoteButton
+                  jobId={source.dayId}
+                  segmentId={source.segmentId}
+                  time={source.startTime}
+                  dayLabel={dayLabelOf(days, source.dayId, severalDays)}
+                />
               </div>
             </li>
           );
@@ -95,4 +108,15 @@ export function AskSources({
       </ol>
     </div>
   );
+}
+
+/** "Day 2" on a hearing of several days, as the Transcript tab names the day; none on one day. */
+function dayLabelOf(
+  days: readonly (Parameters<typeof dayName>[0] & { id: string })[],
+  dayId: string,
+  severalDays: boolean
+): string | undefined {
+  if (!severalDays) return undefined;
+  const day = days.find((d) => d.id === dayId);
+  return day ? dayName(day) : undefined;
 }

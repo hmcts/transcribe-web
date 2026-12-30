@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useAskLayout } from "@/components/workspace/ask/use-ask-layout";
 import { AskSlot } from "@/components/workspace/ask-slot";
 import { DecisionStateProvider } from "@/components/workspace/decision/use-decision-state";
+import { QuotesProvider } from "@/components/workspace/decision/use-quotes";
 import { DictationWorkspace } from "@/components/workspace/dictation/dictation-workspace";
 import { WorkspaceExtrasProvider } from "@/components/workspace/extras-context";
 import { TabBody } from "@/components/workspace/tab-body";
@@ -417,7 +418,16 @@ function WorkspaceFrame({
             )}
           </div>
         </div>
-        <AskSlot tab={tab} />
+        {/* Quote on a source in Ask (DIAAT-545 AC 7.1.1): as on the Transcript tab, only where a quote can be made. */}
+        {tabs.includes("decision") &&
+        subject === "hearing" &&
+        workspace?.record?.template ? (
+          <QuotesProvider hearingId={hearingId}>
+            <AskSlot tab={tab} />
+          </QuotesProvider>
+        ) : (
+          <AskSlot tab={tab} />
+        )}
         {/* About this recording and History (workspace-8): in the shell, so any tab can open them. */}
         <WorkspaceDrawers />
         {/* Export transcript (workspace-22): its dialog, opened from the menu, the toolbar or the drawer. */}

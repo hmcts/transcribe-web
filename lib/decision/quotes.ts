@@ -113,14 +113,12 @@ export function quoteButtonText(seconds: number, dayLabel?: string): string {
 }
 
 /**
- * The time button's accessible name. It starts with the text the button shows (WCAG 2.5.3 Label in
- * Name, AC-X6): "13:49, play the recording"; on several days "Day 2 · 13:49, play day 2", so a person
- * who speaks the visible text reaches the button.
+ * The time button's accessible name (DIAAT-545 AC 7.1.2): "Play the recording at 13:49", or "Play
+ * the recording at Day 2 · 13:49" on several days. It ends with exactly the text the button shows,
+ * so a person who speaks the visible text still reaches the button (WCAG 2.5.3 Label in Name).
  */
 export function playButtonName(seconds: number, dayLabel?: string): string {
-  const shown = quoteButtonText(seconds, dayLabel);
-  if (!dayLabel) return `${shown}, play the recording`;
-  return `${shown}, play ${dayLabel.charAt(0).toLowerCase()}${dayLabel.slice(1)}`;
+  return `Play the recording at ${quoteButtonText(seconds, dayLabel)}`;
 }
 
 /** What is read out when the time button has taken the judge to the Transcript tab and started the audio. */

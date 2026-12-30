@@ -20,6 +20,7 @@ vi.mock("@/lib/decision/api", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 
+import { AskSources } from "@/components/ask/ask-sources";
 import { QuotesProvider } from "@/components/workspace/decision/use-quotes";
 import { PassageRow } from "@/components/workspace/transcript/passage-row";
 import {
@@ -303,6 +304,52 @@ describe("taking a quote out", () => {
     expect(toasts().map((t) => t.message)).toEqual([
       "Quote at 13:49 taken out of the decision.",
     ]);
+  });
+});
+
+describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
+  const source = {
+    n: 1,
+    dayId: JOB,
+    day: "2026-12-14",
+    segmentId: SEG_A,
+    startTime: 829,
+    speaker: "Ms Okafor",
+    text: "Words of aa.",
+    checkWords: false,
+  };
+  const sources = () => (
+    <AskSources
+      sources={[source]}
+      severalDays={false}
+      noteWordsToCheck={false}
+      shownPlace={null}
+      onShowPassage={vi.fn()}
+    />
+  );
+
+  it("has the transcript's Quote button, which puts the passage in the decision", async () => {
+    const user = userEvent.setup();
+    h.addQuote.mockResolvedValue(withQuotes(completeDocument(), quoteOf()));
+    render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    expect(h.addQuote).toHaveBeenCalledWith("hearing-1", {
+      job_id: JOB,
+      segment_id: SEG_A,
+    });
+    await screen.findByRole("button", {
+      name: "Quoted passage at 13:49 in the decision",
+    });
+  });
+
+  it("is not there where a quote can't be made (no quotes provider)", () => {
+    render(sources());
+    expect(screen.getByRole("button", { name: /^Play from/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
   });
 });
 
