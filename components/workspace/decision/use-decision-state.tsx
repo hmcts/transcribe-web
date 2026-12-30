@@ -136,12 +136,29 @@ const OUTCOME_UNKNOWN: Record<DecisionAction, string> = {
     "The decision couldn't be reached, so we can't tell yet if a new version was made. Reload the page to check before trying again.",
 };
 
-/** Whether a decision read back shows the action done (a new version is made only from issued). */
+/**
+ * Whether a decision read back shows the action done, also when another tab has moved it on since:
+ * an issued decision was ready first, and a new version (made only from issued) is anything but issued.
+ */
 const DONE: Record<DecisionAction, (document: DecisionDocument) => boolean> = {
-  ready: (document) => document.state === "ready",
+  ready: (document) =>
+    document.state === "ready" || document.state === "issued",
   issued: (document) => document.state === "issued",
-  "new-version": (document) => document.state === "draft",
+  "new-version": (document) => document.state !== "issued",
 };
+
+/**
+ * The newer of two documents of one stored decision, by its token (`version` goes up on every write).
+ * Equal: the one already shown. Null: none.
+ */
+function newerOf(
+  shown: DecisionDocument | null,
+  read: DecisionDocument | null
+): DecisionDocument | null {
+  if (!read) return shown;
+  if (!shown) return read;
+  return (read.version ?? -1) > (shown.version ?? -1) ? read : shown;
+}
 
 /**
  * A failure the server may have succeeded behind: no answer at all, or a gateway's 502 or 504 (Front
@@ -289,23 +306,20 @@ export function DecisionStateProvider({
   const settle = useCallback(
     async (action: DecisionAction, error: DecisionError): Promise<boolean> => {
       const requestId = error.requestId || undefined;
-      // What the page shows now: if a newer read or save is applied while this read is out, that one
-      // is newer than this answer, so it is kept and judged instead (the loader's own rule for reads).
+      // The page's own reads and saves may answer while this one is out, in any order: whichever
+      // document is newest (its token goes up on every write) is the truth, whatever arrived last.
       const before = latestOf();
-      let now: DecisionDocument;
+      let read: DecisionDocument | null = null;
       try {
-        now = await getDecision(hearingId);
+        read = await getDecision(hearingId);
       } catch {
-        setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
-        return false;
+        // Nothing read here; something newer may still have come in meanwhile (below).
       }
-      const newer = latestOf();
-      if (newer !== before && newer) {
-        now = newer;
-      } else {
-        apply(now);
-      }
-      if (!DONE[action](now)) {
+      const seen = latestOf();
+      const shown = seen && seen !== before ? seen : null;
+      const now = newerOf(shown, read);
+      if (now && now === read) apply(read);
+      if (!now || !DONE[action](now)) {
         setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
         return false;
       }
