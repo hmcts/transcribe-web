@@ -61,6 +61,13 @@ export interface DecisionAnswers {
    * page and the autosave keeps trying) or with `AnswerNotStoredError` when nothing was written. `undefined` clears the answer.
    */
   setAnswer: (tag: string, value: TemplateValue | undefined) => Promise<void>;
+  /**
+   * Show answers the server has already stored (a decision restore, DIAAT-543 AC 5.1.3) as Details'
+   * own: the page's answers change, nothing is written now. `null` or `undefined` clears an answer.
+   * The hearing's store then finds the workspace saved since and puts only this page's own changes
+   * on top, so the restored answers are kept.
+   */
+  showAnswers?: (changes: Record<string, unknown>) => void;
 }
 
 /**

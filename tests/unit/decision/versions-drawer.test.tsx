@@ -521,8 +521,8 @@ describe("Restore", () => {
   it("opens the dialog over the drawer", async () => {
     render(<Harness />);
     const dialog = await askRestore();
-    expect(descriptionOf(dialog)).toMatch(
-      /edits and quotes\. The current version is kept in the list\. Your answers in Details and your notes aren't changed\./
+    expect(descriptionOf(dialog)).toBe(
+      "This makes a new version with version 3's text and answers. The current version is kept in the list."
     );
     expect(h.restoreVersion).not.toHaveBeenCalled();
   });
@@ -565,7 +565,10 @@ describe("Restore", () => {
   });
 
   it("sends the current version as the token and, on success, closes everything and focuses Versions", async () => {
-    h.restoreVersion.mockResolvedValue(restoredDocument(6));
+    h.restoreVersion.mockResolvedValue({
+      document: restoredDocument(6),
+      restoredAnswers: {},
+    });
     render(<Harness />);
     await askRestore();
     await userEvent.click(
@@ -573,7 +576,7 @@ describe("Restore", () => {
     );
     await waitFor(() => expect(spies.onRestored).toHaveBeenCalled());
     expect(h.restoreVersion).toHaveBeenCalledWith(HEARING, 3, 5);
-    expect(spies.onRestored).toHaveBeenCalledWith(restoredDocument(6));
+    expect(spies.onRestored).toHaveBeenCalledWith(restoredDocument(6), {});
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     );
@@ -585,8 +588,29 @@ describe("Restore", () => {
     );
   });
 
+  it("hands the Details answers the restore put back to the page (DIAAT-543 AC 5.1.3)", async () => {
+    h.restoreVersion.mockResolvedValue({
+      document: restoredDocument(6),
+      restoredAnswers: { Party1: "A Smith", Party2: null },
+    });
+    render(<Harness />);
+    await askRestore();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Restore version 3" })
+    );
+    await waitFor(() =>
+      expect(spies.onRestored).toHaveBeenCalledWith(restoredDocument(6), {
+        Party1: "A Smith",
+        Party2: null,
+      })
+    );
+  });
+
   it("adds how many boxes were not restored to the toast, from the new version's lines", async () => {
-    h.restoreVersion.mockResolvedValue(restoredDocument(6));
+    h.restoreVersion.mockResolvedValue({
+      document: restoredDocument(6),
+      restoredAnswers: {},
+    });
     h.listVersions
       .mockResolvedValueOnce({ versions: five(), nextBefore: null })
       .mockResolvedValueOnce({
@@ -597,7 +621,6 @@ describe("Restore", () => {
               "Restored version 3",
               "Not restored: “Background” is not in this template",
               "Not restored: “Reasons” cannot be edited in this template",
-              "Edits and quotes were put back. Answers in Details and notes were not changed.",
             ],
           }),
         ],
@@ -617,7 +640,10 @@ describe("Restore", () => {
   });
 
   it("still toasts when the list cannot be read for the count", async () => {
-    h.restoreVersion.mockResolvedValue(restoredDocument(6));
+    h.restoreVersion.mockResolvedValue({
+      document: restoredDocument(6),
+      restoredAnswers: {},
+    });
     h.listVersions
       .mockResolvedValueOnce({ versions: five(), nextBefore: null })
       .mockRejectedValueOnce(refusal(500, "unknown"));

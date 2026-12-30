@@ -46,7 +46,7 @@ import { toast } from "@/lib/toast";
 //   "Show earlier versions" for the rest. "(current)", "Issued", View and Restore are text, never
 //   colour alone.
 // - View closes the drawer and puts `?version=n` in the address (`decision-tab.tsx`). Restore (never on
-//   the current version, never when the decision is issued) puts back the edits and quotes only (DA-12).
+//   the current version, never when the decision is issued) puts back the version's text and answers (DIAAT-543 AC 5.1.3).
 // - Nothing judge-written is sent to a log or to telemetry: the list holds the API's plain-words lines
 //   (labels and counts, `decision-7`), and the toast holds a version number and a count.
 //
@@ -396,8 +396,11 @@ export function VersionsControl({
   buttonRef: RefObject<HTMLButtonElement | null>;
   /** View: the drawer has closed; the page shows this version read only. */
   onView: (number: number) => void;
-  /** The new current decision a restore made. */
-  onRestored: (document: DecisionDocument) => void;
+  /** The new current decision a restore made, and the Details answers it put back (DIAAT-543 AC 5.1.3). */
+  onRestored: (
+    document: DecisionDocument,
+    restoredAnswers: Record<string, unknown>
+  ) => void;
   /** The decision as it is now, from a refusal that says it changed. */
   onChanged: (document: DecisionDocument) => void;
 }) {
@@ -468,11 +471,15 @@ export function VersionsControl({
         return;
       }
       const held = latest.current.latestDocument?.() ?? latest.current.current;
-      const document = await restoreVersion(hearingId, number, held.version);
+      const { document, restoredAnswers } = await restoreVersion(
+        hearingId,
+        number,
+        held.version
+      );
       restored.current = true;
       setRestoring(null);
       setOpen(false);
-      latest.current.onRestored(document);
+      latest.current.onRestored(document, restoredAnswers);
       focusButton();
       const saved = document.version;
       // The restore answers with the document only: how many boxes were left out is in the new
