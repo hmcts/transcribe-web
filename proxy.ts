@@ -114,7 +114,7 @@ export async function proxy(request: NextRequest) {
     `worker-src blob: data: 'self'`,
     // OBS-3: no third-party analytics (Google Tag Manager and PostHog removed).
     `img-src 'self'`,
-    `connect-src ${["'self'", apiUrl].filter(Boolean).join(" ")}`,
+    `connect-src ${["'self'", apiUrl, ...translationSocketSources()].filter(Boolean).join(" ")}`,
     // Only Google Tag Manager's frame was ever allowed; with it gone, none are.
     `frame-src 'none'`,
     `object-src 'none'`,
@@ -207,6 +207,29 @@ export async function proxy(request: NextRequest) {
   }
 
   return response;
+}
+
+/**
+ * The live translation WebSocket. Deployed it is this origin's /translation/ws, which 'self' covers in
+ * CSP Level 3 browsers; the wss: form of APP_URL is listed too for browsers that do not match ws(s)
+ * schemes against 'self'. NEXT_PUBLIC_TRANSLATION_WS_URL is a local service on its own port.
+ */
+function translationSocketSources(): string[] {
+  const sources: string[] = [];
+  for (const [value, toSocket] of [
+    [process.env.APP_URL, true],
+    [process.env.NEXT_PUBLIC_TRANSLATION_WS_URL, false],
+  ] as const) {
+    if (!value) continue;
+    try {
+      const url = new URL(value.trim());
+      if (toSocket) url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      sources.push(url.origin);
+    } catch {
+      // Not a URL: nothing to allow.
+    }
+  }
+  return sources;
 }
 
 /**

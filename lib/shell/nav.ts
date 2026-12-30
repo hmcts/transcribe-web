@@ -21,6 +21,7 @@ export type NavItemId =
   | "hearings"
   | "decisions"
   | "recordings"
+  | "translation"
   | "manage";
 
 /**
@@ -107,6 +108,15 @@ export function navItemsFor({
         matches: (pathname) => isHearingRecordingsPathActive(pathname),
       });
     }
+  }
+
+  if (flag("live_translation") && can("translation.use")) {
+    items.push({
+      id: "translation",
+      label: "Live translation",
+      href: ROUTES.translation,
+      matches: (pathname) => isPathActive(pathname, ROUTES.translation),
+    });
   }
 
   if (can("admin.access")) {

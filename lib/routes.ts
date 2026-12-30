@@ -79,6 +79,7 @@ export const ROUTES = {
   workspace,
   workspaceCurrent,
   yourDetails: "/your-details",
+  translation: "/translation",
   yourAccess: "/account",
   help: "/help",
   cookies: "/cookies",

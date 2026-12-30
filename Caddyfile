@@ -37,6 +37,19 @@
 			}
 		}
 
+		# Live translation's WebSocket (/translation/ws), to the translation
+		# service. No forward_auth: the socket carries a short-lived single-use
+		# ticket that the API issued to a signed-in user, and the service
+		# validates it. The page itself is /translation, which this matcher does
+		# not catch, so it stays with Next.js. reverse_proxy passes the WebSocket
+		# upgrade through.
+		@translation path /translation/*
+		handle @translation {
+			reverse_proxy {$TRANSLATION_INTERNAL_URL:http://transcribe-api-translation} {
+				header_up Host {http.reverse_proxy.upstream.host}
+			}
+		}
+
 		# The recording area's own route handlers. They call the backend
 		# themselves with the session's token (lib/recording/api-client.ts).
 		# Exact paths: a prefix such as /api/upload* would also capture the

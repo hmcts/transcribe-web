@@ -32,6 +32,8 @@
  *          MOCK_HEARING_ASSISTANT (default false) are the settings of the seven flags that need a sign-off, each on only
  *          while the redesign is.
  *   GET    /api/admin/feature-flags     PUT /api/admin/feature-flags/{name}
+ *   GET    /api/translation/languages   POST /api/translation/sessions   (live translation; `live_translation` is
+ *          on unless MOCK_LIVE_TRANSLATION=false. The ticket works with scripts/dev-mock-translation.mjs on :8001)
  *   GET    /api/admin/feedback          (none kept)
  *   GET    /api/v1/jobs, /api/v1/jobs/{id}, /api/v1/jobs/{id}/history   (two seeded recordings)
  *   POST   /api/decisions/preview, GET /api/decisions/{hearing}   (the Decision tab's document, from the fixtures
@@ -103,7 +105,7 @@ const refOf = (code) => {
 
 // The contract's role map (section 1, as DIAAT-406 changed it). Mock copy: the real API owns it.
 const BASIC = ["app.access", "context.switch", "access.request"];
-const JUDGE = [...BASIC, "dictation.use", "recording.upload", "recording.own", "documents.export", "recording.audit.read", "document_content.read", "hearing.own"];
+const JUDGE = [...BASIC, "translation.use", "dictation.use", "recording.upload", "recording.own", "documents.export", "recording.audit.read", "document_content.read", "hearing.own"];
 const LEGAL = [...BASIC, "admin.access", "legal_text.manage", "document_content.read", "document_content.write"];
 const JADMIN = [...BASIC, "admin.access", "users.manage", "access.approve", "role_audit.read", "templates.manage"];
 const JSUPER = [...BASIC, "admin.access", "jurisdictions.manage", "jurisdiction.create", "jurisdiction_admin.assign", "jurisdiction.wording.edit", "jurisdiction.features", "accounts.manage", "role_audit.read"];
@@ -200,6 +202,13 @@ const flags = [
     updated_at: null,
     updated_by: null,
   },
+  {
+    name: "live_translation",
+    value: !isOff(process.env.MOCK_LIVE_TRANSLATION),
+    description: "Live translation: the Live translation page and the translation service.",
+    updated_at: null,
+    updated_by: null,
+  },
 ];
 /** The nine page flags: each equals `redesign`, nothing else (as the real API computes them). */
 const PAGE_FLAGS = [
@@ -235,6 +244,14 @@ const flagOn = (name) => {
 };
 /** A flag's row as the admin list shows it: `in_effect` is on with every flag it requires on. */
 const flagRow = (f) => ({ ...f, ...(f.requires ? { in_effect: f.value && f.requires.every(flagOn) } : {}) });
+
+const TRANSLATION_LANGUAGES = [
+  { code: "sq", name: "Albanian", nativeName: "Shqip", speechLocale: "sq-AL", textCode: "sq", rtl: false, speechInput: true },
+  { code: "ro", name: "Romanian", nativeName: "Română", speechLocale: "ro-RO", textCode: "ro", rtl: false, speechInput: true },
+  { code: "pl", name: "Polish", nativeName: "Polski", speechLocale: "pl-PL", textCode: "pl", rtl: false, speechInput: true },
+  { code: "ar", name: "Arabic", nativeName: "العربية", speechLocale: "ar-SA", textCode: "ar", rtl: true, speechInput: true },
+  { code: "ku", name: "Kurdish Sorani", nativeName: "کوردیی ناوەندی", speechLocale: null, textCode: "ku", rtl: true, speechInput: false },
+];
 
 const SEED_REQUEST_IDS = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
 function seedState() {
@@ -622,6 +639,7 @@ const server = createServer(async (req, res) => {
       dictation_enabled: flagOn("dictation_enabled"),
       redesign: flagOn("redesign"),
       ...Object.fromEntries([...PAGE_FLAGS, ...Object.keys(SIGN_OFF_FLAGS)].map((name) => [name, flagOn(name)])),
+      live_translation: flagOn("live_translation"),
     });
   }
 
@@ -665,6 +683,31 @@ const server = createServer(async (req, res) => {
   if (method === "GET" && (path === "/api/users/me" || path === "/api/user/profile")) {
     if (!need("app.access")) return;
     return send(res, 200, { id: user.id, email: user.email, has_completed_onboarding: true, role: null });
+  }
+  // ---- live translation (the contract in benchnotes-translation-design.md) ----
+  if (path === "/api/translation/languages" || path === "/api/translation/sessions") {
+    if (!need("translation.use")) return;
+    if (!flagOn("live_translation")) {
+      return refuse(res, 403, "translation_disabled", "Live translation is switched off.");
+    }
+    if (method === "GET" && path === "/api/translation/languages") {
+      return send(res, 200, { languages: TRANSLATION_LANGUAGES });
+    }
+    if (method === "POST" && path === "/api/translation/sessions") {
+      const body = await readBody(req);
+      const language = TRANSLATION_LANGUAGES.find((l) => l.code === body?.language);
+      if (!language) return refuse(res, 422, "unknown_language", "Unknown language");
+      const sessionId = randomUUID();
+      const claims64 = Buffer.from(
+        JSON.stringify({ sub: user.id, sid: sessionId, lang: language.code, exp: Date.now() + 60_000 })
+      ).toString("base64url");
+      return send(res, 200, {
+        sessionId,
+        ticket: `mock-ticket.${claims64}`,
+        websocketPath: "/translation/ws",
+        language,
+      });
+    }
   }
   if (method === "GET" && path === "/api/transcriptions-metadata") {
     if (!need("dictation.use")) return;

@@ -654,11 +654,14 @@ describe("from a list", () => {
   it("offers the questions that choose from a content list, with the list's name", async () => {
     serve([FROM_LIST(), ...QUESTIONS]);
     await open("Frameworks");
-    expect(optionsOf("te-question")).toEqual([
-      "Choose a question",
-      "Venue (Hearings)",
-      "Rooms used (Hearings)",
-    ]);
+    // The list's name arrives after the questions.
+    await waitFor(() =>
+      expect(optionsOf("te-question")).toEqual([
+        "Choose a question",
+        "Venue (Hearings)",
+        "Rooms used (Hearings)",
+      ])
+    );
     expect(byId("te-question").tagName.toLowerCase()).toBe("select");
     expect(
       screen.getByText("Only questions on a content list are offered.")

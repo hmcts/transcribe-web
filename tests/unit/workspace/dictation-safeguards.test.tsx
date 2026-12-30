@@ -1275,12 +1275,13 @@ describe("10. Clear dictation after Copy text (no template, S-5.6)", () => {
     await screen.findByRole("alertdialog", { name: "Clear the dictation?" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(document.activeElement).toBe(opener);
+    // Focus comes back just after the dialog leaves the DOM.
+    await waitFor(() => expect(document.activeElement).toBe(opener));
     await user.click(opener);
     await user.click(screen.getByRole("button", { name: "Keep it" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(clearButton()).toBe(opener);
-    expect(document.activeElement).toBe(opener);
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it("says 'Pause first, then clear' while recording and does not clear", async () => {
