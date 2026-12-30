@@ -65,6 +65,8 @@ export interface SummaryItem {
     /** How many things are left to finish; null while no decision store gives it. */
     missing: number | null;
     source: "decision" | "dictation" | null;
+    /** A version was issued, also after a "Make a new version" (DIAAT-542): it can't be deleted. Absent from an older API. */
+    has_issued_version?: boolean;
   };
   /**
    * The API's own status key. The row's status is computed by `statusOf` (D3, one place); this is

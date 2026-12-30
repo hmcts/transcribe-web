@@ -571,3 +571,98 @@ describe("every state", () => {
     expect(violations, describeViolations(violations)).toEqual([]);
   });
 });
+
+describe("no answer from a status change (DIAAT-542)", () => {
+  const timeout = () => refusal(0, "timeout");
+  const failedAlert = () =>
+    waitFor(() => {
+      const el = document.querySelector('[data-slot="decision-action-failed"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+
+  it("reads the decision again and, when it was marked ready, says so as for an answer", async () => {
+    const user = userEvent.setup();
+    await open(draft());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockResolvedValue(ready());
+    await user.click(railButton("Mark as ready to issue"));
+    await screen.findByRole("button", { name: "Mark as issued" });
+    expect(h.toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/ready to issue/i)
+    );
+    expect(
+      document.querySelector('[data-slot="decision-action-failed"]')
+    ).toBeNull();
+  });
+
+  it("after a gateway 504, reads the decision again and, when it was issued, says Marked as issued", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(refusal(504, "unknown"));
+    h.getDecision.mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Marked as issued")
+    );
+    expect(
+      document.querySelector('[data-slot="decision-action-failed"]')
+    ).toBeNull();
+  });
+
+  it("never says nothing was changed when the decision read back isn't issued yet: it may still commit", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockResolvedValue(ready());
+    await user.click(railButton("Mark as issued"));
+    const alert = await failedAlert();
+    expect(alert).toHaveTextContent(
+      "The decision couldn't be reached, so we can't tell yet if it was marked as issued. Reload the page to check before trying again."
+    );
+    expect(alert).not.toHaveTextContent("Nothing was changed");
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reads the decision again after a new version gets no answer, and says the new version when it was made", async () => {
+    const user = userEvent.setup();
+    await open(issuedDocument());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    const reopened = draft({ version: issuedDocument().version + 1 });
+    h.getDecision.mockResolvedValue(reopened);
+    await user.click(railButton("Make a new version"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Make a new version" })
+    );
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+    expect(h.toast.success.mock.calls[0][0]).toMatch(
+      new RegExp(`version ${reopened.version}`, "i")
+    );
+  });
+
+  it("an API 500 rolled back, so it is said as a failure without reading again", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.getDecision.mockClear();
+    h.setDecisionStatus.mockRejectedValueOnce(refusal(500, "unknown"));
+    await user.click(railButton("Mark as issued"));
+    expect(await failedAlert()).toHaveTextContent(
+      "The decision couldn't be marked as issued. Try again."
+    );
+    expect(h.getDecision).not.toHaveBeenCalled();
+  });
+
+  it("never says nothing was changed when the decision can't be read back either", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockRejectedValue(timeout());
+    await user.click(railButton("Mark as issued"));
+    const alert = await failedAlert();
+    expect(alert).toHaveTextContent(
+      "The decision couldn't be reached, so we can't tell yet if it was marked as issued. Reload the page to check before trying again."
+    );
+    expect(alert).not.toHaveTextContent("Nothing was changed");
+  });
+});

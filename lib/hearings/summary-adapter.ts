@@ -222,6 +222,7 @@ function hearingRow(
       missing: item.decision.missing,
       hasDocument: false,
       source: item.decision.source,
+      hasIssuedVersion: item.decision.has_issued_version === true,
     },
     status: statusOf({
       decision: decisionState,
@@ -272,6 +273,7 @@ function dictationRow(
       state: decisionState,
       missing: item.decision.missing,
       source: item.decision.source,
+      hasIssuedVersion: item.decision.has_issued_version === true,
     },
     status: statusOf({
       decision: decisionState,

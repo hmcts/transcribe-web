@@ -134,6 +134,11 @@ export interface DecisionDocument {
   version: number | null;
   saved_at: string | null;
   issued_at: string | null;
+  /**
+   * A version was issued, also after "Make a new version" (DIAAT-542): the hearing can't be deleted.
+   * Absent from an older API.
+   */
+  has_issued_version?: boolean;
   progress: { done: number; total: number };
   /** Only when an older version is being viewed (read only). */
   view?: { version: number; current: boolean };

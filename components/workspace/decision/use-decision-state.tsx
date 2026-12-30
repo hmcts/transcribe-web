@@ -14,7 +14,11 @@ import {
   type DecisionDownload,
   useDecisionDownload,
 } from "@/components/workspace/decision/download-button";
-import { createDecision, setDecisionStatus } from "@/lib/decision/api";
+import {
+  createDecision,
+  getDecision,
+  setDecisionStatus,
+} from "@/lib/decision/api";
 import { DecisionError } from "@/lib/decision/errors";
 import {
   ISSUED_DONE_TEXT,
@@ -117,6 +121,38 @@ const COULD_NOT: Record<DecisionAction, string> = {
   issued: "The decision couldn't be marked as issued. Try again.",
   "new-version": "The new version couldn't be made. Try again.",
 };
+
+/**
+ * No answer came back (a timeout, a dropped connection, or a gateway's 502 or 504) and the decision read back
+ * does not show it done, or could not be read: the server may still be doing it (a request the browser
+ * gave up on can commit after), so the page never says "Nothing was changed" here.
+ */
+const OUTCOME_UNKNOWN: Record<DecisionAction, string> = {
+  ready:
+    "The decision couldn't be reached, so we can't tell yet if it was marked as ready to issue. Reload the page to check before trying again.",
+  issued:
+    "The decision couldn't be reached, so we can't tell yet if it was marked as issued. Reload the page to check before trying again.",
+  "new-version":
+    "The decision couldn't be reached, so we can't tell yet if a new version was made. Reload the page to check before trying again.",
+};
+
+/** Whether a decision read back shows the action done (a new version is made only from issued). */
+const DONE: Record<DecisionAction, (document: DecisionDocument) => boolean> = {
+  ready: (document) => document.state === "ready",
+  issued: (document) => document.state === "issued",
+  "new-version": (document) => document.state === "draft",
+};
+
+/**
+ * A failure the server may have succeeded behind: no answer at all, or a gateway's 502 or 504 (Front
+ * Door or Caddy gave up waiting). The API's own 500 rolled back, so it is said as a failure.
+ */
+function outcomeUnknown(error: unknown): error is DecisionError {
+  return (
+    error instanceof DecisionError &&
+    (error.status === 0 || error.status === 502 || error.status === 504)
+  );
+}
 
 /** The words of a refusal. `null`: nothing to add (the page already says it another way). */
 function failureText(
@@ -246,6 +282,39 @@ export function DecisionStateProvider({
     [apply]
   );
 
+  /**
+   * No answer came back (DIAAT-542): the server may have done it, so the decision is read again and
+   * the page says what it shows. True when it shows the action done, said as for an answer.
+   */
+  const settle = useCallback(
+    async (action: DecisionAction, error: DecisionError): Promise<boolean> => {
+      const requestId = error.requestId || undefined;
+      let now: DecisionDocument;
+      try {
+        now = await getDecision(hearingId);
+      } catch {
+        setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
+        return false;
+      }
+      apply(now);
+      if (!DONE[action](now)) {
+        setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
+        return false;
+      }
+      const text =
+        action === "ready"
+          ? READY_DONE_TEXT
+          : action === "issued"
+            ? ISSUED_DONE_TEXT
+            : newVersionDoneText(now.version);
+      if (action === "ready") setSummaryOn(false);
+      setStatusText(text);
+      toast.success(text);
+      return true;
+    },
+    [hearingId, apply]
+  );
+
   const clearFailure = useCallback(() => setFailure(null), []);
 
   // Every gap fixed without pressing the button: the summary is over, so it does not come back by
@@ -307,12 +376,13 @@ export function DecisionStateProvider({
       toast.success(READY_DONE_TEXT);
       return true;
     } catch (error) {
+      if (outcomeUnknown(error)) return await settle("ready", error);
       fail(error, "ready");
       return false;
     } finally {
       end();
     }
-  }, [hearingId, apply, fail, begin, end, saveFirst]);
+  }, [hearingId, apply, fail, settle, begin, end, saveFirst]);
 
   const markIssued = useCallback(async (): Promise<boolean> => {
     const before = documentRef.current;
@@ -332,12 +402,13 @@ export function DecisionStateProvider({
       toast.success(ISSUED_DONE_TEXT);
       return true;
     } catch (error) {
+      if (outcomeUnknown(error)) return await settle("issued", error);
       fail(error, "issued");
       return false;
     } finally {
       end();
     }
-  }, [hearingId, apply, fail, begin, end, saveFirst]);
+  }, [hearingId, apply, fail, settle, begin, end, saveFirst]);
 
   const makeNewVersion = useCallback(async (): Promise<boolean> => {
     const before = documentRef.current;
@@ -354,12 +425,13 @@ export function DecisionStateProvider({
       toast.success(text);
       return true;
     } catch (error) {
+      if (outcomeUnknown(error)) return await settle("new-version", error);
       fail(error, "new-version");
       return false;
     } finally {
       end();
     }
-  }, [hearingId, apply, fail, begin, end, saveFirst]);
+  }, [hearingId, apply, fail, settle, begin, end, saveFirst]);
 
   const download = useDecisionDownload({
     source,

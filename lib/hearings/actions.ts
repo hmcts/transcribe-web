@@ -13,6 +13,7 @@ import {
   HEARING_DELETES_NO_AUDIO,
   HEARING_DELETES_WITH_AUDIO,
   ISSUED_DECISION_GOES,
+  ISSUED_VERSION_GOES,
   SAVED_WORK_GOES,
 } from "@/lib/hearings/delete-copy";
 import {
@@ -277,10 +278,13 @@ function hearingRecordsClause(items: readonly HearingListItem[]): string {
     ? HEARING_DELETES_WITH_AUDIO
     : HEARING_DELETES_NO_AUDIO;
   const each = hearings.length > 1 ? "each hearing" : "the hearing";
-  const issued = hearings.some((item) => item.decision.state === "issued");
-  return `permanently deletes ${things} of ${each}, and ${DECISION_VERSIONS}. ${
-    issued ? `${ISSUED_DECISION_GOES} ` : ""
-  }${DICTATIONS_KEPT}`;
+  // DIAAT-542: a decision that is a draft again after "Make a new version" kept its issued version.
+  const issued = hearings.some((item) => item.decision.state === "issued")
+    ? `${ISSUED_DECISION_GOES} `
+    : hearings.some((item) => item.decision.hasIssuedVersion)
+      ? `${ISSUED_VERSION_GOES} `
+      : "";
+  return `permanently deletes ${things} of ${each}, and ${DECISION_VERSIONS}. ${issued}${DICTATIONS_KEPT}`;
 }
 
 /**
