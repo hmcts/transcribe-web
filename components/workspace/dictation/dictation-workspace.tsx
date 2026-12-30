@@ -203,6 +203,7 @@ function WorkspaceDictation({
     hasDictation,
     decisionInputs,
     answers,
+    workSaved,
     pageHasWork,
     isSpeechAlert,
     recordAlert,
@@ -280,6 +281,7 @@ function WorkspaceDictation({
       hasCopiedText,
       decisionInputs,
       answers,
+      workSaved,
     }),
     [
       templateName,
@@ -296,6 +298,7 @@ function WorkspaceDictation({
       hasCopiedText,
       decisionInputs,
       answers,
+      workSaved,
     ]
   );
 

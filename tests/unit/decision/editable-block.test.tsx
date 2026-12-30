@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  blockName,
   EDITED_SUFFIX,
   EditableBlock,
   type EditableBlockProps,
@@ -76,7 +77,9 @@ afterEach(() => {
 describe("structure (DA-18)", () => {
   it("is a group named by the label holding one textbox with the editing attributes", () => {
     const { box, container } = setup();
-    const group = screen.getByRole("group", { name: "Reasons" });
+    const group = screen.getByRole("group", {
+      name: "Reasons (from your notes)",
+    });
     expect(group.contains(box)).toBe(true);
     expect(container.querySelectorAll("[role=textbox]")).toHaveLength(1);
     expect(box).toHaveAttribute("contenteditable", "true");
@@ -84,7 +87,9 @@ describe("structure (DA-18)", () => {
     expect(box).toHaveAttribute("spellcheck", "true");
     expect(box).toHaveAttribute("lang", "en-GB");
     expect(box).not.toHaveAttribute("aria-readonly");
-    expect(screen.getByRole("textbox", { name: "Reasons" })).toBe(box);
+    expect(
+      screen.getByRole("textbox", { name: "Reasons (from your notes)" })
+    ).toBe(box);
   });
 
   it("has one div per paragraph", () => {
@@ -920,5 +925,22 @@ describe("axe (AC-X1)", () => {
     );
     const violations = await scanWithAxe(container);
     expect(violations, describeViolations(violations)).toEqual([]);
+  });
+});
+
+describe("the textbox's name (DIAAT-539 AC 1.2.1)", () => {
+  it("is the section and where it came from for a box from Notes, the field's name otherwise", () => {
+    expect(
+      blockName({
+        label: "Background",
+        source: { kind: "notes", text: "Background" },
+      } as never)
+    ).toBe("Background (from your notes)");
+    expect(
+      blockName({
+        label: "Anonymity",
+        source: { kind: "benchnotes", text: "Written here" },
+      } as never)
+    ).toBe("Anonymity");
   });
 });

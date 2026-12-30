@@ -106,7 +106,9 @@ async function open(first: DecisionDocument) {
 
 /** What a judge's typing leaves: the box holds these paragraphs, and an input event says so. */
 function type(texts: string[]) {
-  const box = screen.getByRole("textbox", { name: REASONS });
+  const box = screen.getByRole("textbox", {
+    name: `${REASONS} (from your notes)`,
+  });
   box.replaceChildren(
     ...texts.map((text) => {
       const div = document.createElement("div");
@@ -221,7 +223,8 @@ describe("Mark as ready to issue", () => {
       document.querySelector('[data-slot="decision-save-failed"]')
     ).not.toBeNull();
     expect(
-      screen.getByRole("textbox", { name: REASONS }).textContent
+      screen.getByRole("textbox", { name: `${REASONS} (from your notes)` })
+        .textContent
     ).toContain(WORDS[0]);
   });
 

@@ -42,6 +42,7 @@ import { VersionsControl } from "@/components/workspace/decision/versions-drawer
 import {
   useDecisionInputs,
   useDictationContext,
+  useWorkSaved,
 } from "@/components/workspace/dictation/dictation-context";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { AutosaveProvider } from "@/lib/decision/autosave-context";
@@ -265,16 +266,31 @@ export function DecisionTab({
   const shared = useDecisionState();
   const ownLoad = useDecision(shared && subject === "hearing" ? null : source);
   const load = shared && subject === "hearing" ? shared.load : ownLoad;
-  // Opening the tab reads it again, so what Details changed since shows (DIAAT-539 AC 1.1.7).
+  // Opening the tab reads it again, so what Details and Notes changed since shows (DIAAT-539 AC
+  // 1.1.7). The decision is made from what is stored, so what they hold that is not saved yet is
+  // saved first; and while the tab is open, each save of them that lands reads it again (words
+  // dictated from the dock here, a save that was still out when the tab opened).
   const sharedRefresh = shared?.load;
+  const workSaved = useWorkSaved();
+  const flushWork = workSaved?.flush;
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current || !sharedRefresh) return;
     opened.current = true;
     if (sharedRefresh.phase === "ready" || sharedRefresh.phase === "error") {
-      void sharedRefresh.refresh();
+      void (async () => {
+        if (flushWork) await flushWork().catch(() => false);
+        await sharedRefresh.refresh();
+      })();
     }
-  }, [sharedRefresh]);
+  }, [sharedRefresh, flushWork]);
+  const savedAt = workSaved?.savedAt ?? null;
+  const lastSavedAt = useRef(savedAt);
+  useEffect(() => {
+    if (savedAt === lastSavedAt.current) return;
+    lastSavedAt.current = savedAt;
+    if (savedAt !== null && sharedRefresh) void sharedRefresh.refresh();
+  }, [savedAt, sharedRefresh]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.
   const autosave = useAutosave({
     hearingId: subject === "hearing" ? hearingId : null,

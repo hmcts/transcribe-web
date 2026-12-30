@@ -123,8 +123,11 @@ async function tick(ms: number) {
   });
 }
 
-const textbox = (name: string) =>
-  screen.getByRole("textbox", { name }) as HTMLElement;
+/** A notes box, by its section: its name says where it came from (DIAAT-539 AC 1.2.1). */
+const textbox = (section: string) =>
+  screen.getByRole("textbox", {
+    name: `${section} (from your notes)`,
+  }) as HTMLElement;
 
 /** What a judge's typing leaves: the box holds these paragraphs, and an input event says so. */
 function type(box: HTMLElement, texts: string[]) {
@@ -296,7 +299,9 @@ describe("a conflict", () => {
     box.focus();
     type(box, ["Mine."]);
     await tick(2000);
-    const group = screen.getByRole("group", { name: "Reasons" });
+    const group = screen.getByRole("group", {
+      name: "Reasons (from your notes)",
+    });
     const notice = within(group).getByRole("alert");
     expect(notice).toHaveTextContent(
       "This decision was changed somewhere else."
@@ -326,9 +331,9 @@ describe("a conflict", () => {
       5,
     ]);
     expect(
-      within(screen.getByRole("group", { name: "Reasons" })).queryByRole(
-        "alert"
-      )
+      within(
+        screen.getByRole("group", { name: "Reasons (from your notes)" })
+      ).queryByRole("alert")
     ).toBeNull();
     expect(words(box)).toEqual(["Mine."]);
     expect(box).toHaveFocus();

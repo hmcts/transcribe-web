@@ -28,6 +28,7 @@ import {
   AnswerNotStoredError,
   type DecisionAnswers,
   type DecisionInputsState,
+  type WorkSaved,
 } from "@/components/workspace/dictation/dictation-context";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { useLiveDraftAutosave } from "@/hooks/use-live-draft-autosave";
@@ -1924,6 +1925,11 @@ export function useDictation(options: UseDictationOptions = {}) {
   // What the Decision tab builds its preview from, and what it copies out when there is no template
   // (decision-11). Read only; the same shape of work as the submission, so the document is the one
   // Submit would make. Nothing here starts a request: the tab does, while it is on show.
+  // Details and Notes as stored, for the Decision tab (DIAAT-539 AC 1.1.7).
+  const workSaved = useMemo<WorkSaved>(
+    () => ({ flush: flushDraft, savedAt: autosaveState.lastSavedAt }),
+    [flushDraft, autosaveState.lastSavedAt]
+  );
   const decisionInputs = useMemo<DecisionInputsState>(() => {
     const copy = { transcript: fittedTranscript, notesHtml: editorContent };
     if (startedPending === "failed") {
@@ -2070,6 +2076,7 @@ export function useDictation(options: UseDictationOptions = {}) {
     hasDictation: hasTranscriptContent,
     decisionInputs,
     answers,
+    workSaved,
     pageHasWork,
     /** Whether the live draft has been looked for, and offered for restore, or settled. */
     draftLookup,

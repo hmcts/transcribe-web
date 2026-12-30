@@ -50,6 +50,16 @@ export function editedSuffix(block: Pick<Block, "edited">): string {
   return block.edited ? EDITED_SUFFIX : "";
 }
 
+/**
+ * The textbox's name (DIAAT-539 AC 1.2.1): the section or field name, and for a box from Notes where
+ * it came from, as "Background (from your notes)".
+ */
+export function blockName(block: Pick<Block, "label" | "source">): string {
+  return block.source.kind === "notes"
+    ? `${block.label} (from your notes)`
+    : block.label;
+}
+
 /** True when an editable block prints a marker (a gap, nothing dictated yet): it shows as a placeholder. */
 export function showsPlaceholder(block: Block, readOnly: boolean): boolean {
   return (
@@ -337,7 +347,7 @@ export function EditableBlock({
       {source}
       {labelledBy ? null : (
         <span id={labelId} className="sr-only" aria-hidden="true">
-          {block.label}
+          {blockName(block)}
         </span>
       )}
       <div
