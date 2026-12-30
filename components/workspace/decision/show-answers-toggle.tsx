@@ -19,8 +19,9 @@ export function useShowAnswers(): [boolean, (on: boolean) => void] {
   return [own, setOwn];
 }
 
-// The name changes with the state (Show / Hide), so the button has no aria-pressed: both together
-// would say the state twice, and a name that flips on a pressed toggle reads as its own opposite.
+// A toggle button with `aria-pressed` whose words read "Show" or "Hide" with the state, as AC 3.1.1
+// and the epic's accessibility notes ask ("The toggle uses aria-pressed"). It is the same button
+// either way, so focus stays on it (AC 3.1.3).
 export function ShowAnswersToggle() {
   const [on, setOn] = useShowAnswers();
   return (
@@ -28,6 +29,7 @@ export function ShowAnswersToggle() {
       type="button"
       variant="outline"
       size="sm"
+      aria-pressed={on}
       onClick={() => setOn(!on)}
     >
       <Eye aria-hidden="true" />
