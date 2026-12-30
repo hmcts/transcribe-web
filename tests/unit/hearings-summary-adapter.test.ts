@@ -696,6 +696,21 @@ describe("the runtime shape check", () => {
     ).toEqual({ items: [hearingItem(), dictationItem()], total: 2 });
   });
 
+  it("keeps has_issued_version from the API, so a reopened hearing's delete can warn (DIAAT-542)", () => {
+    const reopened = hearingItem({
+      decision: {
+        state: "draft",
+        source: "decision",
+        has_issued_version: true,
+      },
+    });
+    const page = parseSummaryPage({ items: [reopened], total: 1 });
+    expect(page?.items[0].decision.has_issued_version).toBe(true);
+    expect(map(page?.items[0] as SummaryItem).decision.hasIssuedVersion).toBe(
+      true
+    );
+  });
+
   it.each([
     ["not an object", "x"],
     ["no items", { total: 0 }],

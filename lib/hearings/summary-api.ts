@@ -246,6 +246,10 @@ export function parseSummaryItem(raw: unknown): SummaryItem | null {
       state: oneOf(decision.state, DECISION_STATES, "none"),
       missing,
       source,
+      // DIAAT-542: kept only when true, so an older API's items read as before.
+      ...(decision.has_issued_version === true
+        ? { has_issued_version: true }
+        : {}),
     },
     status: oneOf(raw.status, STATUSES, "draft"),
     ...(party === undefined ? {} : { party }),

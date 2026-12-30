@@ -641,6 +641,35 @@ describe("no answer from a status change (DIAAT-542)", () => {
     );
   });
 
+  it("keeps a newer document that arrived while it read again, and judges the outcome from it", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    let answerStale: (document: DecisionDocument) => void = () => {
+      // set when the recovery read starts
+    };
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerStale = resolve;
+          })
+      )
+      .mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
+    // The tab comes back into view: the loader reads the decision, issued now.
+    act(() => setVisibility("visible"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(3));
+    await screen.findByRole("heading", { name: /Issued/ });
+    // The recovery read answers late with what was there before the issue.
+    await act(async () => answerStale(ready()));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Marked as issued")
+    );
+    expect(screen.getByRole("heading", { name: /Issued/ })).toBeTruthy();
+  });
+
   it("an API 500 rolled back, so it is said as a failure without reading again", async () => {
     const user = userEvent.setup();
     await open(ready());

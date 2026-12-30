@@ -289,6 +289,9 @@ export function DecisionStateProvider({
   const settle = useCallback(
     async (action: DecisionAction, error: DecisionError): Promise<boolean> => {
       const requestId = error.requestId || undefined;
+      // What the page shows now: if a newer read or save is applied while this read is out, that one
+      // is newer than this answer, so it is kept and judged instead (the loader's own rule for reads).
+      const before = latestOf();
       let now: DecisionDocument;
       try {
         now = await getDecision(hearingId);
@@ -296,7 +299,12 @@ export function DecisionStateProvider({
         setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
         return false;
       }
-      apply(now);
+      const newer = latestOf();
+      if (newer !== before && newer) {
+        now = newer;
+      } else {
+        apply(now);
+      }
       if (!DONE[action](now)) {
         setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
         return false;
@@ -312,7 +320,7 @@ export function DecisionStateProvider({
       toast.success(text);
       return true;
     },
-    [hearingId, apply]
+    [hearingId, apply, latestOf]
   );
 
   const clearFailure = useCallback(() => setFailure(null), []);
