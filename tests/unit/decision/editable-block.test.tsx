@@ -731,6 +731,27 @@ describe("what the server sends back", () => {
     expect(onServerValueChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the caret where it was when a focused, untouched block takes the server's words", async () => {
+    const user = userEvent.setup();
+    const { rerender, box } = setup({});
+    await user.tab();
+    const text = box.firstElementChild?.firstChild as Text;
+    const selection = document.getSelection();
+    const range = document.createRange();
+    range.setStart(text, 2);
+    range.collapse(true);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    rerender(<EditableBlock block={edited("From the server")} />);
+
+    expect(paragraphsOf(box)).toEqual(["From the server"]);
+    expect(document.getSelection()?.anchorOffset).toBe(2);
+    expect(box.contains(document.getSelection()?.anchorNode ?? null)).toBe(
+      true
+    );
+  });
+
   it("still tells the owner after a redraw when the judge then edits and the server differs again", () => {
     const onServerValueChange = vi.fn();
     const { rerender, box } = setup({ onServerValueChange });

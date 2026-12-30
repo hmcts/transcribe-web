@@ -172,4 +172,16 @@ describe("the Decision tab and what Details and Notes saved (DIAAT-539 AC 1.1.7)
 
     expect(h.getDecision.mock.calls.length).toBe(reads + 1);
   });
+
+  it("still reads on opening when the save fails", async () => {
+    const flush = vi.fn().mockRejectedValue(new Error("offline"));
+    render(<Page initial={{ flush, savedAt: 1 }} />);
+    await settle();
+    const reads = h.getDecision.mock.calls.length;
+
+    act(() => setShown(true));
+    await settle();
+
+    expect(h.getDecision.mock.calls.length).toBe(reads + 1);
+  });
 });

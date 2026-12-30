@@ -274,13 +274,20 @@ export function DecisionTab({
   const workSaved = useWorkSaved();
   const flushWork = workSaved?.flush;
   const opened = useRef(false);
+  // While the opening save and read are out, the save they make is not read a second time.
+  const opening = useRef(false);
   useEffect(() => {
     if (opened.current || !sharedRefresh) return;
     opened.current = true;
     if (sharedRefresh.phase === "ready" || sharedRefresh.phase === "error") {
+      opening.current = true;
       void (async () => {
-        if (flushWork) await flushWork().catch(() => false);
-        await sharedRefresh.refresh();
+        try {
+          if (flushWork) await flushWork().catch(() => false);
+          await sharedRefresh.refresh();
+        } finally {
+          opening.current = false;
+        }
       })();
     }
   }, [sharedRefresh, flushWork]);
@@ -289,6 +296,7 @@ export function DecisionTab({
   useEffect(() => {
     if (savedAt === lastSavedAt.current) return;
     lastSavedAt.current = savedAt;
+    if (opening.current) return;
     if (savedAt !== null && sharedRefresh) void sharedRefresh.refresh();
   }, [savedAt, sharedRefresh]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.

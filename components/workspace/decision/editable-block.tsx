@@ -191,6 +191,12 @@ export function EditableBlock({
       } else {
         skipped.current = { shown, texts: serverTexts };
       }
+    } else if (focused) {
+      // The judge is in the box (nothing typed yet) and the server's words changed, as they do on
+      // each save of Notes while dictating: they are drawn now, and the caret stays where it was.
+      const caret = caretIn(host);
+      draw(host);
+      if (caret) putCaret(host, caret);
     } else {
       draw(host);
     }
@@ -377,4 +383,52 @@ export function EditableBlock({
       {chip}
     </div>
   );
+}
+
+/** Where the caret is in the box: which paragraph, and how many characters into it. */
+interface Caret {
+  paragraph: number;
+  offset: number;
+}
+
+function caretIn(host: HTMLElement): Caret | null {
+  const selection = host.ownerDocument.getSelection();
+  const node = selection?.anchorNode;
+  if (!selection || !node || !host.contains(node)) return null;
+  const paragraphs = Array.from(host.children);
+  const index = paragraphs.findIndex((p) => p.contains(node));
+  if (index < 0) return null;
+  const range = host.ownerDocument.createRange();
+  range.selectNodeContents(paragraphs[index]);
+  range.setEnd(node, selection.anchorOffset);
+  return { paragraph: index, offset: range.toString().length };
+}
+
+/** Put the caret back at the same paragraph and offset (as near as the new words allow). */
+function putCaret(host: HTMLElement, caret: Caret): void {
+  const paragraphs = Array.from(host.children);
+  if (paragraphs.length === 0) return;
+  const paragraph =
+    paragraphs[Math.min(caret.paragraph, paragraphs.length - 1)];
+  const walker = host.ownerDocument.createTreeWalker(
+    paragraph,
+    NodeFilter.SHOW_TEXT
+  );
+  let left = caret.offset;
+  let node = walker.nextNode() as Text | null;
+  let last: Text | null = null;
+  while (node) {
+    if (left <= node.data.length) break;
+    left -= node.data.length;
+    last = node;
+    node = walker.nextNode() as Text | null;
+  }
+  const range = host.ownerDocument.createRange();
+  if (node) range.setStart(node, left);
+  else if (last) range.setStart(last, last.data.length);
+  else range.setStart(paragraph, 0);
+  range.collapse(true);
+  const selection = host.ownerDocument.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }
