@@ -270,3 +270,25 @@ describe("setAnswer when the draft is not being written", () => {
     expect(h.put).not.toHaveBeenCalled();
   });
 });
+
+describe("applyStoredAnswers (DIAAT-543 AC 5.1.3)", () => {
+  it("shows answers a decision restore stored as Details' own, and clears one given as null", async () => {
+    await mount([JUDGMENT]);
+    await answer("Reference", "NEW/1");
+    await answer("Judge", "Judge Kept");
+    const writes = h.put.mock.calls.length;
+
+    act(() => {
+      (seen as DecisionAnswers).applyStoredAnswers?.({
+        Reference: "OLD/9",
+        Judge: null,
+      });
+    });
+
+    await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
+    // Cleared, as the version had it: no prefill comes back over a question that was answered.
+    expect(seen?.values.Judge).toBeUndefined();
+    // Nothing is written at once: the restore has stored them; the autosave writes what the page holds.
+    expect(h.put.mock.calls.length).toBe(writes);
+  });
+});

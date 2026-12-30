@@ -322,6 +322,34 @@ describe("hearingWorkspaceStore", () => {
       return { a: windows[0], b: windows[1], told };
     }
 
+    it("keeps the answers a decision restore stored, once the page shows them, and says nothing (DIAAT-543)", async () => {
+      const told = vi.fn();
+      const page = hearingWorkspaceStore(ID, told);
+      await page.get();
+      await page.put(
+        {} as never,
+        answer({ Party1: "B Jones", Ref: "R" }, "<p>n</p>")
+      );
+      // The restore writes the version's answers on the server (a new revision), then the page shows
+      // them in Details (`applyStoredAnswers`) and its autosave writes what it holds.
+      if (!row) throw new Error("no row");
+      row = {
+        ...row,
+        form_data: answer({ Party1: "A Smith", Ref: "R" }, "<p>n</p>"),
+        revision: row.revision + 1,
+      };
+      await page.put(
+        {} as never,
+        answer({ Party1: "A Smith", Ref: "R" }, "<p>n</p>")
+      );
+      expect(stored().template?.values).toEqual({
+        Party1: "A Smith",
+        Ref: "R",
+      });
+      expect(stored().notes).toBe("<p>n</p>");
+      expect(told).not.toHaveBeenCalled();
+    });
+
     it("keeps what each answered, from the very first save, and says so once", async () => {
       const { a, b, told } = await twoWindows();
       await a.put({} as never, answer({ Reference: "R", Name: "Ms A" }));

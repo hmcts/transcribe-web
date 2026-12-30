@@ -67,7 +67,7 @@ export interface DecisionAnswers {
    * The hearing's store then finds the workspace saved since and puts only this page's own changes
    * on top, so the restored answers are kept.
    */
-  showAnswers?: (changes: Record<string, unknown>) => void;
+  applyStoredAnswers?: (changes: Record<string, unknown>) => void;
 }
 
 /**

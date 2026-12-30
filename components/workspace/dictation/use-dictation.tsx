@@ -1881,7 +1881,7 @@ export function useDictation(options: UseDictationOptions = {}) {
   );
   // A decision restore stored the version's answers (DIAAT-543 AC 5.1.3): Details shows them now.
   // Nothing is written here; the hearing's store finds the workspace saved since and keeps them.
-  const showAnswers = useCallback((changes: Record<string, unknown>) => {
+  const applyStoredAnswers = useCallback((changes: Record<string, unknown>) => {
     const { templateValues: held, handleValuesChange: change } =
       answersRef.current;
     const next: Record<string, unknown> = { ...held };
@@ -1908,9 +1908,9 @@ export function useDictation(options: UseDictationOptions = {}) {
       values: shownValues,
       yourDetailsHref: YOUR_DETAILS_HREF,
       setAnswer,
-      showAnswers,
+      applyStoredAnswers,
     }),
-    [noTemplate, answeringTemplate, shownValues, setAnswer, showAnswers]
+    [noTemplate, answeringTemplate, shownValues, setAnswer, applyStoredAnswers]
   );
 
   // What the hearing workspace's shell shows of this dictation (workspace-12): the template's

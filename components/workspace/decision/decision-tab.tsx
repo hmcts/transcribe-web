@@ -402,7 +402,7 @@ export function DecisionTab({
           onRestored={(restored, restoredAnswers) => {
             load.apply(restored);
             if (Object.keys(restoredAnswers).length > 0) {
-              decisionAnswers?.showAnswers?.(restoredAnswers);
+              decisionAnswers?.applyStoredAnswers?.(restoredAnswers);
             }
             // Restoring while reading an older version ends the reading: the new current is shown.
             if (viewing) showVersion(null);

@@ -482,8 +482,8 @@ export function VersionsControl({
       latest.current.onRestored(document, restoredAnswers);
       focusButton();
       const saved = document.version;
-      // The restore answers with the document only: how many boxes were left out is in the new
-      // version's own summary lines, so the first page of the list is read for them. If that read
+      // How many boxes and answers were not restored is in the new version's own summary lines, so
+      // the first page of the list is read for them. If that read
       // fails the toast simply leaves the count out; the version's line still names them.
       let skipped = 0;
       try {

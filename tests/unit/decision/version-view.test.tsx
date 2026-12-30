@@ -457,13 +457,13 @@ describe("Restore from the page", () => {
       document: currentDocument({ version: 6 }),
       restoredAnswers: { Party1: "A Smith" },
     });
-    const showAnswers = vi.fn();
+    const applyStoredAnswers = vi.fn();
     const context = {
       answers: {
         template: null,
         values: {},
         setAnswer: vi.fn(),
-        showAnswers,
+        applyStoredAnswers,
       },
     } as unknown as DictationContextValue;
     render(
@@ -475,7 +475,7 @@ describe("Restore from the page", () => {
     );
     await restoreThree();
     await waitFor(() =>
-      expect(showAnswers).toHaveBeenCalledWith({ Party1: "A Smith" })
+      expect(applyStoredAnswers).toHaveBeenCalledWith({ Party1: "A Smith" })
     );
   });
 
