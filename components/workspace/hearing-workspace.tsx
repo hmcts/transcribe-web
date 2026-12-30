@@ -448,9 +448,6 @@ function QuotesScope({
   hearingId: string;
   children: ReactNode;
 }) {
-  return on ? (
-    <QuotesProvider hearingId={hearingId}>{children}</QuotesProvider>
-  ) : (
-    <>{children}</>
-  );
+  if (!on) return children;
+  return <QuotesProvider hearingId={hearingId}>{children}</QuotesProvider>;
 }
