@@ -151,7 +151,7 @@ async function ready(doc: DecisionDocument) {
   return view;
 }
 
-/** Every time button's name ends in "play ..." after its visible text. */
+/** Every time button is named "Play the recording at" its visible text (AC 7.1.2). */
 const PLAY_NAME = /^Play the recording at /;
 
 const removeButtons = () =>

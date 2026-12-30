@@ -141,6 +141,10 @@ export const QUOTE_PLAY_UNSAVED =
 
 export const QUOTE_WORDS_TO_CHECK = "Words to check";
 
+/** Words the judge typed in the decision are saved before a quote is added from the transcript or Ask. TODO(content): wording. */
+export const QUOTE_ADD_UNSAVED =
+  "Your changes to the decision haven't been saved yet, so the quote was not added. Try again once they are saved.";
+
 /** Words the judge typed in the box are saved first, so the removal cannot meet them as a conflict. */
 export const QUOTE_REMOVE_UNSAVED =
   "Your changes to this section haven't been saved yet, so the quote was not removed. Try again once they are saved.";

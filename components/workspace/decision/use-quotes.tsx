@@ -18,9 +18,11 @@ import {
   isQuoted,
   passageKey,
   QUOTE_ADD_FAILED,
+  QUOTE_ADD_UNSAVED,
   QUOTE_ISSUED,
   QUOTE_NO_TARGET,
   QUOTE_REMOVE_FAILED,
+  QUOTE_REMOVE_UNSAVED,
   type QuoteSection,
   quotedMessage,
   quoteTarget,
@@ -37,7 +39,8 @@ import { tabHref } from "@/lib/workspace/tabs";
 
 // DIAAT-545, DIAAT-557, DIAAT-558 (SD-11): the hearing's quotes for the Transcript tab. The tab's
 // Quote buttons and "In decision" badges read the decision document (`GET /api/decisions/{h}`)
-// through this provider, which sits around the Transcript tab only.
+// through this provider, which sits around the workspace (the tabs and Ask: a source in Ask can be
+// quoted too) and the Transcript tab; an inner one for the same hearing uses the outer one.
 //
 // The workspace holds one copy of the decision (`DecisionStateProvider`): the header's badge and Mark
 // as ready / Mark as issued read it. A quote bumps the server's version and takes a ready decision back
@@ -104,6 +107,27 @@ export function QuotesProvider({
   hearingId: string;
   children: ReactNode;
 }) {
+  // One provider per hearing: the workspace's (around the tabs and Ask) is used by the Transcript
+  // tab's too, so a press in one place is pending, and failed, in the other (DIAAT-545).
+  const outer = useContext(QuotesHearing);
+  if (outer === hearingId) return <>{children}</>;
+  return (
+    <QuotesHearing.Provider value={hearingId}>
+      <OwnQuotesProvider hearingId={hearingId}>{children}</OwnQuotesProvider>
+    </QuotesHearing.Provider>
+  );
+}
+
+/** The hearing an enclosing `QuotesProvider` is for. */
+const QuotesHearing = createContext<string | null>(null);
+
+function OwnQuotesProvider({
+  hearingId,
+  children,
+}: {
+  hearingId: string;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const shared = useDecisionState();
   const sharedLoad = shared?.hearingId === hearingId ? shared.load : null;
@@ -114,6 +138,9 @@ export function QuotesProvider({
   // `null` asks for nothing: with the workspace's copy there is no second read.
   const ownLoad = useDecision(source);
   const load = sharedLoad ?? ownLoad;
+  // The workspace's save of what is typed in the Decision tab (a no-op when the tab is not open).
+  const flushWaiting = sharedLoad ? shared?.flushWaiting : undefined;
+  const latestDocument = sharedLoad ? sharedLoad.latest : undefined;
   const { apply, refresh } = load;
   const document: DecisionDocument | null = load.document;
   const [failures, setFailures] = useState<Record<string, string>>({});
@@ -148,11 +175,24 @@ export function QuotesProvider({
       // One call per passage at a time; an issued decision takes no change (the button says why).
       if (pendingRef.current.has(key)) return;
       if (!current || current.state === "issued") return;
-      const existing = findQuote(current.quotes, jobId, segmentId);
       pendingRef.current.add(key);
       setPending(new Set(pendingRef.current));
       setFailure(key, null);
       try {
+        // What the judge has typed in the Decision tab is saved first (it can be open beside Ask):
+        // the server puts the quote into the text as it then is, and a save still waiting would
+        // otherwise write over it. With no Decision tab on the page there is nothing to save.
+        const before = findQuote(current.quotes, jobId, segmentId);
+        if (flushWaiting && !(await flushWaiting())) {
+          setFailure(key, before ? QUOTE_REMOVE_UNSAVED : QUOTE_ADD_UNSAVED);
+          return;
+        }
+        const now = latestDocument?.() ?? documentRef.current ?? current;
+        if (now.state === "issued") {
+          setFailure(key, QUOTE_ISSUED);
+          return;
+        }
+        const existing = findQuote(now.quotes, jobId, segmentId);
         if (existing) {
           const next = await removeQuote(hearingId, existing.id);
           apply(next);
@@ -179,7 +219,12 @@ export function QuotesProvider({
           );
         }
       } catch (caught) {
-        setFailure(key, failureWords(caught, !existing));
+        const quoted = findQuote(
+          (latestDocument?.() ?? documentRef.current ?? current).quotes,
+          jobId,
+          segmentId
+        );
+        setFailure(key, failureWords(caught, !quoted));
         // A refusal that says the decision is not as the page held it carries it as it is now.
         if (caught instanceof DecisionError && caught.document) {
           apply(caught.document);
@@ -194,7 +239,15 @@ export function QuotesProvider({
         setPending(new Set(pendingRef.current));
       }
     },
-    [hearingId, apply, refresh, router, setFailure]
+    [
+      hearingId,
+      apply,
+      refresh,
+      router,
+      setFailure,
+      flushWaiting,
+      latestDocument,
+    ]
   );
 
   const value = useMemo<QuotesValue>(
