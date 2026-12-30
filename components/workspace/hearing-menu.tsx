@@ -246,6 +246,8 @@ export function HearingMenu({
                 {
                   hearingRecords: hearingRecordsOn,
                   issuedDecision: decision?.state === "issued",
+                  issuedVersion:
+                    decision?.document?.has_issued_version === true,
                 }
               )}
             </span>

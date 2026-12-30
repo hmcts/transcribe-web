@@ -331,6 +331,24 @@ describe("the delete confirm", () => {
     );
   });
 
+  it("with hearing_records on, a decision made a draft again after issue says its issued version is deleted too (DIAAT-542)", async () => {
+    flags.records = true;
+    const reopened = recording("r9", "IS/00009/2026");
+    reopened.decision = {
+      state: "draft",
+      hasDocument: false,
+      hasIssuedVersion: true,
+    };
+    const { user } = setup([reopened]);
+    const confirm = await deleteFromRow(user, "IS/00009/2026");
+    expect(confirm.textContent).toContain(
+      "Its decision was issued before, and the issued version is permanently deleted too."
+    );
+    expect(
+      within(confirm).getByRole("button", { name: /^Delete/ })
+    ).toBeTruthy();
+  });
+
   it("with hearing_records on, a hearing with no day does not name audio, and the bulk confirm keeps the dictation sentence", async () => {
     flags.records = true;
     const bare = recording("r8", "NO/00008/2026");

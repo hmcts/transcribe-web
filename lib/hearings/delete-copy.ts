@@ -18,6 +18,13 @@ export const DECISION_VERSIONS = "every saved version of the decision";
 export const ISSUED_DECISION_GOES =
   "Its decision is issued, and the issued decision is permanently deleted too.";
 
+/**
+ * Said when the decision is a draft again after "Make a new version" but kept its issued version
+ * (DIAAT-542): that issued version is deleted with the hearing too.
+ */
+export const ISSUED_VERSION_GOES =
+  "Its decision was issued before, and the issued version is permanently deleted too.";
+
 /** With `hearing_records` off: the page does not know what was saved while it was on, and it goes too. */
 export const SAVED_WORK_GOES =
   "Any notes or decision saved with the hearing are deleted too.";

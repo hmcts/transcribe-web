@@ -95,6 +95,14 @@ describe("delete hearing words with hearing_records on (D4)", () => {
     );
     expect(deleteDescription("X/1", 1, "day", on)).not.toContain("issued");
   });
+
+  it("names an issued version kept by a decision made a draft again (DIAAT-542)", () => {
+    expect(
+      deleteDescription("X/1", 1, "day", { ...on, issuedVersion: true })
+    ).toContain(
+      "Its decision was issued before, and the issued version is permanently deleted too."
+    );
+  });
 });
 
 describe("deleteRecordingHearing", () => {

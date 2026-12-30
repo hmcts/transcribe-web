@@ -308,6 +308,20 @@ describe("how a hearing row is deleted (D4)", () => {
   it("a hearing with a day keeps the recording route", () => {
     expect(map(hearingItem()).deleteVia).toBeUndefined();
   });
+
+  it("carries whether a version was issued, also for a draft after a new version (DIAAT-542)", () => {
+    const reopened = map(
+      hearingItem({
+        decision: {
+          state: "draft",
+          source: "decision",
+          has_issued_version: true,
+        },
+      })
+    );
+    expect(reopened.decision.hasIssuedVersion).toBe(true);
+    expect(map(hearingItem()).decision.hasIssuedVersion).toBe(false);
+  });
 });
 
 describe("a hearing row", () => {
@@ -680,6 +694,21 @@ describe("the runtime shape check", () => {
         offset: 0,
       })
     ).toEqual({ items: [hearingItem(), dictationItem()], total: 2 });
+  });
+
+  it("keeps has_issued_version from the API, so a reopened hearing's delete can warn (DIAAT-542)", () => {
+    const reopened = hearingItem({
+      decision: {
+        state: "draft",
+        source: "decision",
+        has_issued_version: true,
+      },
+    });
+    const page = parseSummaryPage({ items: [reopened], total: 1 });
+    expect(page?.items[0].decision.has_issued_version).toBe(true);
+    expect(map(page?.items[0] as SummaryItem).decision.hasIssuedVersion).toBe(
+      true
+    );
   });
 
   it.each([
