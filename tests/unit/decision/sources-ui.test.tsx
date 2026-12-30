@@ -234,9 +234,11 @@ describe("Show answers from Details", () => {
     await user.keyboard("{Enter}");
     expect(toggle()).toHaveFocus();
     expect(toggle()).toHaveTextContent("Show answers from Details");
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
     await user.keyboard(" ");
     expect(toggle()).toHaveFocus();
     expect(toggle()).toHaveTextContent("Hide answers from Details");
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
   });
 
   it("marks answers from Details, inline and whole-box, only while it is on, with a hidden suffix", async () => {
