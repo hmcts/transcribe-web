@@ -105,6 +105,38 @@ token. Both are refused when `AUTH_ENABLED=true` or in a production build
 the API when the real one is not running. Details in
 [docs/authz-web.md](docs/authz-web.md).
 
+## Live translation (local)
+
+`/translation` shows live captions of a hearing in English and the other
+language, next to the interpreter (epic DIAAT-573). It needs the runtime flag
+`live_translation` (Admin > Feature flags) and the `translation.use` permission
+(Judge). The page asks the API for a ticket (`POST /api/translation/sessions`),
+then streams the microphone as 16 kHz PCM over a WebSocket to the translation
+service and shows what it sends back. Nothing is saved.
+
+Deployed, the socket is this origin's `/translation/ws`: Caddy proxies
+`/translation/*` to `TRANSLATION_INTERNAL_URL` with no `forward_auth` (the
+ticket is the auth). Locally there is no Caddy, so the browser connects to the
+service's own port, set by `NEXT_PUBLIC_TRANSLATION_WS_URL` in `.env.local`
+(see `.env.example`).
+
+Against the real API, run transcribe-api's translation app on 8001 (its
+simulated backend needs no Azure Speech) and turn the flag on in Admin. Without
+the API, run the two mocks:
+
+```bash
+node scripts/dev-mock-api.mjs            # API on :8000, live_translation on
+node scripts/dev-mock-translation.mjs    # translation service on :8001, scripted captions
+cp .env.example .env.local               # NEXT_PUBLIC_DEV_LOGIN=true, NEXT_PUBLIC_TRANSLATION_WS_URL=ws://127.0.0.1:8001/translation/ws
+yarn dev
+```
+
+Then sign in as a judge at
+`http://localhost:3000/auth/dev-login?persona=judge-iac&returnTo=/translation`.
+The browser asks for the microphone; `localhost` counts as a secure context, so
+no HTTPS is needed. The audio worklet is served from
+`public/worklets/translation-pcm.js`.
+
 ## Recording upload limits (DIAAT-408)
 
 Two values decide what the upload page accepts. Both live in transcribe-api; this app reads them as follows.

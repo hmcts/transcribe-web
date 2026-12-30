@@ -21,6 +21,11 @@ const preset: Partial<Record<string, string>> = {
   NEXT_PUBLIC_HEARING_RECORDS: process.env.NEXT_PUBLIC_HEARING_RECORDS,
   NEXT_PUBLIC_TRANSCRIPT_EXPORT: process.env.NEXT_PUBLIC_TRANSCRIPT_EXPORT,
   NEXT_PUBLIC_TEMPLATE_VERSIONING: process.env.NEXT_PUBLIC_TEMPLATE_VERSIONING,
+  // Live translation's deploy-time default; the runtime flag `live_translation` decides once read.
+  NEXT_PUBLIC_LIVE_TRANSLATION: process.env.NEXT_PUBLIC_LIVE_TRANSLATION,
+  // Local development only: the translation service's WebSocket on its own port.
+  // Unset, the page connects to this origin's /translation/ws (Caddy).
+  NEXT_PUBLIC_TRANSLATION_WS_URL: process.env.NEXT_PUBLIC_TRANSLATION_WS_URL,
   // Local development only: sign in as a seeded persona (see isDevLoginMode).
   NEXT_PUBLIC_DEV_LOGIN: process.env.NEXT_PUBLIC_DEV_LOGIN,
   // Live dictation health and autosave (DIAAT-297, DIAAT-296). Next.js inlines

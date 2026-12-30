@@ -97,6 +97,7 @@ function flagsBody(redesign: boolean, dictation = true, on: string[] = ["templat
     redesign,
     ...Object.fromEntries(PAGES.map((name) => [name, redesign])),
     ...Object.fromEntries(SIGN_OFF.map((name) => [name, redesign && on.includes(name)])),
+    live_translation: true,
   };
 }
 
@@ -811,15 +812,33 @@ describe("the mock API: the Templates screens' routes", () => {
     expect((await find("iac-dr")).stage).toBe("live");
   });
 
-  it("lists to the system administrator only the flags that can be set: the redesign (on by default) and dictation", async () => {
+  it("lists to the system administrator only the flags that can be set: the redesign (on by default), dictation and live translation", async () => {
     const sys = await session("sysadmin");
     const flags = (await call(sys.token, "GET", "/api/admin/feature-flags")).body.flags as { name: string; value: boolean }[];
-    expect(flags.map((f) => f.name)).toEqual(["dictation_enabled", "redesign"]);
+    expect(flags.map((f) => f.name)).toEqual(["dictation_enabled", "redesign", "live_translation"]);
     expect(flags.find((f) => f.name === "redesign")).toMatchObject({ value: true });
     // the 16 that follow it cannot be set
     for (const name of [...PAGES, ...SIGN_OFF]) {
       expect((await call(sys.token, "PUT", `/api/admin/feature-flags/${name}`, { value: true })).status).toBe(404);
     }
+  });
+
+  it("serves live translation's languages and tickets to a judge, and refuses them with the flag off", async () => {
+    const judge = await session("judge-iac");
+    const languages = await call(judge.token, "GET", "/api/translation/languages");
+    expect(languages.body.languages.map((l: { code: string }) => l.code)).toEqual(["sq", "ro", "pl", "ar", "ku"]);
+    const ticket = await call(judge.token, "POST", "/api/translation/sessions", { language: "ar" });
+    expect(ticket.status).toBe(200);
+    expect(ticket.body).toMatchObject({ websocketPath: "/translation/ws", language: { code: "ar", rtl: true } });
+    expect(ticket.body.ticket).toMatch(/^mock-ticket\./);
+    expect((await call(judge.token, "POST", "/api/translation/sessions", { language: "xx" })).status).toBe(422);
+    expect((await call((await session("jadmin-iac")).token, "GET", "/api/translation/languages")).status).toBe(403);
+
+    const sys = await session("sysadmin");
+    await call(sys.token, "PUT", "/api/admin/feature-flags/live_translation", { value: false });
+    const off = await call(judge.token, "POST", "/api/translation/sessions", { language: "sq" });
+    expect([off.status, off.body.detail.code]).toEqual([403, "translation_disabled"]);
+    await call(sys.token, "PUT", "/api/admin/feature-flags/live_translation", { value: true });
   });
 
   it("serves templates_redesign and template_versioning from the redesign switch", async () => {

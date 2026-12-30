@@ -13,6 +13,7 @@
  * | `dictation_disabled` | 403  | dictation was switched off: read the flag again             |
  * | `feedback_reports_disabled` | 403 | reports from inside BenchNotes were switched off: read the flags again |
  * | `hearing_assistant_disabled` | 403 | Ask about this hearing was switched off: read the flags again |
+ * | `translation_disabled` | 403 | Live translation was switched off: read the flags again |
  * | `session_ended`    | 401    | the session has ended (DIAAT-565a): reported for any 401 from the API, whatever its own code |
  */
 
@@ -28,6 +29,7 @@ export const FEEDBACK_REPORTS_DISABLED = "feedback_reports_disabled";
  */
 export const SESSION_ENDED = "session_ended";
 export const HEARING_ASSISTANT_DISABLED = "hearing_assistant_disabled";
+export const TRANSLATION_DISABLED = "translation_disabled";
 
 /** The refusal's machine-readable code, from `{code}` or `{detail: {code}}`. */
 export function refusalCodeIn(body: unknown): string | undefined {
