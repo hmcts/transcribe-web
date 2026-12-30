@@ -278,10 +278,19 @@ export function DecisionTab({
   // that lands after it (during the opening read, say) does.
   const opening = useRef(false);
   useEffect(() => {
-    if (opened.current || !sharedRefresh || sharedRefresh.phase === "idle") {
+    if (opened.current || !sharedRefresh) return;
+    const { phase } = sharedRefresh;
+    if (phase === "idle") return;
+    opened.current = true;
+    // The workspace's first read, still out, already reads what is stored: with nothing of Details or
+    // Notes to save first, there is nothing more to read.
+    if (
+      phase !== "ready" &&
+      phase !== "error" &&
+      !(phase === "loading" && flushWork)
+    ) {
       return;
     }
-    opened.current = true;
     opening.current = true;
     void (async () => {
       try {
