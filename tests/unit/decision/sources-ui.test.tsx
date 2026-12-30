@@ -210,16 +210,17 @@ describe("the margin label of a block", () => {
 });
 
 describe("Show answers from Details", () => {
-  it("is a button whose name reads Show, then Hide, with no aria-pressed", async () => {
+  it("is a toggle button (aria-pressed) whose words read Show, then Hide (AC 3.1.1)", async () => {
     const user = userEvent.setup();
     tab();
     await screen.findByRole("article");
-    expect(toggle()).not.toHaveAttribute("aria-pressed");
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
     expect(toggle()).toHaveTextContent("Show answers from Details");
     await user.click(toggle());
-    expect(toggle()).not.toHaveAttribute("aria-pressed");
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
     expect(toggle()).toHaveTextContent("Hide answers from Details");
     await user.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
     expect(toggle()).toHaveTextContent("Show answers from Details");
   });
 
@@ -233,9 +234,11 @@ describe("Show answers from Details", () => {
     await user.keyboard("{Enter}");
     expect(toggle()).toHaveFocus();
     expect(toggle()).toHaveTextContent("Show answers from Details");
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
     await user.keyboard(" ");
     expect(toggle()).toHaveFocus();
     expect(toggle()).toHaveTextContent("Hide answers from Details");
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
   });
 
   it("marks answers from Details, inline and whole-box, only while it is on, with a hidden suffix", async () => {

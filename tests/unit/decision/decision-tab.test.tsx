@@ -326,7 +326,7 @@ describe("a hearing's own decision", () => {
       // its drawer is in versions-drawer.test.tsx): it is not a stand-in and opens a dialog.
       expect(
         group.getByRole("button", { name: "Show answers from Details" })
-      ).not.toHaveAttribute("aria-pressed");
+      ).toHaveAttribute("aria-pressed", "false");
       const versions = group.getByRole("button", { name: "Versions" });
       expect(versions).not.toHaveAttribute("aria-disabled");
       expect(versions).not.toHaveAttribute("data-placeholder");
