@@ -274,22 +274,24 @@ export function DecisionTab({
   const workSaved = useWorkSaved();
   const flushWork = workSaved?.flush;
   const opened = useRef(false);
-  // While the opening save and read are out, the save they make is not read a second time.
+  // While the opening save is out, the save it makes does not read the decision a second time; a save
+  // that lands after it (during the opening read, say) does.
   const opening = useRef(false);
   useEffect(() => {
-    if (opened.current || !sharedRefresh) return;
-    opened.current = true;
-    if (sharedRefresh.phase === "ready" || sharedRefresh.phase === "error") {
-      opening.current = true;
-      void (async () => {
-        try {
-          if (flushWork) await flushWork().catch(() => false);
-          await sharedRefresh.refresh();
-        } finally {
-          opening.current = false;
-        }
-      })();
+    if (opened.current || !sharedRefresh || sharedRefresh.phase === "idle") {
+      return;
     }
+    opened.current = true;
+    opening.current = true;
+    void (async () => {
+      try {
+        if (flushWork) await flushWork().catch(() => false);
+      } finally {
+        opening.current = false;
+      }
+      // A read still out (the workspace's first) is followed by another once it answers.
+      await sharedRefresh.refresh();
+    })();
   }, [sharedRefresh, flushWork]);
   const savedAt = workSaved?.savedAt ?? null;
   const lastSavedAt = useRef(savedAt);

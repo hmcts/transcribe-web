@@ -184,4 +184,55 @@ describe("the Decision tab and what Details and Notes saved (DIAAT-539 AC 1.1.7)
 
     expect(h.getDecision.mock.calls.length).toBe(reads + 1);
   });
+
+  it("saves first, then reads, when it opens while the workspace's first read is still out", async () => {
+    let first: (doc: unknown) => void = () => undefined;
+    h.getDecision.mockReset();
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            first = resolve;
+          })
+      )
+      .mockResolvedValue({ ...completeDocument(), state: "draft", version: 2 });
+    const flush = vi.fn().mockResolvedValue(true);
+    render(<Page initial={{ flush, savedAt: 1 }} />);
+    act(() => setShown(true));
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      first({ ...completeDocument(), state: "draft", version: 1 })
+    );
+    await settle();
+
+    // The last read starts after the save has been asked for.
+    const lastRead = Math.max(...h.getDecision.mock.invocationCallOrder);
+    expect(lastRead).toBeGreaterThan(flush.mock.invocationCallOrder[0]);
+  });
+
+  it("reads again for a save that lands during the opening read", async () => {
+    const flush = vi.fn().mockResolvedValue(true);
+    render(<Page initial={{ flush, savedAt: 1 }} />);
+    await settle();
+    let opening: (doc: unknown) => void = () => undefined;
+    h.getDecision.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          opening = resolve;
+        })
+    );
+    act(() => setShown(true));
+    await settle();
+    const reads = h.getDecision.mock.calls.length;
+
+    act(() => setSaved({ flush, savedAt: 2 }));
+    await act(async () =>
+      opening({ ...completeDocument(), state: "draft", version: 1 })
+    );
+    await settle();
+
+    expect(h.getDecision.mock.calls.length).toBe(reads + 1);
+  });
 });
