@@ -692,7 +692,8 @@ describe("no answer from a status change (DIAAT-542)", () => {
           new Promise<DecisionDocument>((resolve) => {
             answerPageRead = resolve;
           })
-      );
+      )
+      .mockResolvedValue(issuedDocument());
     await user.click(railButton("Mark as issued"));
     await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
     act(() => setVisibility("visible"));
@@ -708,6 +709,41 @@ describe("no answer from a status change (DIAAT-542)", () => {
     expect(
       document.querySelector('[data-slot="decision-action-failed"]')
     ).toBeNull();
+  });
+
+  it("reads once more after taking its answer, so a newer page read it dropped isn't lost", async () => {
+    const user = userEvent.setup();
+    await open(draft());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    let answerRecovery: (document: DecisionDocument) => void = () => {
+      // set when the recovery read starts
+    };
+    let answerPageRead: (document: DecisionDocument) => void = () => {
+      // set when the page's own read starts
+    };
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerRecovery = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerPageRead = resolve;
+          })
+      )
+      .mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as ready to issue"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
+    act(() => setVisibility("visible"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(3));
+    // The recovery read answers first, with ready; another tab then issues it, and the page's read,
+    // already out, answers with the issue.
+    await act(async () => answerRecovery(ready()));
+    await act(async () => answerPageRead(issuedDocument()));
+    await screen.findByRole("heading", { name: /Issued/ });
   });
 
   it("when its own read fails, still says done if a newer document arrived meanwhile", async () => {

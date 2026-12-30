@@ -318,7 +318,12 @@ export function DecisionStateProvider({
       const seen = latestOf();
       const shown = seen && seen !== before ? seen : null;
       const now = newerOf(shown, read);
-      if (now && now === read) apply(read);
+      if (now && now === read) {
+        apply(read);
+        // Taking it drops any page read still out, which may be newer still (another tab moved it on
+        // meanwhile): read once more, so the page ends on the newest.
+        void refresh();
+      }
       if (!now || !DONE[action](now)) {
         setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
         return false;
@@ -334,7 +339,7 @@ export function DecisionStateProvider({
       toast.success(text);
       return true;
     },
-    [hearingId, apply, latestOf]
+    [hearingId, apply, latestOf, refresh]
   );
 
   const clearFailure = useCallback(() => setFailure(null), []);
