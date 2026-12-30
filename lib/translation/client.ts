@@ -12,6 +12,7 @@ import type { Failure, TranslationAction } from "@/lib/translation/state";
 
 export interface SocketLike {
   readonly readyState: number;
+  readonly bufferedAmount: number;
   binaryType: BinaryType;
   send(data: string | ArrayBuffer): void;
   close(code?: number, reason?: string): void;
@@ -32,6 +33,9 @@ export interface TranslationClientDeps {
 const SOCKET_OPEN = 1;
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 15000];
 export const END_GRACE_MS = 2000;
+// About 2 s of 16 kHz 16-bit audio. Beyond this the connection is not keeping
+// up, and queuing more would only make the captions later.
+export const MAX_BUFFERED_BYTES = 64000;
 
 /**
  * One live translation session: microphone, ticket and WebSocket. It reports
@@ -42,6 +46,7 @@ export class TranslationClient {
   private socket: SocketLike | undefined;
   private audio: AudioCapture | undefined;
   private paused = false;
+  private userPaused = false;
   private stopped = true;
   private ready = false;
   private attempt = 0;
@@ -63,6 +68,7 @@ export class TranslationClient {
     const generation = ++this.generation;
     this.stopped = false;
     this.paused = false;
+    this.userPaused = false;
     this.ready = false;
     this.attempt = 0;
     this.dispatch({ type: "starting", language, at: this.now() });
@@ -89,17 +95,26 @@ export class TranslationClient {
   }
 
   pause(): void {
-    if (this.stopped || this.paused) return;
-    this.paused = true;
+    if (this.stopped || this.userPaused) return;
+    this.userPaused = true;
     this.sendControl({ type: "pause" });
-    this.dispatch({ type: "paused" });
+    this.setPaused(true);
   }
 
   resume(): void {
     if (this.stopped || !this.paused) return;
-    this.paused = false;
+    this.userPaused = false;
     this.sendControl({ type: "resume" });
-    this.dispatch({ type: "resumed" });
+    this.setPaused(false);
+  }
+
+  private setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    // Drops the samples the worklet holds, so no frame mixes speech from
+    // either side of a pause.
+    this.audio?.setPaused?.(paused);
+    this.dispatch({ type: paused ? "paused" : "resumed" });
   }
 
   end(): void {
@@ -161,7 +176,19 @@ export class TranslationClient {
       if (message.type === "ready") {
         this.ready = true;
         this.attempt = 0;
-        if (this.paused) this.sendControl({ type: "pause" });
+        if (this.userPaused) this.sendControl({ type: "pause" });
+      }
+      if (message.type === "status" && message.state === "paused") {
+        this.setPaused(true);
+        return;
+      }
+      if (
+        message.type === "status" &&
+        message.state === "listening" &&
+        this.paused
+      ) {
+        if (!this.userPaused) this.setPaused(false);
+        return;
       }
       this.dispatch({
         type: "server",
@@ -212,7 +239,10 @@ export class TranslationClient {
 
   private sendFrame(frame: ArrayBuffer): void {
     if (this.paused || this.stopped) return;
-    if (this.socket?.readyState === SOCKET_OPEN) this.socket.send(frame);
+    const socket = this.socket;
+    if (socket?.readyState !== SOCKET_OPEN) return;
+    if (socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
+    socket.send(frame);
   }
 
   private sendControl(control: ClientControl): void {

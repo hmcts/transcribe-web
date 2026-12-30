@@ -3,6 +3,7 @@ export const PCM_PROCESSOR = "translation-pcm";
 
 export interface AudioCapture {
   stop: () => void;
+  setPaused?: (paused: boolean) => void;
 }
 
 export class MicrophoneError extends Error {
@@ -77,6 +78,7 @@ export async function startAudioCapture(
 
     const audio = context;
     return {
+      setPaused: (paused) => node.port.postMessage(paused ? "pause" : "resume"),
       stop: () => {
         node.port.onmessage = null;
         node.port.postMessage("stop");

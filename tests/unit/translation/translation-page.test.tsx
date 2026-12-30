@@ -370,6 +370,18 @@ describe("TranslationPage live", () => {
     expect(flags.reload).toHaveBeenCalled();
   });
 
+  it("offers setup again once the flag is switched back on after a 4403", async () => {
+    const { fake, view } = await startLive();
+    act(() => fake.last().drop(4403));
+    flags.enabled = false;
+    view.rerender(<TranslationPage deps={fake.deps} />);
+    expect(screen.getByTestId("translation-switched-off")).toBeTruthy();
+    flags.enabled = true;
+    view.rerender(<TranslationPage deps={fake.deps} />);
+    expect(screen.queryByTestId("translation-switched-off")).toBeNull();
+    expect(await screen.findByRole("button", { name: /start/i })).toBeTruthy();
+  });
+
   it("releases the microphone and socket when the page is left", async () => {
     const { fake, view } = await startLive();
     const socket = fake.last();

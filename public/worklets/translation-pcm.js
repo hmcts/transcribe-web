@@ -105,14 +105,19 @@ if (
       super();
       this.encoder = new Pcm16Encoder(scope.sampleRate);
       this.running = true;
+      this.paused = false;
       this.port.onmessage = (/** @type {MessageEvent} */ event) => {
         if (event.data === "stop") this.running = false;
+        if (event.data === "pause" || event.data === "resume") {
+          this.paused = event.data === "pause";
+          this.encoder = new Pcm16Encoder(scope.sampleRate);
+        }
       };
     }
 
     /** @param {Float32Array[][]} inputs */
     process(inputs) {
-      const mono = mixToMono(inputs[0]);
+      const mono = this.paused ? undefined : mixToMono(inputs[0]);
       if (mono) {
         for (const frame of this.encoder.push(mono)) {
           this.port.postMessage(frame, [frame]);

@@ -38,6 +38,7 @@ export const SORANI: TranslationLanguage = {
 
 export class FakeSocket implements SocketLike {
   readyState = 0;
+  bufferedAmount = 0;
   binaryType: BinaryType = "blob";
   sent: (string | ArrayBuffer)[] = [];
   closedWith: number | undefined;
@@ -84,6 +85,7 @@ export function fakeDeps(overrides: Partial<TranslationClientDeps> = {}) {
   const sockets: FakeSocket[] = [];
   let onFrame: ((frame: ArrayBuffer) => void) | undefined;
   const stopAudio = vi.fn();
+  const setAudioPaused = vi.fn();
   let tickets = 0;
   const deps = {
     createSession: vi.fn(
@@ -101,7 +103,7 @@ export function fakeDeps(overrides: Partial<TranslationClientDeps> = {}) {
     }),
     startAudio: vi.fn(async (frame: (f: ArrayBuffer) => void) => {
       onFrame = frame;
-      return { stop: stopAudio };
+      return { stop: stopAudio, setPaused: setAudioPaused };
     }),
     socketUrl: (path: string) => `ws://test${path}`,
     now: () => 1000,
@@ -112,6 +114,7 @@ export function fakeDeps(overrides: Partial<TranslationClientDeps> = {}) {
     deps,
     sockets,
     stopAudio,
+    setAudioPaused,
     frame: (bytes = 3200) => onFrame?.(new ArrayBuffer(bytes)),
     last: () => sockets[sockets.length - 1],
   };

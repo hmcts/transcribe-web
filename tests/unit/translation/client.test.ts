@@ -3,6 +3,7 @@ import { TranslationSessionError } from "@/lib/translation/api";
 import { MicrophoneError } from "@/lib/translation/audio";
 import {
   END_GRACE_MS,
+  MAX_BUFFERED_BYTES,
   RECONNECT_DELAYS_MS,
   TranslationClient,
 } from "@/lib/translation/client";
@@ -100,6 +101,63 @@ describe("TranslationClient", () => {
     expect(t.last().controls()).toEqual(["pause", "resume"]);
     expect(t.last().sent.some((d) => d instanceof ArrayBuffer)).toBe(true);
     expect(t.state().phase).toBe("live");
+  });
+
+  it("tells the worklet to drop its partial frame at each pause and resume", async () => {
+    const t = setup();
+    await live(t);
+    t.client.pause();
+    t.client.resume();
+    expect(t.setAudioPaused.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("stops sending audio when the service reports paused, and resumes on Resume", async () => {
+    const t = setup();
+    await live(t);
+    t.last().receive({ type: "status", state: "paused" });
+    t.frame();
+    expect(t.last().sent.some((d) => d instanceof ArrayBuffer)).toBe(false);
+    expect(t.state().phase).toBe("paused");
+    expect(t.setAudioPaused).toHaveBeenCalledWith(true);
+
+    t.client.resume();
+    t.frame();
+    expect(t.last().controls()).toEqual(["resume"]);
+    expect(t.last().sent.some((d) => d instanceof ArrayBuffer)).toBe(true);
+    expect(t.state().phase).toBe("live");
+  });
+
+  it("follows the service back to listening after a pause it reported", async () => {
+    const t = setup();
+    await live(t);
+    t.last().receive({ type: "status", state: "paused" });
+    t.last().receive({ type: "status", state: "listening" });
+    t.frame();
+    expect(t.last().sent.some((d) => d instanceof ArrayBuffer)).toBe(true);
+    expect(t.state().phase).toBe("live");
+  });
+
+  it("stays paused if the service says listening while the user has paused", async () => {
+    const t = setup();
+    await live(t);
+    t.client.pause();
+    t.last().receive({ type: "status", state: "listening" });
+    t.frame();
+    expect(t.last().sent.some((d) => d instanceof ArrayBuffer)).toBe(false);
+    expect(t.state().phase).toBe("paused");
+  });
+
+  it("drops audio frames while the socket's send buffer is backed up", async () => {
+    const t = setup();
+    await live(t);
+    t.last().bufferedAmount = MAX_BUFFERED_BYTES + 1;
+    t.frame();
+    expect(t.last().sent.some((d) => d instanceof ArrayBuffer)).toBe(false);
+    t.last().bufferedAmount = 0;
+    t.frame();
+    expect(t.last().sent.filter((d) => d instanceof ArrayBuffer)).toHaveLength(
+      1
+    );
   });
 
   it("ends: sends end, stops the microphone, and closes after the server's ended", async () => {

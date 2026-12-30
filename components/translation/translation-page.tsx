@@ -115,6 +115,11 @@ export function TranslationPage({
   const flagsRead = useFlagsRead();
   const { reload } = useRuntimeFlags();
   const [switchedOff, setSwitchedOff] = useState(false);
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (enabled !== wasEnabled) {
+    setWasEnabled(enabled);
+    if (enabled) setSwitchedOff(false);
+  }
   const onSwitchedOff = useCallback(() => {
     setSwitchedOff(true);
     void reload();
