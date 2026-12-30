@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import {
   ASK_BOX_ID,
@@ -108,6 +108,16 @@ export function AskPanelContents({ tab }: { tab: WorkspaceTab }) {
     },
   });
 
+  // "View" in a quote's toast went to the Decision tab: read when it is pressed (the window may have
+  // narrowed since the quote), a sheet that would cover the tab closes and focus goes to the bar.
+  const sheetNow = useRef({ narrow, minimised });
+  sheetNow.current = { narrow, minimised };
+  const leaveForTheDecision = useCallback(() => {
+    if (!sheetNow.current.narrow || sheetNow.current.minimised) return;
+    ask.close(true);
+    focusAskPill();
+  }, [ask]);
+
   // Another tab or hearing opened while an answer was being written is the judge turning to
   // something else.
   const { judgeMoves, page } = ask;
@@ -160,13 +170,7 @@ export function AskPanelContents({ tab }: { tab: WorkspaceTab }) {
   if (minimised) return null;
   return (
     // "View" in a quote's toast goes to the Decision tab: on a narrow screen the sheet would cover it.
-    <QuoteViewProvider
-      value={() => {
-        if (!narrow || minimised) return;
-        ask.close(true);
-        focusAskPill();
-      }}
-    >
+    <QuoteViewProvider value={leaveForTheDecision}>
       <AskConversation
         heading={
           <h2 id="ask-h" className="text-base font-semibold">

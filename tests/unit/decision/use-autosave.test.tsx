@@ -803,3 +803,48 @@ describe("the leave guard", () => {
     confirm.mockRestore();
   });
 });
+
+describe("a save's answer that is older than what the page holds (DIAAT-545)", () => {
+  it("goes on from the newer version the page kept, so the next save is not refused", async () => {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      // The workspace's apply: an older document than the one held is not taken.
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    const slow = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValueOnce(slow.promise);
+    act(() => view.result.current.onParagraphs("Reasons", ["First."]));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["First."],
+      5
+    );
+
+    // A quote from Ask is answered first (version 7); the save's own answer (version 6) after it.
+    act(() => hold({ ...stored("Reasons", ["First."], 7), quotes: [] }));
+    await act(async () => slow.resolve(stored("Reasons", ["First."], 6)));
+
+    h.saveBlock.mockResolvedValueOnce(stored("Reasons", ["Second."], 8));
+    act(() => view.result.current.onParagraphs("Reasons", ["Second."]));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Second."],
+      7
+    );
+  });
+});

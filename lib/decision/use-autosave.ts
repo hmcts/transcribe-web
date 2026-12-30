@@ -162,6 +162,19 @@ function textsOf(block: Block | undefined): string[] | null {
   return block ? block.paragraphs.map((paragraph) => paragraph.text) : null;
 }
 
+/**
+ * A save's answer can come after a newer one the page took (a quote from Ask, DIAAT-545): the page
+ * keeps the newer document, and the next save goes on from its version, not from the older answer's.
+ */
+function newerVersion(
+  answered: number | null,
+  held: DecisionDocument | null | undefined
+): number | null {
+  return typeof answered === "number" && typeof held?.version === "number"
+    ? Math.max(answered, held.version)
+    : answered;
+}
+
 export function useAutosave({
   hearingId,
   document,
@@ -286,7 +299,7 @@ export function useAutosave({
         );
         // The tab moved to another hearing while this was out: its answer is not this page's.
         if (entry.hearingId !== hearingRef.current) return;
-        versionRef.current = answer.version;
+        versionRef.current = newerVersion(answer.version, documentRef.current);
         acks.current.set(tag, textsOf(answer.blocks[tag]) ?? entry.paragraphs);
         failures.current.delete(tag);
         conflicts.current.delete(tag);
@@ -531,7 +544,7 @@ export function useAutosave({
       try {
         const answer = await resetBlock(id, tag, versionRef.current);
         if (id !== hearingRef.current) return false;
-        versionRef.current = answer.version;
+        versionRef.current = newerVersion(answer.version, documentRef.current);
         const texts = textsOf(answer.blocks[tag]) ?? [];
         resets.current.delete(tag);
         const typedSince = dirty.current.get(tag);
