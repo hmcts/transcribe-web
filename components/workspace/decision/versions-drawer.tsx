@@ -514,6 +514,8 @@ export function VersionsControl({
       const made = await createVersion(hearingId);
       if (!alive.current) return;
       latest.current.onChanged(made.document);
+      // A drawer opened while the request was out read the list from before it: read it again.
+      if (made.created) setReloadKey((n) => n + 1);
       toast.success(createdToast(made.number, made.created));
     } catch {
       if (alive.current) toast.error(CREATE_VERSION_FAILED);

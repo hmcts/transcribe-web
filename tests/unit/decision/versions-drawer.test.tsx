@@ -884,6 +884,37 @@ describe("Create version (agreed 2026-12-31: saving never makes a version)", () 
     expect(spies.onChanged).toHaveBeenCalledWith(made);
   });
 
+  it("reads the list again in a drawer opened while the version was being created", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.createVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    render(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    const drawer = await openDrawer();
+    await waitFor(() =>
+      expect(drawer.querySelector('[data-version="5"]')).toHaveTextContent(
+        "Version 5 (current)"
+      )
+    );
+    h.listVersions.mockResolvedValue({
+      versions: [item(6, { current: true }), ...five()],
+      nextBefore: null,
+    });
+    await act(async () =>
+      answer({ document: current({ version: 6 }), number: 6, created: true })
+    );
+    await waitFor(() =>
+      expect(drawer.querySelector('[data-version="6"]')).toHaveTextContent(
+        "Version 6 (current)"
+      )
+    );
+  });
+
   it("says nothing has changed when there was nothing to keep", async () => {
     h.createVersion.mockResolvedValue({
       document: current(),
