@@ -40,6 +40,7 @@ import {
 } from "@/components/workspace/decision/version-banner";
 import { VersionsControl } from "@/components/workspace/decision/versions-drawer";
 import {
+  useDecisionAnswers,
   useDecisionInputs,
   useDictationContext,
   useWorkSaved,
@@ -264,6 +265,8 @@ export function DecisionTab({
   // A hearing's decision is read once for the whole workspace (the header reads it on every tab and the
   // rail acts on it, `decision-14`); the live draft's preview is the tab's own.
   const shared = useDecisionState();
+  // A restore puts the version's answers back in Details too (DIAAT-543 AC 5.1.3): shown at once.
+  const decisionAnswers = useDecisionAnswers();
   const ownLoad = useDecision(shared && subject === "hearing" ? null : source);
   const load = shared && subject === "hearing" ? shared.load : ownLoad;
   // Opening the tab reads it again, so what Details and Notes changed since shows (DIAAT-539 AC
@@ -326,6 +329,14 @@ export function DecisionTab({
     registerFlush(flushWaiting);
     return () => registerFlush(null);
   }, [registerFlush, flushWaiting, subject]);
+  // A quote from Ask holds the tab's saves until it is answered (DIAAT-545).
+  const registerHold = shared?.registerHold;
+  const holdWaiting = autosave.hold;
+  useEffect(() => {
+    if (!registerHold || subject !== "hearing") return;
+    registerHold(holdWaiting);
+    return () => registerHold(null);
+  }, [registerHold, holdWaiting, subject]);
   // DIAAT-543 (View): `?version=n` shows an older version read only, so a reload, Back and a shared
   // link all land on it. Only a hearing with its own id has versions.
   const versionNumber =
@@ -431,8 +442,11 @@ export function DecisionTab({
           latestDocument={load.latest}
           buttonRef={versionsButton}
           onView={(number) => showVersion(number)}
-          onRestored={(restored) => {
+          onRestored={(restored, restoredAnswers) => {
             load.apply(restored);
+            if (Object.keys(restoredAnswers).length > 0) {
+              decisionAnswers?.applyStoredAnswers?.(restoredAnswers);
+            }
             // Restoring while reading an older version ends the reading: the new current is shown.
             if (viewing) showVersion(null);
           }}

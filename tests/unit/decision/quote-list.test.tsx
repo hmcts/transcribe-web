@@ -151,8 +151,8 @@ async function ready(doc: DecisionDocument) {
   return view;
 }
 
-/** Every time button's name ends in "play ..." after its visible text. */
-const PLAY_NAME = /, play /;
+/** Every time button is named "Play the recording at" its visible text (AC 7.1.2). */
+const PLAY_NAME = /^Play the recording at /;
 
 const removeButtons = () =>
   screen.getAllByRole("button", { name: /^Remove the quote at / });
@@ -232,7 +232,7 @@ describe("the list of quotes under a box", () => {
   it("names the time button for the recording on a hearing of one day", async () => {
     await ready(withQuotes(completeDocument(), three.slice(0, 1)));
     expect(
-      screen.getByRole("button", { name: "13:49, play the recording" })
+      screen.getByRole("button", { name: "Play the recording at 13:49" })
     ).toHaveTextContent("13:49");
   });
 
@@ -245,21 +245,27 @@ describe("the list of quotes under a box", () => {
     await ready(twoDayDocument());
     const [first, second] = screen.getAllByRole("button", { name: PLAY_NAME });
     expect(first).toHaveTextContent("Day 1 · 12:34");
-    expect(computeAccessibleName(first)).toBe("Day 1 · 12:34, play day 1");
+    expect(computeAccessibleName(first)).toBe(
+      "Play the recording at Day 1 · 12:34"
+    );
     expect(second).toHaveTextContent("Day 2 · 1:01");
-    expect(computeAccessibleName(second)).toBe("Day 2 · 1:01, play day 2");
+    expect(computeAccessibleName(second)).toBe(
+      "Play the recording at Day 2 · 1:01"
+    );
     // The same time on two days is told apart in Remove's name.
     expect(
       screen.getByRole("button", { name: "Remove the quote at day 2, 1:01" })
     ).toBeInTheDocument();
   });
 
-  it("starts every time button's name with the text it shows (label in name, AC-X6)", async () => {
+  it("names every time button Play the recording at the text it shows (AC 7.1.2, label in name)", async () => {
     await ready(withQuotes(completeDocument(), three));
     for (const button of screen.getAllByRole("button", { name: PLAY_NAME })) {
       const shown = button.textContent ?? "";
       expect(shown).toMatch(/^\d+:\d\d$/);
-      expect(computeAccessibleName(button).startsWith(shown)).toBe(true);
+      expect(computeAccessibleName(button)).toBe(
+        `Play the recording at ${shown}`
+      );
     }
     cleanup();
     h.workspace = {
@@ -271,7 +277,9 @@ describe("the list of quotes under a box", () => {
     for (const button of screen.getAllByRole("button", { name: PLAY_NAME })) {
       const shown = button.textContent ?? "";
       expect(shown).toMatch(/^Day \d · \d+:\d\d$/);
-      expect(computeAccessibleName(button).startsWith(shown)).toBe(true);
+      expect(computeAccessibleName(button)).toBe(
+        `Play the recording at ${shown}`
+      );
     }
   });
 
@@ -289,9 +297,9 @@ describe("the list of quotes under a box", () => {
     expect(buttons[0].textContent).not.toBe("12:34");
     expect(buttons[1].textContent).toMatch(/ · 1:01$/);
     for (const button of buttons) {
-      expect(
-        computeAccessibleName(button).startsWith(button.textContent ?? "")
-      ).toBe(true);
+      expect(computeAccessibleName(button)).toBe(
+        `Play the recording at ${button.textContent ?? ""}`
+      );
     }
     expect(
       screen.getAllByRole("button", { name: /^Remove the quote at / })[1]
@@ -343,7 +351,9 @@ describe("the time button", () => {
     await ready(twoDayDocument());
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "Day 2 · 1:01, play day 2" })
+        screen.getByRole("button", {
+          name: "Play the recording at Day 2 · 1:01",
+        })
       );
     });
     expect(moments?.pending).toMatchObject({
@@ -364,13 +374,17 @@ describe("the time button", () => {
     // q-2 (segment_present true) and q-3 (false): both ask the same way, and neither sends a segment id.
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "Day 2 · 1:01, play day 2" })
+        screen.getByRole("button", {
+          name: "Play the recording at Day 2 · 1:01",
+        })
       );
     });
     const present = moments?.pending;
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "Day 2 · 20:03, play day 2" })
+        screen.getByRole("button", {
+          name: "Play the recording at Day 2 · 20:03",
+        })
       );
     });
     const merged = moments?.pending;

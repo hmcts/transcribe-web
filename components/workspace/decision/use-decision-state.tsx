@@ -97,6 +97,12 @@ export interface DecisionStateValue {
    * to a passage). False: it could not be saved. True at once when the tab is not on the page.
    */
   flushWaiting: () => Promise<boolean>;
+  /** The Decision tab hands its autosave's `hold` here while it is on the page (`null` when it leaves). */
+  registerHold: (
+    hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null
+  ) => void;
+  /** Run an operation with the Decision tab's saves held until it ends; at once when the tab is not open. */
+  holdSaves: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 const DecisionStateContext = createContext<DecisionStateValue | null>(null);
@@ -235,6 +241,53 @@ export function DecisionStateProvider({
   );
   const flushWaiting = useCallback(
     () => flushRef.current?.() ?? Promise.resolve(true),
+    []
+  );
+  const holdRef = useRef<
+    (<T>(operation: () => Promise<T>) => Promise<T>) | null
+  >(null);
+  // Requests made with no Decision tab on the page (a quote from the Transcript tab): a tab that opens
+  // while one is out waits for it before it saves anything.
+  const outstanding = useRef<Set<Promise<unknown>>>(new Set());
+  const registerHold = useCallback(
+    (hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null) => {
+      holdRef.current = hold;
+      if (!hold || outstanding.current.size === 0) return;
+      // One hold for every request still out: the saves wait for all of them, and go on from the newest
+      // decision any of them answered with.
+      const requests = [...outstanding.current];
+      void hold(async () => {
+        const answers = await Promise.allSettled(requests);
+        let newest: { version?: unknown } | null = null;
+        for (const answer of answers) {
+          const value = answer.status === "fulfilled" ? answer.value : null;
+          const version = (value as { version?: unknown } | null)?.version;
+          if (
+            typeof version === "number" &&
+            (typeof newest?.version !== "number" || version > newest.version)
+          ) {
+            newest = value as { version?: unknown };
+          }
+        }
+        return newest;
+      }).catch(() => undefined);
+    },
+    []
+  );
+  const holdSaves = useCallback(
+    <T,>(operation: () => Promise<T>): Promise<T> => {
+      // Every request is kept until it is answered, held or not: a Decision tab that opens meanwhile
+      // (the judge went to another tab and back) waits for it too.
+      const request = holdRef.current
+        ? holdRef.current(operation)
+        : operation();
+      outstanding.current.add(request);
+      const done = () => {
+        outstanding.current.delete(request);
+      };
+      request.then(done, done);
+      return request;
+    },
     []
   );
   // What the page holds now: after a save has answered, the render that draws it has not happened yet.
@@ -496,6 +549,8 @@ export function DecisionStateProvider({
             focusSavedLine,
             registerFlush,
             flushWaiting,
+            registerHold,
+            holdSaves,
           }
         : null,
     [
@@ -518,6 +573,8 @@ export function DecisionStateProvider({
       focusSavedLine,
       registerFlush,
       flushWaiting,
+      registerHold,
+      holdSaves,
     ]
   );
 

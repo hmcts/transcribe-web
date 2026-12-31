@@ -133,6 +133,8 @@ export interface UseAutosave extends AutosaveView {
    * (also none failed or in conflict). Call it before anything that leaves or changes the decision.
    */
   flush: () => Promise<boolean>;
+  /** Run an operation with no save starting until it ends (a save already out is waited for first). */
+  hold: <T>(operation: () => Promise<T>) => Promise<T>;
   /** Conflict: save the judge's text again against the decision as it is now. */
   keepMine: (tag: string) => Promise<void>;
   /** Conflict: drop the judge's text for the block and show the server's. */
@@ -160,6 +162,19 @@ function baselineOf(block: Block | undefined): string[] {
 
 function textsOf(block: Block | undefined): string[] | null {
   return block ? block.paragraphs.map((paragraph) => paragraph.text) : null;
+}
+
+/**
+ * A save's answer can come after a newer one the page took (a quote from Ask, DIAAT-545): the page
+ * keeps the newer document, and the next save goes on from its version, not from the older answer's.
+ */
+function newerVersion(
+  answered: number | null,
+  held: DecisionDocument | null | undefined
+): number | null {
+  return typeof answered === "number" && typeof held?.version === "number"
+    ? Math.max(answered, held.version)
+    : answered;
 }
 
 export function useAutosave({
@@ -286,7 +301,7 @@ export function useAutosave({
         );
         // The tab moved to another hearing while this was out: its answer is not this page's.
         if (entry.hearingId !== hearingRef.current) return;
-        versionRef.current = answer.version;
+        versionRef.current = newerVersion(answer.version, documentRef.current);
         acks.current.set(tag, textsOf(answer.blocks[tag]) ?? entry.paragraphs);
         failures.current.delete(tag);
         conflicts.current.delete(tag);
@@ -431,6 +446,8 @@ export function useAutosave({
     const flush = async () => {
       flushAll();
       await pump();
+      // Another request had the turn (a quote, a reset): the saves it held back go after it.
+      while (running.current) await running.current;
       return (
         dirty.current.size === 0 &&
         conflicts.current.size === 0 &&
@@ -440,6 +457,57 @@ export function useAutosave({
 
     const retry = async () => {
       await flush();
+    };
+
+    /**
+     * Run `operation` with no save starting until it ends (a save already out is waited for first).
+     * Words typed meanwhile wait and are saved when it ends, against the document it left (DIAAT-545:
+     * a quote from Ask is not answered over by a save that was sent before it).
+     */
+    const hold = async <T>(operation: () => Promise<T>): Promise<T> => {
+      // One request at a time, as a reset takes it: wait for the saves in flight, then take the turn.
+      while (running.current) await running.current;
+      let result: T | undefined;
+      let failure: { error: unknown } | null = null;
+      const job: Promise<void> = (async () => {
+        try {
+          // Called after the turn is taken, so one that throws at once still lets the turn go.
+          result = await Promise.resolve().then(operation);
+          // The operation's answer is the decision now (a quote): saves after it go on from its version,
+          // and a box it changed under words not saved yet is a conflict (the judge chooses), never saved over.
+          const answered = result as Partial<DecisionDocument> | null;
+          if (typeof answered?.version === "number") {
+            // The newest of the answer and what the page holds: its token goes on, and the words waiting are
+            // measured against its boxes (as the box would hold them), not against an older answer.
+            const held = documentRef.current;
+            const newest =
+              held &&
+              typeof held.version === "number" &&
+              held.version > answered.version
+                ? held
+                : (answered as DecisionDocument);
+            versionRef.current = newest.version ?? versionRef.current;
+            for (const tag of [...dirty.current.keys()]) {
+              const block = newest.blocks?.[tag];
+              if (!block) continue;
+              // The last save's words are not this answer's: a quote taken out can bring them back.
+              acks.current.delete(tag);
+              onServerValueChange(tag, baselineOf(block));
+            }
+          }
+        } catch (error) {
+          failure = { error };
+        } finally {
+          running.current = null;
+        }
+        publish();
+        // The saves it held back go now; the caller does not wait for them.
+        void pump();
+      })();
+      running.current = job;
+      await job;
+      if (failure) throw (failure as { error: unknown }).error;
+      return result as T;
     };
 
     /**
@@ -531,7 +599,7 @@ export function useAutosave({
       try {
         const answer = await resetBlock(id, tag, versionRef.current);
         if (id !== hearingRef.current) return false;
-        versionRef.current = answer.version;
+        versionRef.current = newerVersion(answer.version, documentRef.current);
         const texts = textsOf(answer.blocks[tag]) ?? [];
         resets.current.delete(tag);
         const typedSince = dirty.current.get(tag);
@@ -618,6 +686,7 @@ export function useAutosave({
       leaveHearing,
       flush,
       retry,
+      hold,
       keepMine,
       takeLatest,
       resetEdit,
@@ -694,6 +763,7 @@ export function useAutosave({
     onGroupBlur: machine.onGroupBlur,
     retry: machine.retry,
     flush,
+    hold: machine.hold,
     keepMine: machine.keepMine,
     takeLatest: machine.takeLatest,
     resetEdit: machine.resetEdit,

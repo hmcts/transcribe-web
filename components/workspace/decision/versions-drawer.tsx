@@ -27,6 +27,7 @@ import {
   restoreUnsavedFailure,
   staleRefusalText,
 } from "@/components/workspace/decision/restore-dialog";
+import { useDecisionAnswers } from "@/components/workspace/dictation/dictation-context";
 import { listVersions, restoreVersion } from "@/lib/decision/api";
 import { useDecisionAutosave } from "@/lib/decision/autosave-context";
 import { DecisionError } from "@/lib/decision/errors";
@@ -46,7 +47,7 @@ import { toast } from "@/lib/toast";
 //   "Show earlier versions" for the rest. "(current)", "Issued", View and Restore are text, never
 //   colour alone.
 // - View closes the drawer and puts `?version=n` in the address (`decision-tab.tsx`). Restore (never on
-//   the current version, never when the decision is issued) puts back the edits and quotes only (DA-12).
+//   the current version, never when the decision is issued) puts back the version's text and answers (DIAAT-543 AC 5.1.3).
 // - Nothing judge-written is sent to a log or to telemetry: the list holds the API's plain-words lines
 //   (labels and counts, `decision-7`), and the toast holds a version number and a count.
 //
@@ -396,8 +397,11 @@ export function VersionsControl({
   buttonRef: RefObject<HTMLButtonElement | null>;
   /** View: the drawer has closed; the page shows this version read only. */
   onView: (number: number) => void;
-  /** The new current decision a restore made. */
-  onRestored: (document: DecisionDocument) => void;
+  /** The new current decision a restore made, and the Details answers it put back (DIAAT-543 AC 5.1.3). */
+  onRestored: (
+    document: DecisionDocument,
+    restoredAnswers: Record<string, unknown>
+  ) => void;
   /** The decision as it is now, from a refusal that says it changed. */
   onChanged: (document: DecisionDocument) => void;
 }) {
@@ -414,8 +418,25 @@ export function VersionsControl({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
   const autosave = useDecisionAutosave();
-  const latest = useRef({ current, onRestored, onChanged, latestDocument });
-  latest.current = { current, onRestored, onChanged, latestDocument };
+  const detailsAnswers = useDecisionAnswers();
+  const flushDetails = detailsAnswers?.flush;
+  const holdDetails = detailsAnswers?.holdSaves;
+  const latest = useRef({
+    current,
+    onRestored,
+    onChanged,
+    latestDocument,
+    flushDetails,
+    holdDetails,
+  });
+  latest.current = {
+    current,
+    onRestored,
+    onChanged,
+    latestDocument,
+    flushDetails,
+    holdDetails,
+  };
   const issued = current.state === "issued";
 
   useEffect(() => {
@@ -467,16 +488,31 @@ export function VersionsControl({
         if (alive.current) setFailure(restoreUnsavedFailure(number));
         return;
       }
+      // So are Details' answers (DIAAT-543 AC 5.1.3): the restore compares the stored answers with
+      // the version's, and an answer still waiting on the page would be saved over the restored one.
+      const flushDetails = latest.current.flushDetails;
+      if (flushDetails && !(await flushDetails())) {
+        if (alive.current) setFailure(restoreUnsavedFailure(number));
+        return;
+      }
       const held = latest.current.latestDocument?.() ?? latest.current.current;
-      const document = await restoreVersion(hearingId, number, held.version);
-      restored.current = true;
-      setRestoring(null);
-      setOpen(false);
-      latest.current.onRestored(document);
+      // Details' saves are held from the request until the page holds the restored answers: a save
+      // in between would be measured against answers the restore has just replaced.
+      const hold =
+        latest.current.holdDetails ??
+        (<T,>(operation: () => Promise<T>) => operation());
+      const { document } = await hold(async () => {
+        const made = await restoreVersion(hearingId, number, held.version);
+        restored.current = true;
+        setRestoring(null);
+        setOpen(false);
+        latest.current.onRestored(made.document, made.restoredAnswers);
+        return made;
+      });
       focusButton();
       const saved = document.version;
-      // The restore answers with the document only: how many boxes were left out is in the new
-      // version's own summary lines, so the first page of the list is read for them. If that read
+      // How many boxes and answers were not restored is in the new version's own summary lines, so
+      // the first page of the list is read for them. If that read
       // fails the toast simply leaves the count out; the version's line still names them.
       let skipped = 0;
       try {

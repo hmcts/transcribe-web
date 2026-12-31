@@ -209,6 +209,17 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   }, [run, clearTimer]);
 
   const apply = useCallback((next: DecisionDocument) => {
+    // Answers can arrive out of order (a quote from Ask while the Decision tab saves, DIAAT-545): a
+    // document older than the one held is not taken. The token only goes up while the decision exists.
+    const held = documentRef.current;
+    if (
+      held &&
+      typeof held.version === "number" &&
+      typeof next.version === "number" &&
+      next.version < held.version
+    ) {
+      return;
+    }
     generation.current += 1;
     documentRef.current = next;
     setDocument(next);
