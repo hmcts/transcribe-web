@@ -29,7 +29,7 @@ export function restoreTitle(number: number): string {
 }
 
 export function restoreText(number: number): string {
-  return `This makes a new version with version ${number}'s text and answers. The current version is kept in the list.`;
+  return `This makes a new version with version ${number}’s text and answers. The current version is kept in the list.`;
 }
 
 /** What went wrong, in words, with the API's reference for support when it gave one. */

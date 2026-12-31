@@ -9,16 +9,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   listVersions: vi.fn(),
   restoreVersion: vi.fn(),
+  createVersion: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("@/lib/decision/api", () => ({
   listVersions: h.listVersions,
   restoreVersion: h.restoreVersion,
+  createVersion: h.createVersion,
 }));
 vi.mock("@/lib/toast", () => ({ toast: h.toast }));
 
 import {
+  CREATE_VERSION_FAILED,
+  CREATE_VERSION_UNSAVED,
+  createdToast,
   EARLIER_FAILED_TEXT,
   LIST_FAILED_TEXT,
   NO_VERSIONS_TEXT,
@@ -145,6 +150,7 @@ async function openDrawer() {
 beforeEach(() => {
   h.listVersions.mockReset();
   h.restoreVersion.mockReset();
+  h.createVersion.mockReset();
   h.toast.success.mockReset();
   h.toast.error.mockReset();
   spies.onView.mockReset();
@@ -173,7 +179,7 @@ describe("the button and the drawer", () => {
   it("adds the issued sentence to the intro when the decision is issued", async () => {
     render(<Harness document={current({ state: "issued" })} />);
     expect(descriptionOf(await openDrawer())).toBe(
-      `${VERSIONS_INTRO} The issued version can't be changed.`
+      `${VERSIONS_INTRO} The issued version can’t be changed.`
     );
   });
 
@@ -526,7 +532,7 @@ describe("Restore", () => {
     render(<Harness />);
     const dialog = await askRestore();
     expect(descriptionOf(dialog)).toBe(
-      "This makes a new version with version 3's text and answers. The current version is kept in the list."
+      "This makes a new version with version 3’s text and answers. The current version is kept in the list."
     );
     expect(h.restoreVersion).not.toHaveBeenCalled();
   });
@@ -573,6 +579,13 @@ describe("Restore", () => {
       document: restoredDocument(6),
       restoredAnswers: {},
     });
+    // The number in the toast is the new version's, from the list: never the document's save counter.
+    h.listVersions
+      .mockResolvedValueOnce({ versions: five(), nextBefore: null })
+      .mockResolvedValueOnce({
+        versions: [item(4, { current: true }), ...five().slice(1)],
+        nextBefore: null,
+      });
     render(<Harness />);
     await askRestore();
     await userEvent.click(
@@ -587,7 +600,7 @@ describe("Restore", () => {
     expect(screen.getByRole("button", { name: "Versions" })).toHaveFocus();
     await waitFor(() =>
       expect(h.toast.success).toHaveBeenCalledWith(
-        "Restored version 3. Saved as version 6."
+        "Restored version 3. Saved as version 4."
       )
     );
   });
@@ -714,10 +727,9 @@ describe("Restore", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Restore version 3" })
     );
+    // Without the list there is no version number to give: the toast leaves it out.
     await waitFor(() =>
-      expect(h.toast.success).toHaveBeenCalledWith(
-        "Restored version 3. Saved as version 6."
-      )
+      expect(h.toast.success).toHaveBeenCalledWith("Restored version 3.")
     );
   });
 
@@ -850,6 +862,89 @@ describe("Restore", () => {
     );
     await waitFor(() => expect(h.listVersions).toHaveBeenCalledTimes(2));
     expect(spies.onChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe("Create version (agreed 2026-12-31: saving never makes a version)", () => {
+  it("keeps the decision as a version, takes the answer as the current decision, and says which", async () => {
+    const made = current({ version: 7 });
+    h.createVersion.mockResolvedValue({
+      document: made,
+      number: 4,
+      created: true,
+    });
+    render(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Created version 4.")
+    );
+    expect(h.createVersion).toHaveBeenCalledWith(HEARING);
+    expect(spies.onChanged).toHaveBeenCalledWith(made);
+  });
+
+  it("says nothing has changed when there was nothing to keep", async () => {
+    h.createVersion.mockResolvedValue({
+      document: current(),
+      number: 4,
+      created: false,
+    });
+    render(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith(
+        "Nothing has changed since version 4."
+      )
+    );
+  });
+
+  it("saves Details' answers first, and creates nothing when they can't be saved", async () => {
+    const flush = vi.fn().mockResolvedValue(false);
+    const context = {
+      answers: { template: null, values: {}, setAnswer: vi.fn(), flush },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <Harness />
+      </DictationContextProvider>
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(CREATE_VERSION_UNSAVED)
+    );
+    expect(h.createVersion).not.toHaveBeenCalled();
+  });
+
+  it("says so when the version could not be created", async () => {
+    h.createVersion.mockRejectedValue(refusal(500, "unknown"));
+    render(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(CREATE_VERSION_FAILED)
+    );
+    expect(spies.onChanged).not.toHaveBeenCalled();
+  });
+
+  it("is not offered once the decision is issued: the issued version is kept already", () => {
+    render(<Harness document={current({ state: "issued" })} />);
+    expect(
+      screen.queryByRole("button", { name: "Create version" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Versions" })
+    ).toBeInTheDocument();
+  });
+
+  it("words the toast", () => {
+    expect(createdToast(3, true)).toBe("Created version 3.");
+    expect(createdToast(3, false)).toBe("Nothing has changed since version 3.");
   });
 });
 

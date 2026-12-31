@@ -295,6 +295,40 @@ export async function restoreVersion(
   return { document: document as DecisionDocument, restoredAnswers };
 }
 
+/** "Create version"'s answer: the decision, the version now kept, and whether this call kept it. */
+export interface CreatedVersion {
+  document: DecisionDocument;
+  /** The number of the version the judge now has. */
+  number: number;
+  /** False when nothing had changed since that version, so nothing was written. */
+  created: boolean;
+}
+
+/**
+ * "Create version" (agreed 2026-12-31): saving never makes a version; this keeps the decision as it
+ * now stands as a version, and later saves go into a new one.
+ */
+export async function createVersion(
+  hearingId: string
+): Promise<CreatedVersion> {
+  const answer = await documentCall(decisionPaths.versions(hearingId), {
+    method: "POST",
+  });
+  const {
+    version_number: number,
+    created,
+    ...document
+  } = answer as DecisionDocument & {
+    version_number?: unknown;
+    created?: unknown;
+  };
+  return {
+    document: document as DecisionDocument,
+    number: typeof number === "number" ? number : 0,
+    created: created === true,
+  };
+}
+
 /** Quote a passage: ids only; the server reads the segment (DA-15). */
 export function addQuote(
   hearingId: string,

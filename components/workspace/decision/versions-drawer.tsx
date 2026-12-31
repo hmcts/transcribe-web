@@ -1,6 +1,6 @@
 "use client";
 
-import { History } from "lucide-react";
+import { BookmarkPlus, History } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -28,7 +28,11 @@ import {
   staleRefusalText,
 } from "@/components/workspace/decision/restore-dialog";
 import { useDecisionAnswers } from "@/components/workspace/dictation/dictation-context";
-import { listVersions, restoreVersion } from "@/lib/decision/api";
+import {
+  createVersion,
+  listVersions,
+  restoreVersion,
+} from "@/lib/decision/api";
 import { useDecisionAutosave } from "@/lib/decision/autosave-context";
 import { DecisionError } from "@/lib/decision/errors";
 import { formatWhen } from "@/lib/decision/format-when";
@@ -55,9 +59,24 @@ import { toast } from "@/lib/toast";
 // the content area owns the final wording (D21, D24).
 
 /** The first sentence of the drawer; "when issued" adds the second. */
+// Versions (agreed 2026-12-31): saving never makes one. The judge makes one with "Create version";
+// issuing makes one, and so does reopening an issued decision and restoring an older version. The
+// newest, "(current)", is the one being worked on until the judge creates a version.
 export const VERSIONS_INTRO =
-  "Every save of this decision. Restoring an older one makes a new version, so nothing is lost.";
-export const VERSIONS_ISSUED_SENTENCE = " The issued version can't be changed.";
+  "The versions you created, and each one issued. Restoring an older one makes a new version, so nothing is lost.";
+export const CREATE_VERSION_LABEL = "Create version";
+export const CREATE_VERSION_FAILED =
+  "The version couldn’t be created. Try again.";
+export const CREATE_VERSION_UNSAVED =
+  "Your latest changes couldn’t be saved, so no version was created. Try again.";
+
+/** The toast after "Create version": the number, or that nothing had changed since it. */
+export function createdToast(number: number, created: boolean): string {
+  return created
+    ? `Created version ${number}.`
+    : `Nothing has changed since version ${number}.`;
+}
+export const VERSIONS_ISSUED_SENTENCE = " The issued version can’t be changed.";
 export const NO_VERSIONS_TEXT =
   "No versions yet. The first one is made when the decision is first saved.";
 export const LIST_FAILED_TEXT = "The versions couldn't be loaded.";
@@ -475,6 +494,35 @@ export function VersionsControl({
     setFailure(null);
   };
 
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const create = async () => {
+    if (creatingRef.current || busyRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      // What is typed or answered but not saved yet goes into the version: it is saved first.
+      if (autosave && !(await autosave.flush())) {
+        toast.error(CREATE_VERSION_UNSAVED);
+        return;
+      }
+      const flushDetails = latest.current.flushDetails;
+      if (flushDetails && !(await flushDetails())) {
+        toast.error(CREATE_VERSION_UNSAVED);
+        return;
+      }
+      const made = await createVersion(hearingId);
+      if (!alive.current) return;
+      latest.current.onChanged(made.document);
+      toast.success(createdToast(made.number, made.created));
+    } catch {
+      if (alive.current) toast.error(CREATE_VERSION_FAILED);
+    } finally {
+      creatingRef.current = false;
+      if (alive.current) setCreating(false);
+    }
+  };
+
   const restore = async () => {
     const number = restoring;
     if (number === null || busyRef.current) return;
@@ -501,7 +549,7 @@ export function VersionsControl({
       const hold =
         latest.current.holdDetails ??
         (<T,>(operation: () => Promise<T>) => operation());
-      const { document } = await hold(async () => {
+      await hold(async () => {
         const made = await restoreVersion(hearingId, number, held.version);
         restored.current = true;
         setRestoring(null);
@@ -510,14 +558,16 @@ export function VersionsControl({
         return made;
       });
       focusButton();
-      const saved = document.version;
-      // How many boxes and answers were not restored is in the new version's own summary lines, so
-      // the first page of the list is read for them. If that read
-      // fails the toast simply leaves the count out; the version's line still names them.
+      // The new version's number, and how many boxes and answers were not restored (its own summary
+      // lines), are read from the first page of the list: the document's `version` is the save
+      // counter, not a version number. If that read fails the toast leaves both out; the version's
+      // line still names them.
+      let saved: number | null = null;
       let skipped = 0;
       try {
         const page = await listVersions(hearingId, { limit: 5 });
-        const made = page.versions.find((item) => item.number === saved);
+        const made = page.versions.find((item) => item.current);
+        saved = made ? made.number : null;
         skipped = made ? notRestoredCount(made.summary) : 0;
       } catch {
         skipped = 0;
@@ -542,6 +592,18 @@ export function VersionsControl({
 
   return (
     <>
+      {issued ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={creating}
+          onClick={() => void create()}
+        >
+          <BookmarkPlus aria-hidden="true" />
+          {CREATE_VERSION_LABEL}
+        </Button>
+      )}
       <Button
         ref={buttonRef}
         type="button"

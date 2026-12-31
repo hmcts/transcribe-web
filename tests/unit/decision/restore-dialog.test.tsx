@@ -52,11 +52,11 @@ describe("the copy", () => {
     const dialog = screen.getByRole("dialog", { name: "Restore version 3?" });
     expect(nameOf(dialog)).toBe("Restore version 3?");
     expect(descriptionOf(dialog)).toBe(
-      "This makes a new version with version 3's text and answers. The current version is kept in the list."
+      "This makes a new version with version 3’s text and answers. The current version is kept in the list."
     );
     expect(restoreTitle(3)).toBe("Restore version 3?");
     expect(restoreText(7)).toBe(
-      "This makes a new version with version 7's text and answers. The current version is kept in the list."
+      "This makes a new version with version 7’s text and answers. The current version is kept in the list."
     );
   });
 
