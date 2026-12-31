@@ -91,8 +91,8 @@ export function QuoteButton({
           {QUOTE_ISSUED}
         </span>
       ) : null}
-      {/* The failure stays until the next press: a persistent status, not a toast (D24). It shows at
-          every copy of the passage's button, and is announced only at the one that was pressed. */}
+      {/* The failure stays until the next press, not a toast (D24). It shows at every copy of the
+          passage's button; the quotes provider announces it once. */}
       <span
         id={failureId}
         className={
@@ -102,11 +102,6 @@ export function QuoteButton({
         }
       >
         {failure}
-      </span>
-      <span role="status" className="sr-only">
-        {failure && quotes.failureOriginOf(jobId, segmentId) === failureId
-          ? failure
-          : ""}
       </span>
     </>
   );

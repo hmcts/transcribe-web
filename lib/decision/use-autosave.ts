@@ -199,8 +199,6 @@ export function useAutosave({
   const redraw = useRef(new Map<string, number>());
   const resets = useRef(new Map<string, ResetStatus>());
   const running = useRef<Promise<void> | null>(null);
-  /** Operations holding saves (a quote being added from Ask, DIAAT-545): no save starts meanwhile. */
-  const holds = useRef(0);
   const alive = useRef(true);
   const published = useRef(JSON.stringify(EMPTY_VIEW));
 
@@ -348,8 +346,6 @@ export function useAutosave({
     /** Save whatever is due, one request at a time, until nothing is. */
     const pump = (): Promise<void> => {
       if (running.current) return running.current;
-      // Held: what is due waits, and is saved when the hold ends.
-      if (holds.current > 0) return Promise.resolve();
       // Nothing due: nothing to start. (A loop that ends before it is stored in `running` would
       // leave a finished promise there, and every later pump would return it and never save.)
       if (due.current.size === 0) return Promise.resolve();
@@ -450,6 +446,8 @@ export function useAutosave({
     const flush = async () => {
       flushAll();
       await pump();
+      // Another request had the turn (a quote, a reset): the saves it held back go after it.
+      while (running.current) await running.current;
       return (
         dirty.current.size === 0 &&
         conflicts.current.size === 0 &&
@@ -467,14 +465,31 @@ export function useAutosave({
      * a quote from Ask is not answered over by a save that was sent before it).
      */
     const hold = async <T>(operation: () => Promise<T>): Promise<T> => {
-      holds.current += 1;
-      try {
-        if (running.current) await running.current;
-        return await operation();
-      } finally {
-        holds.current -= 1;
-        if (holds.current === 0) void pump();
-      }
+      // One request at a time, as a reset takes it: wait for the saves in flight, then take the turn.
+      while (running.current) await running.current;
+      let result: T | undefined;
+      let failure: { error: unknown } | null = null;
+      const job: Promise<void> = (async () => {
+        try {
+          result = await operation();
+          // The operation's answer is the decision now (a quote): saves after it go on from its version.
+          const version = (result as { version?: unknown } | null)?.version;
+          if (typeof version === "number") {
+            versionRef.current = newerVersion(version, documentRef.current);
+          }
+        } catch (error) {
+          failure = { error };
+        } finally {
+          running.current = null;
+        }
+        publish();
+        // The saves it held back go now; the caller does not wait for them.
+        void pump();
+      })();
+      running.current = job;
+      await job;
+      if (failure) throw (failure as { error: unknown }).error;
+      return result as T;
     };
 
     /**

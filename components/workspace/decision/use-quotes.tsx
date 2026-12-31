@@ -188,8 +188,12 @@ function OwnQuotesProvider({
   const quotes = document?.quotes ?? NO_QUOTES;
   const offered = document !== null && target !== null;
 
+  // A failure is announced once, here (the button pressed may be gone by then: Ask minimised, the tab
+  // left); each copy of the passage's button shows it.
+  const [announced, setAnnounced] = useState("");
   const setFailure = useCallback(
     (key: string, words: string | null, origin: string | null = null) => {
+      if (words !== null) setAnnounced(words);
       setFailures((all) => {
         if (words === null) {
           if (!(key in all)) return all;
@@ -321,6 +325,9 @@ function OwnQuotesProvider({
   return (
     <QuotesContext.Provider value={off ? null : enabled ? value : inherited}>
       {children}
+      <span role="status" className="sr-only" data-slot="quote-announcer">
+        {enabled ? announced : ""}
+      </span>
     </QuotesContext.Provider>
   );
 }

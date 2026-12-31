@@ -34,7 +34,9 @@ export function AskSources({
   // Quote (DIAAT-545 AC 7.1.1, "Quote on a source in Ask"): the Transcript tab's own button, so the
   // two say the same and stay in step. It draws nothing where a quote can't be made (no quotes
   // provider: outside a hearing workspace, no template, no Decision tab).
-  const days = useWorkspace()?.hearing?.days ?? [];
+  const workspace = useWorkspace();
+  const days = workspace?.hearing?.days ?? [];
+  const loadedDays = workspace?.state?.loadedDayIds;
   const quotes = useQuotes();
   return (
     <div className="mt-4">
@@ -101,7 +103,7 @@ export function AskSources({
                   Go to passage
                 </Button>
                 {/* Only a passage of a recording the hearing still has: a deleted one can't be quoted. */}
-                {quotable(days, source, quotes) ? (
+                {quotable(days, source, quotes, loadedDays) ? (
                   <QuoteButton
                     jobId={source.dayId}
                     segmentId={source.segmentId}
@@ -137,13 +139,14 @@ function dayLabelOf(
 function quotable(
   days: readonly { id: string; segments?: readonly { id: string }[] }[],
   source: AskSource,
-  quotes: QuotesValue | null
+  quotes: QuotesValue | null,
+  loadedDays: ReadonlySet<string> | undefined
 ): boolean {
   const day = days.find((d) => d.id === source.dayId);
   if (!day) return false;
   if (quotes?.isQuoted(source.dayId, source.segmentId)) return true;
-  const segments = day.segments ?? [];
-  return (
-    segments.length === 0 || segments.some((s) => s.id === source.segmentId)
-  );
+  // Not loaded yet: the passage is taken to be there (the server says if it is not). Loaded, with no
+  // passages at all (an empty transcript) or without this one: it can't be quoted.
+  if (!loadedDays?.has(day.id) && !day.segments?.length) return true;
+  return (day.segments ?? []).some((s) => s.id === source.segmentId);
 }

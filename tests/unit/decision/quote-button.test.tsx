@@ -24,11 +24,15 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 let workspaceDays: { id: string; segments?: { id: string }[] }[] = [
   { id: "job-day-1" },
 ];
+let workspaceLoaded: ReadonlySet<string> = new Set();
 vi.mock("@/components/workspace/workspace-context", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/components/workspace/workspace-context")
   >()),
-  useWorkspace: () => ({ hearing: { days: workspaceDays } }),
+  useWorkspace: () => ({
+    hearing: { days: workspaceDays },
+    state: { loadedDayIds: workspaceLoaded },
+  }),
 }));
 
 import { AskSources } from "@/components/ask/ask-sources";
@@ -446,6 +450,52 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
       </QuotesProvider>
     );
     expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a Decision tab that opens while a quote is out waits for it", async () => {
+    const user = userEvent.setup();
+    let answer: (doc: DecisionDocument) => void = () => undefined;
+    h.addQuote.mockReturnValue(
+      new Promise<DecisionDocument>((resolve) => {
+        answer = resolve;
+      })
+    );
+    const steps: string[] = [];
+    const hold = vi.fn(async (operation: () => Promise<unknown>) => {
+      steps.push("held");
+      await operation();
+      steps.push("released");
+    });
+    let open: () => void = () => undefined;
+    function LateDecisionTab() {
+      const state = useDecisionState();
+      open = () => state?.registerHold(hold as never);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <LateDecisionTab />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    act(() => open());
+    expect(steps).toEqual(["held"]);
+    await act(async () => answer(withQuotes(completeDocument(), quoteOf())));
+    await waitFor(() => expect(steps).toEqual(["held", "released"]));
+  });
+
+  it("is not offered on a loaded day with no passages (an empty transcript)", async () => {
+    workspaceLoaded = new Set([JOB]);
+    render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalled());
+    await screen.findByRole("button", { name: /^Play from/ });
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
+    workspaceLoaded = new Set();
   });
 
   it("holds the Decision tab's saves while the quote is out", async () => {

@@ -246,15 +246,30 @@ export function DecisionStateProvider({
   const holdRef = useRef<
     (<T>(operation: () => Promise<T>) => Promise<T>) | null
   >(null);
+  // Requests made with no Decision tab on the page (a quote from the Transcript tab): a tab that opens
+  // while one is out waits for it before it saves anything.
+  const outstanding = useRef<Set<Promise<unknown>>>(new Set());
   const registerHold = useCallback(
     (hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null) => {
       holdRef.current = hold;
+      if (!hold) return;
+      for (const request of outstanding.current) {
+        void hold(() => request.catch(() => undefined)).catch(() => undefined);
+      }
     },
     []
   );
   const holdSaves = useCallback(
-    <T,>(operation: () => Promise<T>): Promise<T> =>
-      holdRef.current ? holdRef.current(operation) : operation(),
+    <T,>(operation: () => Promise<T>): Promise<T> => {
+      if (holdRef.current) return holdRef.current(operation);
+      const request = operation();
+      outstanding.current.add(request);
+      const done = () => {
+        outstanding.current.delete(request);
+      };
+      request.then(done, done);
+      return request;
+    },
     []
   );
   // What the page holds now: after a save has answered, the render that draws it has not happened yet.

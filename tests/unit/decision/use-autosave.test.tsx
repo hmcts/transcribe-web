@@ -883,3 +883,53 @@ describe("hold (DIAAT-545)", () => {
     );
   });
 });
+
+describe("hold: what waits behind it (DIAAT-545)", () => {
+  it("a save asked for while a quote is out waits for it, then saves with the quote's version", async () => {
+    const save = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValue(save.promise);
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    let flushed: boolean | undefined;
+    let flushing!: Promise<boolean>;
+    act(() => {
+      flushing = result.current.autosave.flush().then((ok) => {
+        flushed = ok;
+        return ok;
+      });
+    });
+    await settle();
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(flushed).toBeUndefined();
+
+    await act(async () => {
+      quote.resolve({ ...completeDocument(), state: "draft", version: 3 });
+      await held;
+    });
+    await settle();
+    // The save the quote held back is out: the flush waits for it, not only for the quote.
+    expect(flushed).toBeUndefined();
+    await act(async () => {
+      save.resolve(stored("Reasons", ["Typed."], 4));
+      await flushing;
+    });
+
+    expect(flushed).toBe(true);
+    expect(h.saveBlock).toHaveBeenCalledTimes(1);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Typed."],
+      3
+    );
+  });
+});
