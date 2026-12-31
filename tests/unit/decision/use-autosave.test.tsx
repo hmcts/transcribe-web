@@ -849,6 +849,37 @@ describe("a save's answer that is older than what the page holds (DIAAT-545)", (
   });
 });
 
+describe("a save's answer older than a decision with other words in that box", () => {
+  it("keeps the words waiting, in conflict with the newer ones, and never takes them as saved", async () => {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    const slow = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValueOnce(slow.promise);
+    act(() => view.result.current.onParagraphs("Reasons", ["Mine."]));
+    await tick(AUTOSAVE_DELAY_MS);
+
+    // Another tab's save of the same box is answered first (version 7); this save's answer (6) after it.
+    act(() => hold(stored("Reasons", ["Theirs."], 7)));
+    await act(async () => slow.resolve(stored("Reasons", ["Mine."], 6)));
+
+    expect(Object.keys(view.result.current.conflicts)).toEqual(["Reasons"]);
+    expect(view.result.current.unsaved).toBe(true);
+  });
+});
+
 describe("hold (DIAAT-545)", () => {
   it("starts no save while an operation holds them, and saves what waited when it ends", async () => {
     h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed meanwhile."], 2));

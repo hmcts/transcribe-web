@@ -10,6 +10,9 @@ const h = vi.hoisted(() => ({
   listVersions: vi.fn(),
   restoreVersion: vi.fn(),
   createVersion: vi.fn(),
+  decisionState: null as null | {
+    holdSaves: <T>(operation: () => Promise<T>) => Promise<T>;
+  },
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -19,6 +22,9 @@ vi.mock("@/lib/decision/api", () => ({
   createVersion: h.createVersion,
 }));
 vi.mock("@/lib/toast", () => ({ toast: h.toast }));
+vi.mock("@/components/workspace/decision/use-decision-state", () => ({
+  useDecisionState: () => h.decisionState,
+}));
 
 import {
   CREATE_VERSION_FAILED,
@@ -152,6 +158,7 @@ beforeEach(() => {
   h.listVersions.mockReset();
   h.restoreVersion.mockReset();
   h.createVersion.mockReset();
+  h.decisionState = null;
   h.toast.success.mockReset();
   h.toast.error.mockReset();
   spies.onView.mockReset();
@@ -1028,6 +1035,40 @@ describe("Create version (agreed 2026-12-31: saving never makes a version)", () 
     const made = current({ version: 6 });
     await act(async () => answer({ document: made, number: 6, created: true }));
     expect(spies.onChanged).toHaveBeenCalledWith(made);
+  });
+
+  it("holds the workspace's decision saves, so a Decision tab opened again meanwhile waits too", async () => {
+    const steps: string[] = [];
+    h.createVersion.mockImplementation(async () => {
+      steps.push("create");
+      return { document: current({ version: 6 }), number: 6, created: true };
+    });
+    const tabHold = vi.fn(async (operation: () => Promise<unknown>) =>
+      operation()
+    );
+    h.decisionState = {
+      holdSaves: vi.fn(async (operation) => {
+        steps.push("workspace hold");
+        const out = await operation();
+        steps.push("release");
+        return out;
+      }) as unknown as <T>(operation: () => Promise<T>) => Promise<T>,
+    };
+    const autosave = {
+      flush: vi.fn().mockResolvedValue(true),
+      hold: tabHold,
+    } as unknown as Parameters<typeof AutosaveProvider>[0]["value"];
+    render(
+      <AutosaveProvider value={autosave}>
+        <Harness />
+      </AutosaveProvider>
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    await waitFor(() => expect(steps).toContain("release"));
+    expect(steps).toEqual(["workspace hold", "create", "release"]);
+    expect(tabHold).not.toHaveBeenCalled();
   });
 
   it("says nothing has changed when there was nothing to keep", async () => {

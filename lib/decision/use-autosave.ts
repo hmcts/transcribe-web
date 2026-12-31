@@ -302,6 +302,25 @@ export function useAutosave({
         // The tab moved to another hearing while this was out: its answer is not this page's.
         if (entry.hearingId !== hearingRef.current) return;
         versionRef.current = newerVersion(answer.version, documentRef.current);
+        // A newer decision came in meanwhile (a quote, another tab's save) with other words in this box:
+        // this answer is not what the box now holds on the server, so the words are not taken as saved.
+        // They stay waiting, in conflict with the newer words, for the judge to choose.
+        const held = documentRef.current;
+        const theirs =
+          held &&
+          typeof held.version === "number" &&
+          typeof answer.version === "number" &&
+          held.version > answer.version
+            ? textsOf(held.blocks[tag])
+            : undefined;
+        const answered = textsOf(answer.blocks[tag]);
+        if (theirs && answered && !same(theirs, answered)) {
+          bases.current.set(tag, theirs);
+          failures.current.delete(tag);
+          flagConflict(tag, true);
+          publish();
+          return;
+        }
         acks.current.set(tag, textsOf(answer.blocks[tag]) ?? entry.paragraphs);
         failures.current.delete(tag);
         conflicts.current.delete(tag);

@@ -27,6 +27,7 @@ import {
   restoreUnsavedFailure,
   staleRefusalText,
 } from "@/components/workspace/decision/restore-dialog";
+import { useDecisionState } from "@/components/workspace/decision/use-decision-state";
 import { useDecisionAnswers } from "@/components/workspace/dictation/dictation-context";
 import {
   createVersion,
@@ -437,6 +438,7 @@ export function VersionsControl({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
   const autosave = useDecisionAutosave();
+  const decisionState = useDecisionState();
   const detailsAnswers = useDecisionAnswers();
   const flushDetails = detailsAnswers?.flush;
   const holdDetails = detailsAnswers?.holdSaves;
@@ -512,9 +514,12 @@ export function VersionsControl({
         return;
       }
       // Saves typed meanwhile wait until the page holds the answer, so each lands after the version is
-      // kept (in the next one), never in it while it is being kept.
+      // kept (in the next one), never in it while it is being kept. The workspace's hold: a Decision tab
+      // opened again while this is out waits for it too.
       const hold =
-        autosave?.hold ?? (<T,>(operation: () => Promise<T>) => operation());
+        decisionState?.holdSaves ??
+        autosave?.hold ??
+        (<T,>(operation: () => Promise<T>) => operation());
       const answer: { made?: Awaited<ReturnType<typeof createVersion>> } = {};
       await hold(async () => {
         const made = await createVersion(hearingId);
