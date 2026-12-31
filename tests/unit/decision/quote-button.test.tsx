@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // DIAAT-545 and DIAAT-557/558 (decision-19, SD-11): the Quote button and the "In decision" badge of a
@@ -19,15 +20,37 @@ vi.mock("@/lib/decision/api", () => ({
   removeQuote: h.removeQuote,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
+// Ask offers Quote only on a recording the hearing still has.
+let workspaceDays: { id: string; segments?: { id: string }[] }[] = [
+  { id: "job-day-1" },
+];
+let workspaceLoaded: ReadonlySet<string> = new Set();
+vi.mock("@/components/workspace/workspace-context", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/workspace/workspace-context")
+  >()),
+  useWorkspace: () => ({
+    hearing: { days: workspaceDays },
+    state: { loadedDayIds: workspaceLoaded },
+  }),
+}));
 
-import { QuotesProvider } from "@/components/workspace/decision/use-quotes";
+import { AskSources } from "@/components/ask/ask-sources";
+import {
+  DecisionStateProvider,
+  useDecisionState,
+} from "@/components/workspace/decision/use-decision-state";
+import {
+  QuotesProvider,
+  QuoteViewProvider,
+} from "@/components/workspace/decision/use-quotes";
 import { PassageRow } from "@/components/workspace/transcript/passage-row";
 import {
   InDecisionBadge,
   QuoteButton,
 } from "@/components/workspace/transcript/quote-button";
 import { DecisionError } from "@/lib/decision/errors";
-import { QUOTE_ISSUED } from "@/lib/decision/quotes";
+import { QUOTE_ADD_UNSAVED, QUOTE_ISSUED } from "@/lib/decision/quotes";
 import type { DecisionDocument, Quote } from "@/lib/decision/types";
 import type { TranscriptSegment } from "@/lib/recording/types";
 import { toastStore } from "@/lib/toast";
@@ -124,6 +147,16 @@ function renderRows(props: { dayLabel?: string; jobId?: string } = {}) {
 const buttonA = () =>
   screen.getByRole("button", { name: /^Quoted? passage at 13:49/ });
 const toasts = () => toastStore.getSnapshot();
+
+// The page's announcer, as the shell mounts it (`components/shell/live-regions.tsx`).
+beforeEach(() => {
+  if (!document.getElementById("sr-status")) {
+    const region = document.createElement("div");
+    region.id = "sr-status";
+    region.setAttribute("role", "status");
+    document.body.append(region);
+  }
+});
 
 beforeEach(() => {
   h.getDecision.mockReset();
@@ -306,6 +339,300 @@ describe("taking a quote out", () => {
   });
 });
 
+describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
+  const source = {
+    n: 1,
+    dayId: JOB,
+    day: "2026-12-14",
+    segmentId: SEG_A,
+    startTime: 829,
+    speaker: "Ms Okafor",
+    text: "Words of aa.",
+    checkWords: false,
+  };
+  const sources = () => (
+    <AskSources
+      sources={[source]}
+      severalDays={false}
+      noteWordsToCheck={false}
+      shownPlace={null}
+      onShowPassage={vi.fn()}
+    />
+  );
+
+  it("has the transcript's Quote button, which puts the passage in the decision", async () => {
+    const user = userEvent.setup();
+    h.addQuote.mockResolvedValue(withQuotes(completeDocument(), quoteOf()));
+    render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    expect(h.addQuote).toHaveBeenCalledWith("hearing-1", {
+      job_id: JOB,
+      segment_id: SEG_A,
+    });
+    await screen.findByRole("button", {
+      name: "Quoted passage at 13:49 in the decision",
+    });
+  });
+
+  it("saves what is typed in the Decision tab first, and adds nothing when it can't", async () => {
+    const user = userEvent.setup();
+    const flush = vi.fn().mockResolvedValue(false);
+    function DecisionTabOpen() {
+      const register = useDecisionState()?.registerFlush;
+      useEffect(() => {
+        register?.(flush);
+        return () => register?.(null);
+      }, [register]);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <DecisionTabOpen />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    await waitFor(() => expect(flush).toHaveBeenCalled());
+    expect(h.addQuote).not.toHaveBeenCalled();
+    // Shown by the button, and announced through the page's announcer (`#sr-status`).
+    expect(await screen.findByText(QUOTE_ADD_UNSAVED)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.getElementById("sr-status")?.textContent).toBe(
+        QUOTE_ADD_UNSAVED
+      )
+    );
+  });
+
+  it("shares one provider with the transcript, so a press in one is pending in the other", async () => {
+    const user = userEvent.setup();
+    let answer: (doc: DecisionDocument) => void = () => undefined;
+    h.addQuote.mockReturnValue(
+      new Promise<DecisionDocument>((resolve) => {
+        answer = resolve;
+      })
+    );
+    render(
+      <QuotesProvider hearingId="hearing-1">
+        {sources()}
+        <QuotesProvider hearingId="hearing-1">
+          <QuoteButton jobId={JOB} segmentId={SEG_A} time={829} />
+        </QuotesProvider>
+      </QuotesProvider>
+    );
+    const [inAsk, inTranscript] = await screen.findAllByRole("button", {
+      name: "Quote passage at 13:49 in the decision",
+    });
+    await user.click(inAsk);
+    await user.click(inTranscript);
+    expect(h.addQuote).toHaveBeenCalledTimes(1);
+    await act(async () => answer(withQuotes(completeDocument(), quoteOf())));
+    expect(
+      await screen.findAllByRole("button", {
+        name: "Quoted passage at 13:49 in the decision",
+      })
+    ).toHaveLength(2);
+  });
+
+  it("turning the provider on never remounts what it holds (a recording goes on)", () => {
+    const mounted = vi.fn();
+    function Recording() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return null;
+    }
+    const { rerender } = render(
+      <QuotesProvider hearingId="hearing-1" enabled={false}>
+        <Recording />
+      </QuotesProvider>
+    );
+    rerender(
+      <QuotesProvider hearingId="hearing-1" enabled>
+        <Recording />
+      </QuotesProvider>
+    );
+    expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a Decision tab that opens while a quote is out waits for it", async () => {
+    const user = userEvent.setup();
+    let answer: (doc: DecisionDocument) => void = () => undefined;
+    h.addQuote.mockReturnValue(
+      new Promise<DecisionDocument>((resolve) => {
+        answer = resolve;
+      })
+    );
+    const steps: string[] = [];
+    const hold = vi.fn(async (operation: () => Promise<unknown>) => {
+      steps.push("held");
+      await operation();
+      steps.push("released");
+    });
+    let open: () => void = () => undefined;
+    function LateDecisionTab() {
+      const state = useDecisionState();
+      open = () => state?.registerHold(hold as never);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <LateDecisionTab />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    act(() => open());
+    expect(steps).toEqual(["held"]);
+    await act(async () => answer(withQuotes(completeDocument(), quoteOf())));
+    await waitFor(() => expect(steps).toEqual(["held", "released"]));
+  });
+
+  it("is not offered on a loaded day with no passages (an empty transcript)", async () => {
+    workspaceLoaded = new Set([JOB]);
+    render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalled());
+    await screen.findByRole("button", { name: /^Play from/ });
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
+    workspaceLoaded = new Set();
+  });
+
+  it("holds the Decision tab's saves while the quote is out", async () => {
+    const user = userEvent.setup();
+    const steps: string[] = [];
+    const hold = vi.fn(async (operation: () => Promise<unknown>) => {
+      steps.push("hold");
+      const out = await operation();
+      steps.push("release");
+      return out;
+    });
+    h.addQuote.mockImplementation(async () => {
+      steps.push("add");
+      return withQuotes(completeDocument(), quoteOf());
+    });
+    function DecisionTabOpen() {
+      const state = useDecisionState();
+      useEffect(() => {
+        state?.registerHold(hold as never);
+        return () => state?.registerHold(null);
+      }, [state?.registerHold]);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <DecisionTabOpen />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    await waitFor(() => expect(steps).toEqual(["hold", "add", "release"]));
+  });
+
+  it("keeps the action chosen at the press: a passage quoted meanwhile is not taken out", async () => {
+    const user = userEvent.setup();
+    let saved: (done: boolean) => void = () => undefined;
+    const flush = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          saved = resolve;
+        })
+    );
+    let applyShared: (doc: DecisionDocument) => void = () => undefined;
+    function DecisionTabOpen() {
+      const state = useDecisionState();
+      applyShared = state?.load.apply ?? applyShared;
+      useEffect(() => {
+        state?.registerFlush(flush);
+        return () => state?.registerFlush(null);
+      }, [state?.registerFlush]);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <DecisionTabOpen />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    // The save lands, and with it a decision where the passage is quoted already.
+    act(() => applyShared(withQuotes(completeDocument(), quoteOf())));
+    await act(async () => saved(true));
+    expect(h.removeQuote).not.toHaveBeenCalled();
+    expect(h.addQuote).not.toHaveBeenCalled();
+  });
+
+  it("is not there for a recording the hearing no longer has", async () => {
+    render(
+      <QuotesProvider hearingId="hearing-1">
+        <AskSources
+          sources={[{ ...source, dayId: "deleted-day" }]}
+          severalDays={false}
+          noteWordsToCheck={false}
+          shownPlace={null}
+          onShowPassage={vi.fn()}
+        />
+      </QuotesProvider>
+    );
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: /^Play from/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
+  });
+
+  it("is not offered for a passage the loaded transcript no longer has (merged away)", async () => {
+    workspaceDays = [{ id: JOB, segments: [{ id: SEG_B }] }];
+    render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalled());
+    await screen.findByRole("button", { name: /^Play from/ });
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
+    workspaceDays = [{ id: JOB }];
+  });
+
+  it("View in the toast goes to the decision and lets Ask get out of the way", async () => {
+    const user = userEvent.setup();
+    const onView = vi.fn();
+    h.addQuote.mockResolvedValue(withQuotes(completeDocument(), quoteOf()));
+    render(
+      <QuotesProvider hearingId="hearing-1">
+        <QuoteViewProvider value={onView}>{sources()}</QuoteViewProvider>
+      </QuotesProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    act(() => toasts()[0].action?.onClick?.({} as never));
+    expect(h.push).toHaveBeenCalled();
+    expect(onView).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not there where a quote can't be made (no quotes provider)", () => {
+    render(sources());
+    expect(screen.getByRole("button", { name: /^Play from/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Quote/ })).toBeNull();
+  });
+});
+
 describe("an issued decision", () => {
   it("keeps the button, aria-disabled, with the reason as its description, and does nothing", async () => {
     const user = userEvent.setup();
@@ -357,9 +684,7 @@ describe("an issued decision", () => {
     await waitFor(() =>
       expect(button).toHaveAttribute("aria-disabled", "true")
     );
-    expect(
-      screen.getAllByRole("status")[0].parentElement?.textContent
-    ).toContain(QUOTE_ISSUED);
+    expect(document.body.textContent).toContain(QUOTE_ISSUED);
     expect(toasts()).toHaveLength(0);
   });
 });
@@ -376,7 +701,7 @@ describe("a quote that could not be made", () => {
     });
     await user.click(button);
     const row = button.closest("[data-slot='passage-row']") as HTMLElement;
-    await within(row).findByText("The quote couldn't be added. Try again.");
+    await within(row).findAllByText("The quote couldn't be added. Try again.");
     expect(button).not.toHaveAttribute("aria-pressed");
     expect(button.getAttribute("aria-describedby")).toBeTruthy();
     expect(toasts()).toHaveLength(0);
@@ -401,7 +726,7 @@ describe("a quote that could not be made", () => {
     await user.click(
       await screen.findByRole("button", { name: /^Quote passage at 13:49/ })
     );
-    await screen.findByText(
+    await screen.findAllByText(
       "This decision has no dictated section to quote into."
     );
   });
@@ -416,7 +741,7 @@ describe("a quote that could not be made", () => {
     await user.click(
       await screen.findByRole("button", { name: /^Quoted passage at 13:49/ })
     );
-    await screen.findByText("The quote couldn't be taken out. Try again.");
+    await screen.findAllByText("The quote couldn't be taken out. Try again.");
     expect(buttonA()).not.toHaveAttribute("aria-pressed");
   });
 });

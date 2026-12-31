@@ -113,14 +113,12 @@ export function quoteButtonText(seconds: number, dayLabel?: string): string {
 }
 
 /**
- * The time button's accessible name. It starts with the text the button shows (WCAG 2.5.3 Label in
- * Name, AC-X6): "13:49, play the recording"; on several days "Day 2 · 13:49, play day 2", so a person
- * who speaks the visible text reaches the button.
+ * The time button's accessible name (DIAAT-545 AC 7.1.2): "Play the recording at 13:49", or "Play
+ * the recording at Day 2 · 13:49" on several days. It ends with exactly the text the button shows,
+ * so a person who speaks the visible text still reaches the button (WCAG 2.5.3 Label in Name).
  */
 export function playButtonName(seconds: number, dayLabel?: string): string {
-  const shown = quoteButtonText(seconds, dayLabel);
-  if (!dayLabel) return `${shown}, play the recording`;
-  return `${shown}, play ${dayLabel.charAt(0).toLowerCase()}${dayLabel.slice(1)}`;
+  return `Play the recording at ${quoteButtonText(seconds, dayLabel)}`;
 }
 
 /** What is read out when the time button has taken the judge to the Transcript tab and started the audio. */
@@ -142,6 +140,10 @@ export const QUOTE_PLAY_UNSAVED =
   "Your changes to this section haven't been saved yet, so the recording was not opened. Try again once they are saved.";
 
 export const QUOTE_WORDS_TO_CHECK = "Words to check";
+
+/** Words the judge typed in the decision are saved before a quote is added from the transcript or Ask. TODO(content): wording. */
+export const QUOTE_ADD_UNSAVED =
+  "Your changes to the decision haven't been saved yet, so the quote was not added. Try again once they are saved.";
 
 /** Words the judge typed in the box are saved first, so the removal cannot meet them as a conflict. */
 export const QUOTE_REMOVE_UNSAVED =

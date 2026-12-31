@@ -319,6 +319,21 @@ describe("apply", () => {
   });
 });
 
+describe("apply, out of order (DIAAT-545)", () => {
+  it("never takes a document older than the one it holds", async () => {
+    api.getDecision.mockResolvedValueOnce({
+      ...completeDocument(),
+      version: 5,
+    });
+    const { result } = renderHook(() => useDecision(hearing(HEARING)));
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    act(() => result.current.apply({ ...issuedDocument(), version: 7 }));
+    act(() => result.current.apply({ ...completeDocument(), version: 6 }));
+    expect(result.current.document?.state).toBe("issued");
+    expect(result.current.document?.version).toBe(7);
+  });
+});
+
 describe("a draft's preview", () => {
   beforeEach(() => {
     vi.useFakeTimers();

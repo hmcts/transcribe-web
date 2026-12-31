@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import {
   ASK_BOX_ID,
@@ -11,6 +11,7 @@ import {
 import { useAsk } from "@/components/workspace/ask/ask-provider";
 import { dialogIsOpen } from "@/components/workspace/ask/use-ask-shortcut";
 import { useDecisionState } from "@/components/workspace/decision/use-decision-state";
+import { QuoteViewProvider } from "@/components/workspace/decision/use-quotes";
 import { usePlayMoment } from "@/components/workspace/transcript/play-moment";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { announce } from "@/lib/announce";
@@ -107,6 +108,17 @@ export function AskPanelContents({ tab }: { tab: WorkspaceTab }) {
     },
   });
 
+  // "View" in a quote's toast went to the Decision tab: read when it is pressed (the window may have
+  // narrowed since the quote), a sheet that would cover the tab closes and focus goes to the bar.
+  const sheetNow = useRef({ narrow, minimised, close: ask.close });
+  sheetNow.current = { narrow, minimised, close: ask.close };
+  const leaveForTheDecision = useCallback(() => {
+    const now = sheetNow.current;
+    if (!now.narrow || now.minimised) return;
+    now.close(true);
+    focusAskPill();
+  }, []);
+
   // Another tab or hearing opened while an answer was being written is the judge turning to
   // something else.
   const { judgeMoves, page } = ask;
@@ -158,42 +170,45 @@ export function AskPanelContents({ tab }: { tab: WorkspaceTab }) {
 
   if (minimised) return null;
   return (
-    <AskConversation
-      heading={
-        <h2 id="ask-h" className="text-base font-semibold">
-          Ask about this hearing
-        </h2>
-      }
-      hearingId={hearing?.id ?? hearingId}
-      caseReference={workspace?.caseReference ?? ""}
-      transcriptReady={days.some((day) => day.status === "COMPLETED")}
-      severalDays={severalDays}
-      conversation={conversation}
-      reports={ask.reports}
-      draft={ask.draft}
-      onDraftChange={ask.setDraft}
-      boxRef={boxRef}
-      boxId={ASK_BOX_ID}
-      microphoneInUse={dictatingNotes ? PAUSE_DICTATION_FIRST : null}
-      savedScroll={savedScroll}
-      turnsSeen={turnsSeen}
-      open
-      dictating={dictating}
-      shown={ask.shown}
-      announce={announce}
-      onShowPassage={showPassage}
-      onFollowUp={followUp}
-      onMinimise={() => {
-        ask.close();
-        // The panel leaves the page: focus goes to the bar that takes its place.
-        focusAskPill();
-      }}
-      onStartAgain={() => {
-        ask.newConversation();
-        savedScroll.current = 0;
-        // This button leaves the page with the conversation: focus goes to the box.
-        focusAskBox();
-      }}
-    />
+    // "View" in a quote's toast goes to the Decision tab: on a narrow screen the sheet would cover it.
+    <QuoteViewProvider value={leaveForTheDecision}>
+      <AskConversation
+        heading={
+          <h2 id="ask-h" className="text-base font-semibold">
+            Ask about this hearing
+          </h2>
+        }
+        hearingId={hearing?.id ?? hearingId}
+        caseReference={workspace?.caseReference ?? ""}
+        transcriptReady={days.some((day) => day.status === "COMPLETED")}
+        severalDays={severalDays}
+        conversation={conversation}
+        reports={ask.reports}
+        draft={ask.draft}
+        onDraftChange={ask.setDraft}
+        boxRef={boxRef}
+        boxId={ASK_BOX_ID}
+        microphoneInUse={dictatingNotes ? PAUSE_DICTATION_FIRST : null}
+        savedScroll={savedScroll}
+        turnsSeen={turnsSeen}
+        open
+        dictating={dictating}
+        shown={ask.shown}
+        announce={announce}
+        onShowPassage={showPassage}
+        onFollowUp={followUp}
+        onMinimise={() => {
+          ask.close();
+          // The panel leaves the page: focus goes to the bar that takes its place.
+          focusAskPill();
+        }}
+        onStartAgain={() => {
+          ask.newConversation();
+          savedScroll.current = 0;
+          // This button leaves the page with the conversation: focus goes to the box.
+          focusAskBox();
+        }}
+      />
+    </QuoteViewProvider>
   );
 }

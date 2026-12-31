@@ -496,7 +496,8 @@ describe("Restore from the page", () => {
   });
 
   it("takes the issued decision a refusal carries, and the drawer then has no Restore", async () => {
-    const issued = issuedDocument();
+    // Issued since the page read version 5: the refusal carries the newer decision.
+    const issued = { ...issuedDocument(), version: 6 };
     h.restoreVersion.mockRejectedValue(
       new DecisionError({
         status: 409,
