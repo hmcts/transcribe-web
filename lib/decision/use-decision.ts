@@ -111,6 +111,14 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   const startedStep = useRef(0);
   const takenStep = useRef(0);
   const takenAnswered = useRef(false);
+  // Whoever waits for the next read to finish (`refreshAfter`): told that read's step, or 0 when the
+  // reading ends (or the page goes) with no read to report.
+  const readWaiters = useRef(new Set<(step: number) => void>());
+  const readDone = useCallback((step: number) => {
+    const waiting = [...readWaiters.current];
+    readWaiters.current.clear();
+    for (const wake of waiting) wake(step);
+  }, []);
 
   const clearTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -170,15 +178,17 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
             }
           }
         }
+        readDone(askedStep);
       } while (again.current && alive.current);
       return answered;
     };
     const reading = pass().finally(() => {
       flight.current = null;
+      readDone(0);
     });
     flight.current = reading;
     return reading;
-  }, []);
+  }, [readDone]);
 
   // A new hearing (or going from a draft to a hearing) starts over: nothing of the last one stays.
   useEffect(() => {
@@ -221,10 +231,11 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
     alive.current = true;
     return () => {
       alive.current = false;
+      readDone(0);
       generation.current += 1;
       clearTimer();
     };
-  }, [clearTimer]);
+  }, [clearTimer, readDone]);
 
   const refresh = useCallback(() => {
     clearTimer();
@@ -233,18 +244,24 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
 
   const refreshAfter = useCallback(
     async (step: number): Promise<boolean> => {
-      const covered = () => takenStep.current > step;
       const askedKey = keyRef.current;
-      // Each read waited for is checked: one a write's document dropped (`apply`) does not have the
-      // change, and another is asked for. It gives up (false: not shown) when the source changes, the
-      // page goes, or writes keep dropping the reads.
-      for (let tries = 0; tries < REFRESH_AFTER_TRIES; tries += 1) {
+      const same = () =>
+        alive.current && !!sourceRef.current && keyRef.current === askedKey;
+      // Only a read of this source, whose answer the page took, has the change.
+      const covered = () => same() && takenStep.current > step;
+      // Each read that started after the step and finished is one try: one a write's document dropped
+      // (`apply`) does not have the change, and another is asked for. It gives up (false: not shown)
+      // when the source changes, the page goes, or writes keep dropping the reads.
+      let tries = 0;
+      while (tries < REFRESH_AFTER_TRIES) {
         if (covered()) return takenAnswered.current;
-        if (!alive.current || !sourceRef.current || keyRef.current !== askedKey)
-          return false;
-        const out = flight.current;
+        if (!same()) return false;
+        const next = new Promise<number>((wake) => {
+          readWaiters.current.add(wake);
+        });
         // A read out that started after the step has it, if the page takes its answer.
-        await (out && startedStep.current > step ? out : refresh());
+        if (!(flight.current && startedStep.current > step)) void refresh();
+        if ((await next) > step) tries += 1;
       }
       return covered() && takenAnswered.current;
     },

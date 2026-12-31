@@ -260,6 +260,55 @@ describe("a hearing's decision", () => {
     expect(await act(() => result.current.refreshAfter(step))).toBe(false);
   });
 
+  it("refreshAfter(step) gives up when saves keep queuing follow-ups while writes drop every read", async () => {
+    const { result } = renderHook(() => useDecision(hearing(HEARING)));
+    api.getDecision.mockResolvedValue(incompleteDocument());
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    const step = nextStep();
+    let version = 10;
+    let reads = 0;
+    api.getDecision.mockImplementation(async () => {
+      // Another save asks for a read while this one is out (so the reading does not end while the
+      // saves go on), and a write answers meanwhile and drops this read. The saves stop after ten.
+      reads += 1;
+      await Promise.resolve(); // the read is out
+      if (reads < 10) void result.current.refresh();
+      result.current.apply({ ...incompleteDocument(), version: version++ });
+      return incompleteDocument();
+    });
+    let readsWhenDone = 0;
+    const gaveUp = await act(() =>
+      result.current.refreshAfter(step).then((ok) => {
+        readsWhenDone = reads;
+        return ok;
+      })
+    );
+    expect(gaveUp).toBe(false);
+    // It gave up after three reads (a fourth already asked for), while the saves still kept the
+    // reading going: it counted reads, not the reading.
+    expect(readsWhenDone).toBeLessThan(10);
+  });
+
+  it("refreshAfter(step) is false when the hearing changes: another hearing's read does not count", async () => {
+    const first = deferred<DecisionDocument>();
+    api.getDecision.mockReturnValueOnce(first.promise);
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => useDecision(hearing(id)),
+      { initialProps: { id: HEARING } }
+    );
+    await waitFor(() => expect(api.getDecision).toHaveBeenCalledTimes(1));
+    const step = nextStep(); // a save landed after the read started
+    let refreshed!: Promise<boolean>;
+    act(() => {
+      refreshed = result.current.refreshAfter(step);
+    });
+    api.getDecision.mockResolvedValue(completeDocument());
+    rerender({ id: OTHER });
+    await act(async () => first.resolve(incompleteDocument()));
+    await waitFor(() => expect(api.getDecision).toHaveBeenCalledWith(OTHER));
+    expect(await refreshed).toBe(false);
+  });
+
   it("refreshAfter(step) reads again for a change after the read out started", async () => {
     const first = deferred<DecisionDocument>();
     api.getDecision.mockReturnValueOnce(first.promise);
