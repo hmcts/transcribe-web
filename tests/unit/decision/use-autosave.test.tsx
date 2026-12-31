@@ -933,3 +933,47 @@ describe("hold: what waits behind it (DIAAT-545)", () => {
     );
   });
 });
+
+describe("hold: a quote's answer and the words waiting (DIAAT-545)", () => {
+  it("a box the quote changed under words not saved yet is a conflict, not saved over", async () => {
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Mine."]));
+    await act(async () => {
+      quote.resolve(stored("Reasons", ["Theirs, with the quote."], 3));
+      await held;
+    });
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(Object.keys(result.current.autosave.conflicts)).toEqual(["Reasons"]);
+  });
+
+  it("an operation that throws at once lets the turn go: a flush after it does not wait for ever", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed."], 3));
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    await expect(
+      result.current.autosave.hold(() => {
+        throw new Error("no");
+      })
+    ).rejects.toThrow("no");
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.autosave.flush();
+    });
+    expect(ok).toBe(true);
+  });
+});

@@ -471,11 +471,20 @@ export function useAutosave({
       let failure: { error: unknown } | null = null;
       const job: Promise<void> = (async () => {
         try {
-          result = await operation();
-          // The operation's answer is the decision now (a quote): saves after it go on from its version.
-          const version = (result as { version?: unknown } | null)?.version;
-          if (typeof version === "number") {
-            versionRef.current = newerVersion(version, documentRef.current);
+          // Called after the turn is taken, so one that throws at once still lets the turn go.
+          result = await Promise.resolve().then(operation);
+          // The operation's answer is the decision now (a quote): saves after it go on from its version,
+          // and a box it changed under words not saved yet is a conflict (the judge chooses), never saved over.
+          const answered = result as Partial<DecisionDocument> | null;
+          if (typeof answered?.version === "number") {
+            versionRef.current = newerVersion(
+              answered.version,
+              documentRef.current
+            );
+            for (const tag of [...dirty.current.keys()]) {
+              const words = textsOf(answered.blocks?.[tag]);
+              if (words) onServerValueChange(tag, words);
+            }
           }
         } catch (error) {
           failure = { error };

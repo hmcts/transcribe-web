@@ -252,17 +252,35 @@ export function DecisionStateProvider({
   const registerHold = useCallback(
     (hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null) => {
       holdRef.current = hold;
-      if (!hold) return;
-      for (const request of outstanding.current) {
-        void hold(() => request.catch(() => undefined)).catch(() => undefined);
-      }
+      if (!hold || outstanding.current.size === 0) return;
+      // One hold for every request still out: the saves wait for all of them, and go on from the newest
+      // decision any of them answered with.
+      const requests = [...outstanding.current];
+      void hold(async () => {
+        const answers = await Promise.allSettled(requests);
+        let newest: { version?: unknown } | null = null;
+        for (const answer of answers) {
+          const value = answer.status === "fulfilled" ? answer.value : null;
+          const version = (value as { version?: unknown } | null)?.version;
+          if (
+            typeof version === "number" &&
+            (typeof newest?.version !== "number" || version > newest.version)
+          ) {
+            newest = value as { version?: unknown };
+          }
+        }
+        return newest;
+      }).catch(() => undefined);
     },
     []
   );
   const holdSaves = useCallback(
     <T,>(operation: () => Promise<T>): Promise<T> => {
-      if (holdRef.current) return holdRef.current(operation);
-      const request = operation();
+      // Every request is kept until it is answered, held or not: a Decision tab that opens meanwhile
+      // (the judge went to another tab and back) waits for it too.
+      const request = holdRef.current
+        ? holdRef.current(operation)
+        : operation();
       outstanding.current.add(request);
       const done = () => {
         outstanding.current.delete(request);

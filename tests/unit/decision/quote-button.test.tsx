@@ -148,6 +148,16 @@ const buttonA = () =>
   screen.getByRole("button", { name: /^Quoted? passage at 13:49/ });
 const toasts = () => toastStore.getSnapshot();
 
+// The page's announcer, as the shell mounts it (`components/shell/live-regions.tsx`).
+beforeEach(() => {
+  if (!document.getElementById("sr-status")) {
+    const region = document.createElement("div");
+    region.id = "sr-status";
+    region.setAttribute("role", "status");
+    document.body.append(region);
+  }
+});
+
 beforeEach(() => {
   h.getDecision.mockReset();
   h.addQuote.mockReset();
@@ -392,13 +402,13 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
     );
     await waitFor(() => expect(flush).toHaveBeenCalled());
     expect(h.addQuote).not.toHaveBeenCalled();
-    // Shown by the button, and announced once (only at the button that was pressed).
-    expect(await screen.findAllByText(QUOTE_ADD_UNSAVED)).toHaveLength(2);
-    expect(
-      screen
-        .getAllByRole("status")
-        .filter((el) => el.textContent === QUOTE_ADD_UNSAVED)
-    ).toHaveLength(1);
+    // Shown by the button, and announced through the page's announcer (`#sr-status`).
+    expect(await screen.findByText(QUOTE_ADD_UNSAVED)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.getElementById("sr-status")?.textContent).toBe(
+        QUOTE_ADD_UNSAVED
+      )
+    );
   });
 
   it("shares one provider with the transcript, so a press in one is pending in the other", async () => {
@@ -674,9 +684,7 @@ describe("an issued decision", () => {
     await waitFor(() =>
       expect(button).toHaveAttribute("aria-disabled", "true")
     );
-    expect(
-      screen.getAllByRole("status")[0].parentElement?.textContent
-    ).toContain(QUOTE_ISSUED);
+    expect(document.body.textContent).toContain(QUOTE_ISSUED);
     expect(toasts()).toHaveLength(0);
   });
 });
