@@ -55,6 +55,10 @@ vi.mock("next/link", () => ({
 }));
 
 import { DecisionTab } from "@/components/workspace/decision/decision-tab";
+import {
+  type DictationContextValue,
+  DictationContextProvider,
+} from "@/components/workspace/dictation/dictation-context";
 import { DecisionError } from "@/lib/decision/errors";
 import type { DecisionDocument } from "@/lib/decision/types";
 import { describeViolations, scanWithAxe } from "../../a11y/axe-jsdom";
@@ -429,7 +433,7 @@ describe("Restore from the page", () => {
       version: 6,
       saved_at: "2026-12-17T09:15:00Z",
     });
-    h.restoreVersion.mockResolvedValue(made);
+    h.restoreVersion.mockResolvedValue({ document: made, restoredAnswers: {} });
     renderTab();
     await restoreThree();
     expect(h.restoreVersion).toHaveBeenCalledWith(HEARING, 3, 5);
@@ -448,9 +452,39 @@ describe("Restore from the page", () => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
+  it("shows the answers the restore put back in Details (DIAAT-543 AC 5.1.3)", async () => {
+    h.restoreVersion.mockResolvedValue({
+      document: currentDocument({ version: 6 }),
+      restoredAnswers: { Party1: "A Smith" },
+    });
+    const applyStoredAnswers = vi.fn();
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        applyStoredAnswers,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <main>
+          <DecisionTab subject="hearing" />
+        </main>
+      </DictationContextProvider>
+    );
+    await restoreThree();
+    await waitFor(() =>
+      expect(applyStoredAnswers).toHaveBeenCalledWith({ Party1: "A Smith" })
+    );
+  });
+
   it("leaves the older version it was reading, back to the new current draft", async () => {
     h.search = "version=3";
-    h.restoreVersion.mockResolvedValue(currentDocument({ version: 6 }));
+    h.restoreVersion.mockResolvedValue({
+      document: currentDocument({ version: 6 }),
+      restoredAnswers: {},
+    });
     renderTab();
     await screen.findByText("Viewing version 3. This is read only.");
     await restoreThree();
