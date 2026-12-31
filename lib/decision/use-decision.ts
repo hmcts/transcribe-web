@@ -73,6 +73,9 @@ function asDecisionError(error: unknown): DecisionError {
   });
 }
 
+/** How many reads `refreshAfter` waits for before it gives up on writes that keep dropping them. */
+const REFRESH_AFTER_TRIES = 3;
+
 export function useDecision(source: DecisionSource | null): DecisionLoad {
   const inputs = source?.kind === "draft" ? source.inputs : null;
   const hearingId = source?.kind === "hearing" ? source.hearingId : null;
@@ -230,18 +233,20 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
 
   const refreshAfter = useCallback(
     async (step: number): Promise<boolean> => {
+      const covered = () => takenStep.current > step;
       const askedKey = keyRef.current;
-      while (
-        alive.current &&
-        sourceRef.current &&
-        keyRef.current === askedKey
-      ) {
-        if (takenStep.current > step) return takenAnswered.current;
+      // Each read waited for is checked: one a write's document dropped (`apply`) does not have the
+      // change, and another is asked for. It gives up (false: not shown) when the source changes, the
+      // page goes, or writes keep dropping the reads.
+      for (let tries = 0; tries < REFRESH_AFTER_TRIES; tries += 1) {
+        if (covered()) return takenAnswered.current;
+        if (!alive.current || !sourceRef.current || keyRef.current !== askedKey)
+          return false;
         const out = flight.current;
-        if (out && startedStep.current > step) await out;
-        else await refresh();
+        // A read out that started after the step has it, if the page takes its answer.
+        await (out && startedStep.current > step ? out : refresh());
       }
-      return false;
+      return covered() && takenAnswered.current;
     },
     [refresh]
   );

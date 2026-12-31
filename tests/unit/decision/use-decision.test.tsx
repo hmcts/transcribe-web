@@ -220,6 +220,46 @@ describe("a hearing's decision", () => {
     expect(result.current.latest()?.gaps).toHaveLength(0);
   });
 
+  it("refreshAfter(step) reads again when a write's document drops the follow-up read it asked for", async () => {
+    const first = deferred<DecisionDocument>();
+    api.getDecision.mockReturnValueOnce(first.promise);
+    const { result } = renderHook(() => useDecision(hearing(HEARING)));
+    await waitFor(() => expect(api.getDecision).toHaveBeenCalledTimes(1));
+    const step = nextStep(); // a save landed while the first read is out
+    const followUp = deferred<DecisionDocument>();
+    api.getDecision.mockReturnValueOnce(followUp.promise);
+    let refreshed!: Promise<boolean>;
+    act(() => {
+      refreshed = result.current.refreshAfter(step);
+    });
+    await act(async () => first.resolve(incompleteDocument()));
+    await waitFor(() => expect(api.getDecision).toHaveBeenCalledTimes(2));
+    // A decision write answers during the follow-up: its document is taken and the follow-up's is not.
+    act(() => result.current.apply({ ...incompleteDocument(), version: 5 }));
+    api.getDecision.mockResolvedValueOnce({
+      ...completeDocument(),
+      version: 5,
+    });
+    await act(async () => followUp.resolve(incompleteDocument()));
+    expect(await refreshed).toBe(true);
+    expect(api.getDecision).toHaveBeenCalledTimes(3);
+    expect(result.current.latest()?.gaps).toHaveLength(0);
+  });
+
+  it("refreshAfter(step) gives up, false, when writes keep dropping the reads", async () => {
+    const { result } = renderHook(() => useDecision(hearing(HEARING)));
+    api.getDecision.mockResolvedValue(incompleteDocument());
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    const step = nextStep();
+    let version = 10;
+    api.getDecision.mockImplementation(async () => {
+      // Each read is dropped by a write that answers while it is out.
+      result.current.apply({ ...incompleteDocument(), version: version++ });
+      return incompleteDocument();
+    });
+    expect(await act(() => result.current.refreshAfter(step))).toBe(false);
+  });
+
   it("refreshAfter(step) reads again for a change after the read out started", async () => {
     const first = deferred<DecisionDocument>();
     api.getDecision.mockReturnValueOnce(first.promise);
