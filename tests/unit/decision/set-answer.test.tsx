@@ -270,3 +270,84 @@ describe("setAnswer when the draft is not being written", () => {
     expect(h.put).not.toHaveBeenCalled();
   });
 });
+
+describe("applyStoredAnswers (DIAAT-543 AC 5.1.3)", () => {
+  it("shows answers a decision restore stored as Details' own, and clears one given as null", async () => {
+    await mount([JUDGMENT]);
+    await answer("Reference", "NEW/1");
+    await answer("Judge", "Judge Kept");
+    const writes = h.put.mock.calls.length;
+
+    act(() => {
+      (seen as DecisionAnswers).applyStoredAnswers?.({
+        Reference: "OLD/9",
+        Judge: null,
+      });
+    });
+
+    await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
+    // Cleared, as the version had it: no prefill comes back over a question that was answered.
+    expect(seen?.values.Judge).toBeUndefined();
+    // Nothing is written at once: the restore has stored them; the autosave writes what the page holds.
+    expect(h.put.mock.calls.length).toBe(writes);
+  });
+});
+
+describe("applyStoredAnswers before Details has its template", () => {
+  it("keeps the answers until the template is there, then shows them", async () => {
+    let give: (templates: AvailableTemplate[]) => void = () => undefined;
+    h.fetchTemplates.mockReturnValue(
+      new Promise<AvailableTemplate[]>((resolve) => {
+        give = resolve;
+      })
+    );
+    render(
+      <WorkspaceExtrasProvider>
+        <DictationWorkspace layout="workspace" tab="decision">
+          <Probe />
+        </DictationWorkspace>
+      </WorkspaceExtrasProvider>
+    );
+    await waitFor(() => expect(seen).not.toBeNull());
+    expect(seen?.template).toBeNull();
+    act(() => {
+      (seen as DecisionAnswers).applyStoredAnswers?.({ Reference: "OLD/9" });
+    });
+
+    await act(async () => give([JUDGMENT]));
+
+    await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
+  });
+});
+
+describe("flush before a restore", () => {
+  it("counts a settled Details with nothing in it as saved (nothing to write)", async () => {
+    await mount([JUDGMENT]);
+    await waitFor(() => expect(seen?.flush).toBeDefined());
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await (seen as DecisionAnswers).flush?.();
+    });
+    expect(result).toBe(true);
+  });
+});
+
+describe("applyStoredAnswers while the saved work is still being looked for", () => {
+  it("waits for it, so the answers are put on top of what was saved", async () => {
+    let found: (draft: unknown) => void = () => undefined;
+    h.getDraft.mockReturnValue(
+      new Promise((resolve) => {
+        found = resolve;
+      })
+    );
+    await mount([JUDGMENT]);
+    act(() => {
+      (seen as DecisionAnswers).applyStoredAnswers?.({ Reference: "OLD/9" });
+    });
+    expect(seen?.values.Reference).toBeUndefined();
+
+    await act(async () => found(null));
+
+    await waitFor(() => expect(seen?.values.Reference).toBe("OLD/9"));
+  });
+});
