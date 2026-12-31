@@ -68,7 +68,9 @@ export interface DecisionAnswers {
    * workspace saved since and puts only this page's own changes on top, so the restored answers are
    * kept. Before Details has its template the answers wait for it.
    */
-  applyStoredAnswers?: (changes: Record<string, unknown>) => void;
+  applyStoredAnswers?: (
+    changes: Record<string, unknown>
+  ) => void | Promise<void>;
   /** Save what Details and Notes hold now; resolves whether nothing is left unsaved. */
   flush?: () => Promise<boolean>;
   /** Run an operation with Details' and Notes' saves held until it ends (a restore, DIAAT-543). */
@@ -138,6 +140,11 @@ export interface WorkSaved {
    * deleted. A read of the decision that started at a later step has it.
    */
   storedStep?: () => number;
+  /**
+   * How many times what is stored has changed (a save landed, the work was deleted): it changes on
+   * each, so two in the same millisecond are two.
+   */
+  changes?: number;
 }
 
 const DictationContext = createContext<DictationContextValue | null>(null);

@@ -664,6 +664,44 @@ describe("Restore", () => {
     expect(steps).toEqual(["hold", "restore", "shown", "release"]);
   });
 
+  it("keeps Details' saves held until the page has taken the restored answers", async () => {
+    const steps: string[] = [];
+    h.restoreVersion.mockResolvedValue({
+      document: restoredDocument(6),
+      restoredAnswers: { Party1: "A Smith" },
+    });
+    const holdSaves = vi.fn(async (operation: () => Promise<unknown>) => {
+      const out = await operation();
+      steps.push("release");
+      return out;
+    });
+    // Taking the answers into Details is a render: the page says when it has.
+    spies.onRestored.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      steps.push("answers taken");
+    });
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        flush: vi.fn().mockResolvedValue(true),
+        holdSaves,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <Harness />
+      </DictationContextProvider>
+    );
+    await askRestore();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Restore version 3" })
+    );
+    await waitFor(() => expect(steps).toContain("release"));
+    expect(steps).toEqual(["answers taken", "release"]);
+  });
+
   it("hands the Details answers the restore put back to the page (DIAAT-543 AC 5.1.3)", async () => {
     h.restoreVersion.mockResolvedValue({
       document: restoredDocument(6),
@@ -973,6 +1011,23 @@ describe("Create version (agreed 2026-12-31: saving never makes a version)", () 
     expect(steps).toEqual(["hold", "create", "release"]);
     expect(await hold.mock.results[0].value).toEqual(current({ version: 6 }));
     expect(spies.onChanged).toHaveBeenCalledWith(current({ version: 6 }));
+  });
+
+  it("gives the page the new version even when the button has gone meanwhile (the judge left the tab)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.createVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    const { unmount } = render(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    unmount();
+    const made = current({ version: 6 });
+    await act(async () => answer({ document: made, number: 6, created: true }));
+    expect(spies.onChanged).toHaveBeenCalledWith(made);
   });
 
   it("says nothing has changed when there was nothing to keep", async () => {

@@ -72,6 +72,8 @@ export interface UseLiveDraftAutosaveResult {
   flush: () => Promise<boolean>;
   /** The step (`lib/step`) at which the last write landed; 0 before the first. */
   savedStep: () => number;
+  /** How many writes have landed: it changes on every one, even two in the same millisecond. */
+  saves: number;
 }
 
 /**
@@ -129,6 +131,7 @@ export function useLiveDraftAutosave({
   // The step at which the last write landed (`lib/step`): 0 before the first.
   const savedStepRef = useRef(0);
   const savedStep = useCallback(() => savedStepRef.current, []);
+  const [saves, setSaves] = useState(0);
 
   const commit = useCallback((next: AutosaveState) => {
     stateRef.current = next;
@@ -149,6 +152,7 @@ export function useLiveDraftAutosave({
     }
     escalatedRef.current = false;
     savedStepRef.current = nextStep();
+    setSaves((count) => count + 1);
     commit(recordAutosaveSuccess(Date.now()));
   }, [commit]);
 
@@ -393,5 +397,5 @@ export function useLiveDraftAutosave({
     }
   }, [runExclusive, clearRetry, markSaved]);
 
-  return { state, saveNow, runExclusive, stop, flush, savedStep };
+  return { state, saveNow, runExclusive, stop, flush, savedStep, saves };
 }

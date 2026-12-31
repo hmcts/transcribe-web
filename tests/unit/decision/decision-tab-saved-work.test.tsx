@@ -273,6 +273,31 @@ describe("the Decision tab and what Details and Notes saved (DIAAT-539 AC 1.1.7)
     }
   });
 
+  it("reads again for each of two saves that land in the same millisecond", async () => {
+    const flush = vi.fn().mockResolvedValue(true);
+    render(<Page initial={{ flush, savedAt: 1, changes: 0 }} />);
+    await settle();
+    act(() => setShown(true));
+    await settle();
+    const reads = h.getDecision.mock.calls.length;
+    const first = landed(flush);
+
+    act(() => setSaved({ ...first, changes: 1 }));
+    await settle();
+    // The second lands at the same time (the same `savedAt`), after the read for the first started.
+    const second = nextStep();
+    act(() =>
+      setSaved({
+        ...first,
+        storedStep: () => second,
+        changes: 2,
+      })
+    );
+    await settle();
+
+    expect(h.getDecision.mock.calls.length).toBe(reads + 2);
+  });
+
   it("reads the decision again when the saved work is deleted while it is open", async () => {
     const flush = vi.fn().mockResolvedValue(true);
     render(<Page initial={{ flush, savedAt: 1, deletedAt: null }} />);

@@ -316,16 +316,20 @@ export function DecisionTab({
   }, [sharedRefresh, flushWork]);
   const savedAt = workSaved?.savedAt ?? null;
   const deletedAt = workSaved?.deletedAt ?? null;
-  const seen = useRef({ savedAt, deletedAt });
+  // The count changes on every stored change, so two that land in the same millisecond (the same
+  // `savedAt`) are each seen; the times are kept for a context that gives no count.
+  const changes = workSaved?.changes ?? null;
+  const seen = useRef({ savedAt, deletedAt, changes });
   useEffect(() => {
     const before = seen.current;
-    seen.current = { savedAt, deletedAt };
+    seen.current = { savedAt, deletedAt, changes };
     const changed =
+      (changes !== null && changes !== before.changes) ||
       (savedAt !== before.savedAt && savedAt !== null) ||
       (deletedAt !== before.deletedAt && deletedAt !== null);
     if (!changed || flushing.current || !sharedRefresh) return;
     void readStored();
-  }, [savedAt, deletedAt, sharedRefresh, readStored]);
+  }, [savedAt, deletedAt, changes, sharedRefresh, readStored]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.
   const autosave = useAutosave({
     hearingId: subject === "hearing" ? hearingId : null,
@@ -455,13 +459,14 @@ export function DecisionTab({
           latestDocument={load.latest}
           buttonRef={versionsButton}
           onView={(number) => showVersion(number)}
-          onRestored={(restored, restoredAnswers) => {
+          onRestored={async (restored, restoredAnswers) => {
             load.apply(restored);
-            if (Object.keys(restoredAnswers).length > 0) {
-              decisionAnswers?.applyStoredAnswers?.(restoredAnswers);
-            }
             // Restoring while reading an older version ends the reading: the new current is shown.
             if (viewing) showVersion(null);
+            // Awaited: the restore holds Details' saves until the page holds these answers.
+            if (Object.keys(restoredAnswers).length > 0) {
+              await decisionAnswers?.applyStoredAnswers?.(restoredAnswers);
+            }
           }}
           onChanged={load.apply}
         />

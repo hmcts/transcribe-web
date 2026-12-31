@@ -558,6 +558,7 @@ export function useDictation(options: UseDictationOptions = {}) {
     stop: stopDraftSaves,
     flush: flushDraft,
     savedStep,
+    saves,
   } = useLiveDraftAutosave({ getPayload: getAutosavePayload, store });
 
   // DIAAT-332: before the tab switches jurisdiction, this jurisdiction's draft is
@@ -606,11 +607,13 @@ export function useDictation(options: UseDictationOptions = {}) {
    */
   // When the saved work was last deleted: what is stored changed, as on a save (DIAAT-539 AC 1.1.7).
   const [deletedAt, setDeletedAt] = useState<number | null>(null);
+  const [deletions, setDeletions] = useState(0);
   const deletedStep = useRef(0);
   const deleteDraft = useCallback(async () => {
     await runWithoutDraftSaves(() => store.delete());
     deletedStep.current = nextStep();
     setDeletedAt(Date.now());
+    setDeletions((count) => count + 1);
     setDraftExpiryAlert(null);
   }, [runWithoutDraftSaves, store]);
 
@@ -1903,30 +1906,39 @@ export function useDictation(options: UseDictationOptions = {}) {
   // judge types it). The draft is not written here: the hearing's store finds the workspace saved
   // since and keeps them. While Details has no template yet the answers wait for it.
   const waitingAnswers = useRef<Record<string, unknown> | null>(null);
-  const applyStoredAnswers = useCallback((changes: Record<string, unknown>) => {
-    const {
-      templateValues: held,
-      handleValuesChange: change,
-      ready,
-    } = answersRef.current;
-    if (!ready) {
-      waitingAnswers.current = { ...waitingAnswers.current, ...changes };
-      return;
-    }
-    // Own properties for every tag (`Object.fromEntries`), whatever its name.
-    const overlay = Object.fromEntries(
-      Object.entries(changes).map(([tag, value]) => [
-        tag,
-        value === null ? undefined : value,
-      ])
-    );
-    change({ ...held, ...overlay } as typeof held);
-  }, []);
+  // Resolves once the page holds them (the render that takes them has run, as `setAnswer` waits), so
+  // a caller holding Details' saves releases them only after: a save then carries the restored ones.
+  const applyStoredAnswers = useCallback(
+    (changes: Record<string, unknown>): Promise<void> => {
+      const {
+        templateValues: held,
+        handleValuesChange: change,
+        ready,
+      } = answersRef.current;
+      if (!ready) {
+        waitingAnswers.current = { ...waitingAnswers.current, ...changes };
+        return Promise.resolve();
+      }
+      // Own properties for every tag (`Object.fromEntries`), whatever its name.
+      const overlay = Object.fromEntries(
+        Object.entries(changes).map(([tag, value]) => [
+          tag,
+          value === null ? undefined : value,
+        ])
+      );
+      change({ ...held, ...overlay } as typeof held);
+      return new Promise<void>((resolve) => {
+        answerWaiters.current.push(resolve);
+        setAnswerTick((tick) => tick + 1);
+      });
+    },
+    []
+  );
   useEffect(() => {
     if (!answersReady || waitingAnswers.current === null) return;
     const waiting = waitingAnswers.current;
     waitingAnswers.current = null;
-    applyStoredAnswers(waiting);
+    void applyStoredAnswers(waiting);
   }, [answersReady, applyStoredAnswers]);
   // Before a restore: save what Details holds. Nothing to save (a settled, empty workspace) is saved.
   const flushAnswers = useCallback(async () => {
@@ -1998,8 +2010,16 @@ export function useDictation(options: UseDictationOptions = {}) {
       savedAt: autosaveState.lastSavedAt,
       deletedAt,
       storedStep: () => Math.max(savedStep(), deletedStep.current),
+      changes: saves + deletions,
     }),
-    [flushDraft, autosaveState.lastSavedAt, deletedAt, savedStep]
+    [
+      flushDraft,
+      autosaveState.lastSavedAt,
+      deletedAt,
+      savedStep,
+      saves,
+      deletions,
+    ]
   );
   const decisionInputs = useMemo<DecisionInputsState>(() => {
     const copy = { transcript: fittedTranscript, notesHtml: editorContent };

@@ -420,7 +420,7 @@ export function VersionsControl({
   onRestored: (
     document: DecisionDocument,
     restoredAnswers: Record<string, unknown>
-  ) => void;
+  ) => void | Promise<void>;
   /** The decision as it is now, from a refusal that says it changed. */
   onChanged: (document: DecisionDocument) => void;
 }) {
@@ -519,7 +519,8 @@ export function VersionsControl({
       await hold(async () => {
         const made = await createVersion(hearingId);
         answer.made = made;
-        if (alive.current) latest.current.onChanged(made.document);
+        // The workspace's decision outlives this button (the judge may have left the tab): always taken.
+        latest.current.onChanged(made.document);
         return made.document;
       });
       const made = answer.made;
@@ -567,7 +568,8 @@ export function VersionsControl({
         restored.current = true;
         setRestoring(null);
         setOpen(false);
-        latest.current.onRestored(made.document, made.restoredAnswers);
+        // Awaited inside the hold: Details' saves stay held until the page holds the restored answers.
+        await latest.current.onRestored(made.document, made.restoredAnswers);
         return made;
       });
       focusButton();
