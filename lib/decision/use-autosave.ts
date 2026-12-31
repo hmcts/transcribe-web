@@ -315,6 +315,14 @@ export function useAutosave({
             : undefined;
         const answered = textsOf(answer.blocks[tag]);
         if (theirs && answered && !same(theirs, answered)) {
+          const latest = dirty.current.get(tag) ?? entry;
+          if (same(latest.paragraphs, theirs)) {
+            // The words waiting are what the newer decision already holds: nothing to save, nothing to choose.
+            forget(tag);
+            acks.current.set(tag, theirs);
+            publish();
+            return;
+          }
           bases.current.set(tag, theirs);
           failures.current.delete(tag);
           flagConflict(tag, true);
@@ -638,6 +646,12 @@ export function useAutosave({
           theirs &&
           !same(theirs, texts)
         ) {
+          if (same(typedSince.paragraphs, theirs)) {
+            // What was typed is what the newer decision already holds: nothing to save, nothing to choose.
+            forget(tag);
+            acks.current.set(tag, theirs);
+            return true;
+          }
           bases.current.set(tag, theirs);
           failures.current.delete(tag);
           flagConflict(tag, true);

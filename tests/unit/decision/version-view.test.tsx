@@ -58,7 +58,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { DecisionTab } from "@/components/workspace/decision/decision-tab";
+import {
+  DecisionTab,
+  RESTORED_ANSWERS_NOT_SHOWN,
+} from "@/components/workspace/decision/decision-tab";
 import {
   type DictationContextValue,
   DictationContextProvider,
@@ -517,6 +520,57 @@ describe("Restore from the page", () => {
       })
     );
     expect(applyStoredAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the stored answers cannot be read after a late restore", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.restoreVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    const applyStoredAnswers = vi.fn();
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        applyStoredAnswers,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <main>
+          <DecisionTab subject="hearing" />
+        </main>
+      </DictationContextProvider>
+    );
+    await restoreThree();
+    await waitFor(() => expect(h.restoreVersion).toHaveBeenCalled());
+    const reads = h.getDecision.mock.calls.length;
+    h.getDecision.mockResolvedValue(currentDocument({ version: 9 }));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(h.getDecision.mock.calls.length).toBeGreaterThan(reads)
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    h.getHearingWorkspace.mockRejectedValue(new Error("offline"));
+
+    await act(async () =>
+      answer({
+        document: currentDocument({ version: 6 }),
+        restoredAnswers: { Party1: "A Smith" },
+      })
+    );
+
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(RESTORED_ANSWERS_NOT_SHOWN)
+    );
+    expect(applyStoredAnswers).not.toHaveBeenCalled();
   });
 
   it("shows the answers the restore put back in Details (DIAAT-543 AC 5.1.3)", async () => {

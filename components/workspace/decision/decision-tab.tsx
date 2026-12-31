@@ -59,6 +59,11 @@ import { getHearingWorkspace } from "@/lib/hearing-workspace-api";
 import type { DraftFormData } from "@/lib/record-draft";
 import { ROUTES } from "@/lib/routes";
 import { toast } from "@/lib/toast";
+
+/** A late restore's stored answers could not be read for Details (TODO(content): provisional wording). */
+export const RESTORED_ANSWERS_NOT_SHOWN =
+  "The answers in Details couldn't be brought up to date after the restore. Reload the page to see them.";
+
 import type { WorkspaceSubject } from "@/lib/workspace/tabs";
 
 // DIAAT-539, DIAAT-538: the Decision tab. The toolbar, the document drawn from the layout
@@ -492,7 +497,8 @@ export function DecisionTab({
                     )
                   );
                 } catch {
-                  // Not read: Details keeps what it shows; the next read of the hearing puts it right.
+                  // Not read: Details may still show the answers from before the restore, so say so.
+                  toast.error(RESTORED_ANSWERS_NOT_SHOWN);
                 }
               }
               return;
