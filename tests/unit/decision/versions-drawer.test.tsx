@@ -37,6 +37,7 @@ import {
   DictationContextProvider,
   type DictationContextValue,
 } from "@/components/workspace/dictation/dictation-context";
+import { AutosaveProvider } from "@/lib/decision/autosave-context";
 import { DecisionError } from "@/lib/decision/errors";
 import type {
   DecisionDocument,
@@ -913,6 +914,65 @@ describe("Create version (agreed 2026-12-31: saving never makes a version)", () 
         "Version 6 (current)"
       )
     );
+  });
+
+  it("restores nothing while a version is being created", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.createVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    render(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    const drawer = await openDrawer();
+    await userEvent.click(
+      await within(drawer).findByRole("button", { name: "Restore version 3" })
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Restore version 3?",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Restore version 3" })
+    );
+    expect(h.restoreVersion).not.toHaveBeenCalled();
+    await act(async () =>
+      answer({ document: current({ version: 6 }), number: 6, created: true })
+    );
+  });
+
+  it("holds the decision's saves until the page has the answer", async () => {
+    const steps: string[] = [];
+    h.createVersion.mockImplementation(async () => {
+      steps.push("create");
+      return { document: current({ version: 6 }), number: 6, created: true };
+    });
+    const hold = vi.fn(async (operation: () => Promise<unknown>) => {
+      steps.push("hold");
+      const result = await operation();
+      steps.push("release");
+      return result;
+    });
+    const autosave = {
+      flush: vi.fn().mockResolvedValue(true),
+      hold,
+    } as unknown as Parameters<typeof AutosaveProvider>[0]["value"];
+    render(
+      <AutosaveProvider value={autosave}>
+        <Harness />
+      </AutosaveProvider>
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create version" })
+    );
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Created version 6.")
+    );
+    expect(steps).toEqual(["hold", "create", "release"]);
+    expect(await hold.mock.results[0].value).toEqual(current({ version: 6 }));
+    expect(spies.onChanged).toHaveBeenCalledWith(current({ version: 6 }));
   });
 
   it("says nothing has changed when there was nothing to keep", async () => {

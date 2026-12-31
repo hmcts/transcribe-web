@@ -511,9 +511,19 @@ export function VersionsControl({
         toast.error(CREATE_VERSION_UNSAVED);
         return;
       }
-      const made = await createVersion(hearingId);
-      if (!alive.current) return;
-      latest.current.onChanged(made.document);
+      // Saves typed meanwhile wait until the page holds the answer, so each lands after the version is
+      // kept (in the next one), never in it while it is being kept.
+      const hold =
+        autosave?.hold ?? (<T,>(operation: () => Promise<T>) => operation());
+      const answer: { made?: Awaited<ReturnType<typeof createVersion>> } = {};
+      await hold(async () => {
+        const made = await createVersion(hearingId);
+        answer.made = made;
+        if (alive.current) latest.current.onChanged(made.document);
+        return made.document;
+      });
+      const made = answer.made;
+      if (!alive.current || !made) return;
       // A drawer opened while the request was out read the list from before it: read it again.
       if (made.created) setReloadKey((n) => n + 1);
       toast.success(createdToast(made.number, made.created));
@@ -527,7 +537,8 @@ export function VersionsControl({
 
   const restore = async () => {
     const number = restoring;
-    if (number === null || busyRef.current) return;
+    // Never while a version is being created: the version must be the decision as it was asked for.
+    if (number === null || busyRef.current || creatingRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setFailure(null);
