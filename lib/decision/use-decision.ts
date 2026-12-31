@@ -46,8 +46,9 @@ export interface DecisionLoad {
    */
   refresh: () => Promise<boolean>;
   /**
-   * As `refresh`, unless a read that started after `step` (`lib/step`) is out or has finished: then
-   * that read is the one waited for, and no other is asked for.
+   * As `refresh`, unless the page took the answer of a read that started after `step` (`lib/step`),
+   * or one such is out: then that read is the one waited for, and no other is asked for. One a write's
+   * document dropped (`apply`) does not count: another read follows it.
    */
   refreshAfter: (step: number) => Promise<boolean>;
   /**
@@ -101,9 +102,12 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   const flight = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The step at which the last read started, and whether the last read to finish answered.
+  // The step (`lib/step`) at which the last read started; the step of the last read whose answer the
+  // page took (its document, or its failure), and whether it answered. A write's document (`apply`)
+  // drops a read still out and is not known to follow any step, so it puts `takenStep` back to 0.
   const startedStep = useRef(0);
-  const lastAnswered = useRef(false);
+  const takenStep = useRef(0);
+  const takenAnswered = useRef(false);
 
   const clearTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -126,7 +130,8 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
         if (!source || !alive.current) break;
         const askedKey = keyRef.current;
         const askedGeneration = generation.current;
-        startedStep.current = nextStep();
+        const askedStep = nextStep();
+        startedStep.current = askedStep;
         if (!documentRef.current) setPhase("loading");
         const current = () =>
           alive.current &&
@@ -139,6 +144,8 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
               : await previewDecision(source.inputs);
           answered = true;
           if (current()) {
+            takenStep.current = askedStep;
+            takenAnswered.current = true;
             // `latest()` answers with this at once, as it does for `apply` (the Add dialog counts
             // what is left from it as soon as its read has finished, before the page is drawn).
             documentRef.current = answer;
@@ -148,6 +155,8 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
           }
         } catch (caught) {
           if (current()) {
+            takenStep.current = askedStep;
+            takenAnswered.current = false;
             const failure = asDecisionError(caught);
             if (isNotAvailable(failure)) {
               setError(null);
@@ -159,7 +168,6 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
           }
         }
       } while (again.current && alive.current);
-      lastAnswered.current = answered;
       return answered;
     };
     const reading = pass().finally(() => {
@@ -172,6 +180,7 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   // A new hearing (or going from a draft to a hearing) starts over: nothing of the last one stays.
   useEffect(() => {
     generation.current += 1;
+    takenStep.current = 0;
     setDocument(null);
     documentRef.current = null;
     setError(null);
@@ -220,9 +229,16 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   }, [run, clearTimer]);
 
   const refreshAfter = useCallback(
-    (step: number) => {
-      if (startedStep.current <= step) return refresh();
-      return flight.current ?? Promise.resolve(lastAnswered.current);
+    (step: number): Promise<boolean> => {
+      const covered = () => takenStep.current > step;
+      if (covered()) return Promise.resolve(takenAnswered.current);
+      const out = flight.current;
+      // A read out that started after the step has it, if the page takes its answer; one a write
+      // dropped meanwhile does not, and is followed by another.
+      if (out && startedStep.current > step) {
+        return out.then(() => (covered() ? takenAnswered.current : refresh()));
+      }
+      return refresh();
     },
     [refresh]
   );
@@ -240,6 +256,7 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
       return;
     }
     generation.current += 1;
+    takenStep.current = 0;
     documentRef.current = next;
     setDocument(next);
     setError(null);
