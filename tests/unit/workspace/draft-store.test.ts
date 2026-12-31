@@ -350,6 +350,27 @@ describe("hearingWorkspaceStore", () => {
       expect(told).not.toHaveBeenCalled();
     });
 
+    it("takes a restore's stored answers as its own baseline, so an answer another window changed since is kept", async () => {
+      const page = hearingWorkspaceStore(ID);
+      await page.get();
+      await page.put({} as never, answer({ Party1: "B Jones", Ref: "R" }));
+      if (!row) throw new Error("no row");
+      // The restore stores the version's answers; then another window changes Party1 again.
+      row = {
+        ...row,
+        form_data: answer({ Party1: "C Brown", Ref: "R" }),
+        revision: row.revision + 2,
+      };
+      // The page shows the restored answers (A Smith), which the server had stored already.
+      page.adoptAnswers?.({ Party1: "A Smith" });
+      await page.put({} as never, answer({ Party1: "A Smith", Ref: "R" }));
+
+      expect(stored().template?.values).toEqual({
+        Party1: "C Brown",
+        Ref: "R",
+      });
+    });
+
     it("keeps what each answered, from the very first save, and says so once", async () => {
       const { a, b, told } = await twoWindows();
       await a.put({} as never, answer({ Reference: "R", Name: "Ms A" }));

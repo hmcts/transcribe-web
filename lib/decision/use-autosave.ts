@@ -182,7 +182,7 @@ function newerVersion(
  * dropped connection: the client's status 0) or a gateway's 502, 503 or 504. The API's own refusals
  * and 500s rolled back, and an error that is not the client's was never sent.
  */
-function mayHaveCommitted(error: unknown): boolean {
+export function mayHaveCommitted(error: unknown): boolean {
   if (!(error instanceof DecisionError)) return false;
   return (
     error.status === 0 ||

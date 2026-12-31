@@ -286,6 +286,8 @@ export function useDictation(options: UseDictationOptions = {}) {
         : liveDraftStore,
     [hearingId]
   );
+  const storeRef = useRef(store);
+  storeRef.current = store;
   const hearingRef = useRef(hearing);
   hearingRef.current = hearing;
   const storedCaseReference = hearing?.caseReference ?? null;
@@ -1945,6 +1947,9 @@ export function useDictation(options: UseDictationOptions = {}) {
         ])
       );
       change({ ...held, ...overlay } as typeof held);
+      // Stored already (the restore wrote them): the hearing's store takes them as its own baseline, so
+      // they are not saved again as this page's change over an answer another window has changed since.
+      storeRef.current.adoptAnswers?.(changes);
       // What the next save writes holds them now, without waiting for the render: the last save made
       // when the page goes (before any render) carries the restored answers too.
       workRef.current = {

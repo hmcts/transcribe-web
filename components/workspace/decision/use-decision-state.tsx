@@ -32,6 +32,7 @@ import type {
   DecisionSource,
   DecisionState,
 } from "@/lib/decision/types";
+import { mayHaveCommitted } from "@/lib/decision/use-autosave";
 import { type DecisionLoad, useDecision } from "@/lib/decision/use-decision";
 import { toast } from "@/lib/toast";
 
@@ -279,6 +280,13 @@ export function DecisionStateProvider({
       const requests = [...outstanding.current];
       void hold(async () => {
         const answers = await Promise.allSettled(requests);
+        // One that got no answer may have been done: its error goes to the hold, which reads the decision
+        // before the saves go on (they are not sent with a token it may have moved past).
+        const unanswered = answers.find(
+          (answer) =>
+            answer.status === "rejected" && mayHaveCommitted(answer.reason)
+        );
+        if (unanswered?.status === "rejected") throw unanswered.reason;
         let newest: { version?: unknown } | null = null;
         for (const answer of answers) {
           const value = answer.status === "fulfilled" ? answer.value : null;

@@ -499,6 +499,53 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
     await waitFor(() => expect(steps).toEqual(["held", "released"]));
   });
 
+  it("passes a quote that got no answer on to a Decision tab opened while it was out, so it reads before saving", async () => {
+    const user = userEvent.setup();
+    let fail: (error: unknown) => void = () => undefined;
+    h.addQuote.mockReturnValue(
+      new Promise<DecisionDocument>((_resolve, reject) => {
+        fail = reject;
+      })
+    );
+    let outcome: string | null = null;
+    const hold = vi.fn(async (operation: () => Promise<unknown>) => {
+      try {
+        await operation();
+        outcome = "answered";
+      } catch (error) {
+        outcome =
+          error instanceof DecisionError
+            ? `no answer ${error.status}`
+            : "failed";
+      }
+    });
+    let open: () => void = () => undefined;
+    function LateDecisionTab() {
+      const state = useDecisionState();
+      open = () => state?.registerHold(hold as never);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <LateDecisionTab />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    act(() => open());
+    await act(async () =>
+      fail(
+        new DecisionError({ status: 0, code: "timeout", message: "no answer" })
+      )
+    );
+    // The tab's hold is told: it reads the decision before its saves go on.
+    await waitFor(() => expect(outcome).toBe("no answer 0"));
+  });
+
   it("is not offered on a loaded day with no passages (an empty transcript)", async () => {
     workspaceLoaded = new Set([JOB]);
     render(<QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>);
