@@ -101,6 +101,7 @@ import {
   valuesToSend,
   withPrefills,
 } from "@/lib/templates-api";
+import { nextStep } from "@/lib/step";
 import { toast } from "@/lib/toast";
 import {
   answersFollowingReference,
@@ -556,6 +557,7 @@ export function useDictation(options: UseDictationOptions = {}) {
     runExclusive: runWithoutDraftSaves,
     stop: stopDraftSaves,
     flush: flushDraft,
+    savedStep,
   } = useLiveDraftAutosave({ getPayload: getAutosavePayload, store });
 
   // DIAAT-332: before the tab switches jurisdiction, this jurisdiction's draft is
@@ -604,8 +606,10 @@ export function useDictation(options: UseDictationOptions = {}) {
    */
   // When the saved work was last deleted: what is stored changed, as on a save (DIAAT-539 AC 1.1.7).
   const [deletedAt, setDeletedAt] = useState<number | null>(null);
+  const deletedStep = useRef(0);
   const deleteDraft = useCallback(async () => {
     await runWithoutDraftSaves(() => store.delete());
+    deletedStep.current = nextStep();
     setDeletedAt(Date.now());
     setDraftExpiryAlert(null);
   }, [runWithoutDraftSaves, store]);
@@ -1993,8 +1997,9 @@ export function useDictation(options: UseDictationOptions = {}) {
       flush: flushDraft,
       savedAt: autosaveState.lastSavedAt,
       deletedAt,
+      storedStep: () => Math.max(savedStep(), deletedStep.current),
     }),
-    [flushDraft, autosaveState.lastSavedAt, deletedAt]
+    [flushDraft, autosaveState.lastSavedAt, deletedAt, savedStep]
   );
   const decisionInputs = useMemo<DecisionInputsState>(() => {
     const copy = { transcript: fittedTranscript, notesHtml: editorContent };

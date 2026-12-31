@@ -133,6 +133,11 @@ export interface WorkSaved {
   savedAt: number | null;
   /** When the saved work was last deleted (ms); null before the first deletion. */
   deletedAt?: number | null;
+  /**
+   * The step (`lib/step`) at which what is stored last changed: a save landed or the work was
+   * deleted. A read of the decision that started at a later step has it.
+   */
+  storedStep?: () => number;
 }
 
 const DictationContext = createContext<DictationContextValue | null>(null);

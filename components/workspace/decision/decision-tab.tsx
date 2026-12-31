@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/notice";
 import { AddAnswerHost } from "@/components/workspace/decision/add-answer-dialog";
 import { ConflictNotice } from "@/components/workspace/decision/conflict-notice";
@@ -277,11 +277,18 @@ export function DecisionTab({
   const workSaved = useWorkSaved();
   const flushWork = workSaved?.flush;
   const opened = useRef(false);
-  // The opening read covers every change to what is stored that landed before it started: those
-  // (the opening save's own among them, whenever React shows it) do not read the decision again; a
-  // change that lands after it started (during the opening read, say) does. Until it starts, all are
-  // covered.
-  const coveredBefore = useRef(Number.NEGATIVE_INFINITY);
+  // What is stored changed (a save landed, the work was deleted): read again, unless a read that
+  // started after that change is out or done (`lib/step`), which then has it: so the opening save's
+  // own landing, or the Add dialog's answer, is never read twice, however late React shows it.
+  const storedStep = workSaved?.storedStep;
+  const readStored = useCallback((): Promise<boolean> => {
+    if (!sharedRefresh) return load.refresh();
+    return storedStep
+      ? sharedRefresh.refreshAfter(storedStep())
+      : sharedRefresh.refresh();
+  }, [sharedRefresh, storedStep, load.refresh]);
+  // While the opening save is out, what it saves is read by the opening read that follows it.
+  const flushing = useRef(false);
   useEffect(() => {
     if (opened.current || !sharedRefresh) return;
     const { phase } = sharedRefresh;
@@ -296,12 +303,12 @@ export function DecisionTab({
     ) {
       return;
     }
-    coveredBefore.current = Number.POSITIVE_INFINITY;
+    flushing.current = true;
     void (async () => {
       try {
         if (flushWork) await flushWork().catch(() => false);
       } finally {
-        coveredBefore.current = Date.now();
+        flushing.current = false;
       }
       // A read still out (the workspace's first) is followed by another once it answers.
       await sharedRefresh.refresh();
@@ -313,15 +320,12 @@ export function DecisionTab({
   useEffect(() => {
     const before = seen.current;
     seen.current = { savedAt, deletedAt };
-    const changedAt =
-      savedAt !== before.savedAt
-        ? savedAt
-        : deletedAt !== before.deletedAt
-          ? deletedAt
-          : null;
-    if (changedAt === null || changedAt < coveredBefore.current) return;
-    if (sharedRefresh) void sharedRefresh.refresh();
-  }, [savedAt, deletedAt, sharedRefresh]);
+    const changed =
+      (savedAt !== before.savedAt && savedAt !== null) ||
+      (deletedAt !== before.deletedAt && deletedAt !== null);
+    if (!changed || flushing.current || !sharedRefresh) return;
+    void readStored();
+  }, [savedAt, deletedAt, sharedRefresh, readStored]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.
   const autosave = useAutosave({
     hearingId: subject === "hearing" ? hearingId : null,
@@ -596,7 +600,7 @@ export function DecisionTab({
       </h2>
       <AutosaveProvider value={autosave}>
         {/* The Add buttons of the chips and the checklist open the dialog that saves (decision-13b). */}
-        <AddAnswerHost latest={load.latest} refresh={load.refresh}>
+        <AddAnswerHost latest={load.latest} refresh={readStored}>
           {body}
         </AddAnswerHost>
       </AutosaveProvider>
