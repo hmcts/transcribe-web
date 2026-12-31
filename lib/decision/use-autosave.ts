@@ -177,6 +177,21 @@ function newerVersion(
     : answered;
 }
 
+/**
+ * Whether a failed request may still have been done on the server: no answer at all (a timeout, a
+ * dropped connection: the client's status 0) or a gateway's 502, 503 or 504. The API's own refusals
+ * and 500s rolled back, and an error that is not the client's was never sent.
+ */
+function mayHaveCommitted(error: unknown): boolean {
+  if (!(error instanceof DecisionError)) return false;
+  return (
+    error.status === 0 ||
+    error.status === 502 ||
+    error.status === 503 ||
+    error.status === 504
+  );
+}
+
 export function useAutosave({
   hearingId,
   document,
@@ -491,6 +506,28 @@ export function useAutosave({
      * Words typed meanwhile wait and are saved when it ends, against the document it left (DIAAT-545:
      * a quote from Ask is not answered over by a save that was sent before it).
      */
+    /** Go on from a decision an operation answered with (or read after one): its token, and the words waiting measured against it. */
+    const goOnFrom = (answered: Partial<DecisionDocument> | null) => {
+      if (typeof answered?.version !== "number") return;
+      // The newest of the answer and what the page holds: its token goes on, and the words waiting are
+      // measured against its boxes (as the box would hold them), not against an older answer.
+      const held = documentRef.current;
+      const newest =
+        held &&
+        typeof held.version === "number" &&
+        held.version > answered.version
+          ? held
+          : (answered as DecisionDocument);
+      versionRef.current = newest.version ?? versionRef.current;
+      for (const tag of [...dirty.current.keys()]) {
+        const block = newest.blocks?.[tag];
+        if (!block) continue;
+        // The last save's words are not this answer's: a quote taken out can bring them back.
+        acks.current.delete(tag);
+        onServerValueChange(tag, baselineOf(block));
+      }
+    };
+
     const hold = async <T>(operation: () => Promise<T>): Promise<T> => {
       // One request at a time, as a reset takes it: wait for the saves in flight, then take the turn.
       while (running.current) await running.current;
@@ -502,34 +539,38 @@ export function useAutosave({
           result = await Promise.resolve().then(operation);
           // The operation's answer is the decision now (a quote): saves after it go on from its version,
           // and a box it changed under words not saved yet is a conflict (the judge chooses), never saved over.
-          const answered = result as Partial<DecisionDocument> | null;
-          if (typeof answered?.version === "number") {
-            // The newest of the answer and what the page holds: its token goes on, and the words waiting are
-            // measured against its boxes (as the box would hold them), not against an older answer.
-            const held = documentRef.current;
-            const newest =
-              held &&
-              typeof held.version === "number" &&
-              held.version > answered.version
-                ? held
-                : (answered as DecisionDocument);
-            versionRef.current = newest.version ?? versionRef.current;
-            for (const tag of [...dirty.current.keys()]) {
-              const block = newest.blocks?.[tag];
-              if (!block) continue;
-              // The last save's words are not this answer's: a quote taken out can bring them back.
-              acks.current.delete(tag);
-              onServerValueChange(tag, baselineOf(block));
-            }
-          }
+          goOnFrom(result as Partial<DecisionDocument> | null);
         } catch (error) {
           failure = { error };
-        } finally {
-          running.current = null;
         }
+        let resume = true;
+        if (
+          failure &&
+          mayHaveCommitted((failure as { error: unknown }).error)
+        ) {
+          // No answer came (a timeout, a gateway's 502 to 504): the operation may have been done, and its
+          // version is not known. The decision is read before the saves go on, so they are not sent with a
+          // token it has moved past (a refusal, and a conflict where nobody else changed anything).
+          const id = hearingRef.current;
+          try {
+            if (id === null) throw new Error("no hearing");
+            const latest = await getDecision(id);
+            applyRef.current(latest);
+            goOnFrom(latest);
+          } catch {
+            // Not read either: the words waiting are kept, not sent; Try again sends them once it can.
+            resume = false;
+            for (const tag of dirty.current.keys()) {
+              due.current.delete(tag);
+              clearTimer(tag);
+              failures.current.set(tag, "failed");
+            }
+          }
+        }
+        running.current = null;
         publish();
         // The saves it held back go now; the caller does not wait for them.
-        void pump();
+        if (resume) void pump();
       })();
       running.current = job;
       await job;

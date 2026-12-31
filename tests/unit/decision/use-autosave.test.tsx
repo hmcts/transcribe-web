@@ -1119,6 +1119,66 @@ describe("hold: a quote's answer and the words waiting (DIAAT-545)", () => {
   });
 });
 
+describe("hold: an operation that got no answer", () => {
+  const noAnswer = () =>
+    new DecisionError({ status: 0, code: "timeout", message: "no answer" });
+
+  it("reads the decision before the waiting words go, so they are sent with its token, not the old one", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed."], 4));
+    // The quote was done on the server (version 3), but its answer never came.
+    h.getDecision.mockResolvedValue({
+      ...completeDocument(),
+      state: "draft",
+      version: 3,
+    });
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+      held.catch(() => undefined);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    await act(async () => quote.reject(noAnswer()));
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(h.getDecision).toHaveBeenCalledTimes(1);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Typed."],
+      3
+    );
+    expect(result.current.autosave.conflicts).toEqual({});
+  });
+
+  it("keeps the waiting words, unsent, when the decision cannot be read either", async () => {
+    h.getDecision.mockRejectedValue(noAnswer());
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+      held.catch(() => undefined);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    await act(async () => quote.reject(noAnswer()));
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(result.current.autosave.unsaved).toBe(true);
+    expect(result.current.autosave.failure).not.toBeNull();
+  });
+});
+
 describe("hold: measured against the newest decision (DIAAT-545)", () => {
   it("no false conflict when the page already holds a newer decision than the quote's answer", async () => {
     h.saveBlock.mockResolvedValue(stored("Reasons", ["Mine."], 8));
