@@ -55,6 +55,8 @@ import {
   parseVersionParam,
   useVersionView,
 } from "@/lib/decision/use-version-view";
+import { getHearingWorkspace } from "@/lib/hearing-workspace-api";
+import type { DraftFormData } from "@/lib/record-draft";
 import { ROUTES } from "@/lib/routes";
 import { toast } from "@/lib/toast";
 import type { WorkspaceSubject } from "@/lib/workspace/tabs";
@@ -470,6 +472,29 @@ export function DecisionTab({
               typeof restored.version === "number" &&
               held.version > restored.version
             ) {
+              // The answers it put back may still be the stored ones (a quote or a box's save moved the
+              // decision on, not another restore): Details shows the hearing's answers as stored now.
+              const tags = Object.keys(restoredAnswers);
+              if (tags.length > 0 && decisionAnswers?.applyStoredAnswers) {
+                try {
+                  const stored = await getHearingWorkspace(hearingId);
+                  const values =
+                    (stored?.form_data as DraftFormData | undefined)?.template
+                      ?.values ?? {};
+                  await decisionAnswers.applyStoredAnswers(
+                    Object.fromEntries(
+                      tags.map((tag) => [
+                        tag,
+                        Object.hasOwn(values, tag)
+                          ? (values as Record<string, unknown>)[tag]
+                          : null,
+                      ])
+                    )
+                  );
+                } catch {
+                  // Not read: Details keeps what it shows; the next read of the hearing puts it right.
+                }
+              }
               return;
             }
             load.apply(restored);

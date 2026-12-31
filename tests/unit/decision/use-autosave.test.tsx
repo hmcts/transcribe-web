@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   saveBlock: vi.fn(),
   getDecision: vi.fn(),
+  resetBlock: vi.fn(),
   push: vi.fn(),
 }));
 vi.mock("@/lib/decision/api", () => ({
   saveBlock: h.saveBlock,
   getDecision: h.getDecision,
+  resetBlock: h.resetBlock,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 
@@ -123,6 +125,7 @@ function setVisibility(state: "visible" | "hidden") {
 beforeEach(() => {
   vi.useFakeTimers();
   h.saveBlock.mockReset();
+  h.resetBlock.mockReset();
   h.getDecision.mockReset();
   h.push.mockReset();
 });
@@ -877,6 +880,49 @@ describe("a save's answer older than a decision with other words in that box", (
 
     expect(Object.keys(view.result.current.conflicts)).toEqual(["Reasons"]);
     expect(view.result.current.unsaved).toBe(true);
+  });
+});
+
+describe("a reset's answer older than a decision with other words in that box", () => {
+  it("keeps what was typed during the reset waiting, in conflict with the newer words", async () => {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    const slow = deferred<DecisionDocument>();
+    h.resetBlock.mockReturnValueOnce(slow.promise);
+    let reset!: Promise<boolean>;
+    act(() => {
+      reset = view.result.current.resetEdit("Reasons");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.resetBlock).toHaveBeenCalled();
+    // Typed while the reset was out; meanwhile another tab's save of the box is answered (version 7).
+    act(() => view.result.current.onParagraphs("Reasons", ["Typed."]));
+    act(() => hold(stored("Reasons", ["Theirs."], 7)));
+    await act(async () =>
+      slow.resolve(stored("Reasons", ["From the notes."], 6))
+    );
+    await act(async () => {
+      await reset;
+    });
+
+    expect(Object.keys(view.result.current.conflicts)).toEqual(["Reasons"]);
+    await tick(AUTOSAVE_DELAY_MS + 100);
+    expect(h.saveBlock).not.toHaveBeenCalled(); // never saved over "Theirs." unasked
   });
 });
 

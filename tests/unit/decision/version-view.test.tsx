@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   listVersions: vi.fn(),
   restoreVersion: vi.fn(),
   fetchDecisionFile: vi.fn(),
+  getHearingWorkspace: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   push: vi.fn(),
   search: "",
@@ -37,6 +38,9 @@ vi.mock("@/components/workspace/workspace-context", () => ({
   useWorkspace: () => h.workspace,
 }));
 vi.mock("@/lib/toast", () => ({ toast: h.toast }));
+vi.mock("@/lib/hearing-workspace-api", () => ({
+  getHearingWorkspace: h.getHearingWorkspace,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: h.push }),
   usePathname: () => "/hearing/abc/decision",
@@ -108,6 +112,7 @@ function renderTab(subject: "hearing" | "current" = "hearing") {
 }
 
 beforeEach(() => {
+  h.getHearingWorkspace.mockReset();
   for (const fn of [
     h.getDecision,
     h.previewDecision,
@@ -453,7 +458,7 @@ describe("Restore from the page", () => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
-  it("takes neither the document nor the answers of a restore answered after the page read a newer decision", async () => {
+  it("takes neither the document nor the answers of a restore answered after the page read a newer decision, and shows the answers as stored now", async () => {
     let answer: (value: unknown) => void = () => undefined;
     h.restoreVersion.mockReturnValue(
       new Promise((resolve) => {
@@ -491,17 +496,27 @@ describe("Restore from the page", () => {
       await Promise.resolve();
     });
 
+    // What is stored now for the questions the restore put back: Party1 as restored, Party2 cleared since.
+    h.getHearingWorkspace.mockResolvedValue({
+      transcript: {},
+      form_data: { template: { id: "t-1", values: { Party1: "A Smith" } } },
+      saved_at: "2026-12-31T10:00:00Z",
+    });
     await act(async () =>
       answer({
         document: currentDocument({ version: 6 }),
-        restoredAnswers: { Party1: "A Smith" },
+        restoredAnswers: { Party1: "A Smith", Party2: "B Jones" },
       })
     );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
 
-    expect(applyStoredAnswers).not.toHaveBeenCalled();
+    // The older document is not taken; Details shows the stored answers, never the restore's own.
+    await waitFor(() =>
+      expect(applyStoredAnswers).toHaveBeenCalledWith({
+        Party1: "A Smith",
+        Party2: null,
+      })
+    );
+    expect(applyStoredAnswers).toHaveBeenCalledTimes(1);
   });
 
   it("shows the answers the restore put back in Details (DIAAT-543 AC 5.1.3)", async () => {

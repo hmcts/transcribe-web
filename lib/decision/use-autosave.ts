@@ -622,6 +622,27 @@ export function useAutosave({
         const texts = textsOf(answer.blocks[tag]) ?? [];
         resets.current.delete(tag);
         const typedSince = dirty.current.get(tag);
+        // A newer decision came in meanwhile with other words in this box: what was typed during the
+        // reset is not saved over them unasked; it stays waiting, in conflict with the newer words.
+        const newest = documentRef.current;
+        const theirs =
+          newest &&
+          typeof newest.version === "number" &&
+          typeof answer.version === "number" &&
+          newest.version > answer.version
+            ? textsOf(newest.blocks[tag])
+            : undefined;
+        if (
+          typedSince &&
+          typedSince !== held &&
+          theirs &&
+          !same(theirs, texts)
+        ) {
+          bases.current.set(tag, theirs);
+          failures.current.delete(tag);
+          flagConflict(tag, true);
+          return true;
+        }
         if (typedSince && typedSince !== held) {
           // Typed while the request was out: kept, and saved next against the reset decision.
           acks.current.set(tag, texts);
