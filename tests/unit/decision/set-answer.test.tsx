@@ -293,6 +293,41 @@ describe("applyStoredAnswers (DIAAT-543 AC 5.1.3)", () => {
   });
 });
 
+describe("applyStoredAnswers as the page goes", () => {
+  it("lets a restore's hold go when the page unmounts before it renders, and the last save carries the answers", async () => {
+    h.fetchTemplates.mockResolvedValue([JUDGMENT]);
+    const view = render(
+      <WorkspaceExtrasProvider>
+        <DictationWorkspace layout="workspace" tab="decision">
+          <Probe />
+        </DictationWorkspace>
+      </WorkspaceExtrasProvider>
+    );
+    await waitFor(() => expect(seen?.template).not.toBeNull());
+    await answer("Reference", "NEW/1");
+    const answers = seen as DecisionAnswers;
+    let held: Promise<unknown> = Promise.resolve();
+
+    act(() => {
+      // A restore holds Details' saves until the page has the answers; the judge leaves at once.
+      held = (answers.holdSaves ?? ((op) => op()))(async () => {
+        await answers.applyStoredAnswers?.({ Reference: "OLD/9" });
+      });
+      view.unmount();
+    });
+
+    let released = false;
+    void held.then(() => {
+      released = true;
+    });
+    await waitFor(() => expect(released).toBe(true));
+    // The save the page makes as it goes ran once the hold was let go, with the restored answer.
+    await waitFor(() =>
+      expect(lastWrite().template.values.Reference).toBe("OLD/9")
+    );
+  });
+});
+
 describe("applyStoredAnswers before Details has its template", () => {
   it("keeps the answers until the template is there, then shows them", async () => {
     let give: (templates: AvailableTemplate[]) => void = () => undefined;

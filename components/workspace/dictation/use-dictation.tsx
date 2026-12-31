@@ -1871,6 +1871,18 @@ export function useDictation(options: UseDictationOptions = {}) {
   };
   const answerWaiters = useRef<Array<() => void>>([]);
   const [answerTick, setAnswerTick] = useState(0);
+  // Leaving the page runs no further render: whoever waits for one (a restore holding Details' saves)
+  // is let go, so the hold is released and the last save is not kept waiting.
+  const answersMounted = useRef(true);
+  useEffect(() => {
+    answersMounted.current = true;
+    return () => {
+      answersMounted.current = false;
+      const waiting = answerWaiters.current;
+      answerWaiters.current = [];
+      for (const resume of waiting) resume();
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the tick is the trigger
   useEffect(() => {
     const waiting = answerWaiters.current;
@@ -1927,6 +1939,18 @@ export function useDictation(options: UseDictationOptions = {}) {
         ])
       );
       change({ ...held, ...overlay } as typeof held);
+      // What the next save writes holds them now, without waiting for the render: the last save made
+      // when the page goes (before any render) carries the restored answers too.
+      workRef.current = {
+        ...workRef.current,
+        templateValues: {
+          ...workRef.current.templateValues,
+          ...overlay,
+        } as typeof workRef.current.templateValues,
+      };
+      isDirtyRef.current = true;
+      // Gone already: no render will come, and the last save reads `workRef`.
+      if (!answersMounted.current) return Promise.resolve();
       return new Promise<void>((resolve) => {
         answerWaiters.current.push(resolve);
         setAnswerTick((tick) => tick + 1);
