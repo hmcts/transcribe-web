@@ -437,9 +437,10 @@ describe("Restore from the page", () => {
     renderTab();
     await restoreThree();
     expect(h.restoreVersion).toHaveBeenCalledWith(HEARING, 3, 5);
+    // The number in the toast is the newest version's, from the list read after the restore.
     await waitFor(() =>
       expect(h.toast.success).toHaveBeenCalledWith(
-        "Restored version 3. Saved as version 6."
+        "Restored version 3. Saved as version 5."
       )
     );
     expect(
