@@ -13,12 +13,10 @@ import {
 import { Notice } from "@/components/ui/notice";
 import { DecisionError } from "@/lib/decision/errors";
 
-// DIAAT-543 (Restore, P:2915-2919 with the copy corrected for DA-12): "Restore version n?".
-//
-// DA-12: a restore puts back the decision's own edits and quotes. It never writes the answers in
-// Details or the notes, so the text must not promise them ("version n's text and answers" in the
-// prototype is wrong and is not shipped). The tests pin that the word "answers" is only in the
-// sentence that says they are not changed.
+// DIAAT-543 AC 5.1.3: "Restore version n?". A restore puts back the version's text and answers (the
+// answers in Details as they were, and the version's words in its boxes), so the text is the
+// ticket's: "This makes a new version with version n's text and answers. The current version is kept
+// in the list." The notes are not written: a dictated box shows the version's words as an edit.
 //
 // The two footer buttons are the prototype's: "Back to versions" and "Restore version n". The first
 // closes this dialog and the list is where it was; Escape does the same. A failure is plain words in
@@ -31,7 +29,7 @@ export function restoreTitle(number: number): string {
 }
 
 export function restoreText(number: number): string {
-  return `This makes a new version with version ${number}'s edits and quotes. The current version is kept in the list. Your answers in Details and your notes aren't changed.`;
+  return `This makes a new version with version ${number}’s text and answers. The current version is kept in the list.`;
 }
 
 /** What went wrong, in words, with the API's reference for support when it gave one. */

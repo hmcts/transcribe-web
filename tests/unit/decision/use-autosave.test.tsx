@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   saveBlock: vi.fn(),
   getDecision: vi.fn(),
+  resetBlock: vi.fn(),
   push: vi.fn(),
 }));
 vi.mock("@/lib/decision/api", () => ({
   saveBlock: h.saveBlock,
   getDecision: h.getDecision,
+  resetBlock: h.resetBlock,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 
@@ -123,6 +125,7 @@ function setVisibility(state: "visible" | "hidden") {
 beforeEach(() => {
   vi.useFakeTimers();
   h.saveBlock.mockReset();
+  h.resetBlock.mockReset();
   h.getDecision.mockReset();
   h.push.mockReset();
 });
@@ -801,5 +804,405 @@ describe("the leave guard", () => {
     await settle();
     expect(h.push).toHaveBeenCalledWith("/hearing/abc/notes");
     confirm.mockRestore();
+  });
+});
+
+describe("a save's answer that is older than what the page holds (DIAAT-545)", () => {
+  it("goes on from the newer version the page kept, so the next save is not refused", async () => {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      // The workspace's apply: an older document than the one held is not taken.
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    const slow = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValueOnce(slow.promise);
+    act(() => view.result.current.onParagraphs("Reasons", ["First."]));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["First."],
+      5
+    );
+
+    // A quote from Ask is answered first (version 7); the save's own answer (version 6) after it.
+    act(() => hold({ ...stored("Reasons", ["First."], 7), quotes: [] }));
+    await act(async () => slow.resolve(stored("Reasons", ["First."], 6)));
+
+    h.saveBlock.mockResolvedValueOnce(stored("Reasons", ["Second."], 8));
+    act(() => view.result.current.onParagraphs("Reasons", ["Second."]));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Second."],
+      7
+    );
+  });
+});
+
+describe("a save's answer older than a decision with other words in that box", () => {
+  it("keeps the words waiting, in conflict with the newer ones, and never takes them as saved", async () => {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    const slow = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValueOnce(slow.promise);
+    act(() => view.result.current.onParagraphs("Reasons", ["Mine."]));
+    await tick(AUTOSAVE_DELAY_MS);
+
+    // Another tab's save of the same box is answered first (version 7); this save's answer (6) after it.
+    act(() => hold(stored("Reasons", ["Theirs."], 7)));
+    await act(async () => slow.resolve(stored("Reasons", ["Mine."], 6)));
+
+    expect(Object.keys(view.result.current.conflicts)).toEqual(["Reasons"]);
+    expect(view.result.current.unsaved).toBe(true);
+  });
+});
+
+describe("a reset's answer older than a decision with other words in that box", () => {
+  it("keeps what was typed during the reset waiting, in conflict with the newer words", async () => {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    const slow = deferred<DecisionDocument>();
+    h.resetBlock.mockReturnValueOnce(slow.promise);
+    let reset!: Promise<boolean>;
+    act(() => {
+      reset = view.result.current.resetEdit("Reasons");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.resetBlock).toHaveBeenCalled();
+    // Typed while the reset was out; meanwhile another tab's save of the box is answered (version 7).
+    act(() => view.result.current.onParagraphs("Reasons", ["Typed."]));
+    act(() => hold(stored("Reasons", ["Theirs."], 7)));
+    await act(async () =>
+      slow.resolve(stored("Reasons", ["From the notes."], 6))
+    );
+    await act(async () => {
+      await reset;
+    });
+
+    expect(Object.keys(view.result.current.conflicts)).toEqual(["Reasons"]);
+    await tick(AUTOSAVE_DELAY_MS + 100);
+    expect(h.saveBlock).not.toHaveBeenCalled(); // never saved over "Theirs." unasked
+  });
+});
+
+describe("late answers whose waiting words already match the newer decision", () => {
+  function harness() {
+    let hold: (next: DecisionDocument) => void = () => undefined;
+    const view = renderHook(() => {
+      const [held, setHeld] = useState<DecisionDocument | null>({
+        ...completeDocument(),
+        state: "draft",
+        version: 5,
+      });
+      const take = useCallback((next: DecisionDocument) => {
+        setHeld((now) =>
+          now && (next.version ?? -1) < (now.version ?? -1) ? now : next
+        );
+      }, []);
+      hold = take;
+      return useAutosave({ hearingId: HEARING, document: held, apply: take });
+    });
+    return { view, hold: (next: DecisionDocument) => hold(next) };
+  }
+
+  it("a late reset: no conflict and nothing saved when what was typed is the newer words", async () => {
+    const { view, hold } = harness();
+    const slow = deferred<DecisionDocument>();
+    h.resetBlock.mockReturnValueOnce(slow.promise);
+    let reset!: Promise<boolean>;
+    act(() => {
+      reset = view.result.current.resetEdit("Reasons");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => view.result.current.onParagraphs("Reasons", ["Theirs."]));
+    act(() => hold(stored("Reasons", ["Theirs."], 7)));
+    await act(async () =>
+      slow.resolve(stored("Reasons", ["From the notes."], 6))
+    );
+    await act(async () => {
+      await reset;
+    });
+
+    expect(view.result.current.conflicts).toEqual({});
+    await tick(AUTOSAVE_DELAY_MS + 100);
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(view.result.current.unsaved).toBe(false);
+  });
+
+  it("a late save: no conflict when what was typed meanwhile is the newer decision's words", async () => {
+    const { view, hold } = harness();
+    const slow = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValueOnce(slow.promise);
+    act(() => view.result.current.onParagraphs("Reasons", ["First."]));
+    await tick(AUTOSAVE_DELAY_MS);
+    // While "First." is out, the judge types what another tab has just saved (version 7).
+    act(() => view.result.current.onParagraphs("Reasons", ["Theirs."]));
+    act(() => hold(stored("Reasons", ["Theirs."], 7)));
+    await act(async () => slow.resolve(stored("Reasons", ["First."], 6)));
+
+    expect(view.result.current.conflicts).toEqual({});
+    await tick(AUTOSAVE_DELAY_MS + 100);
+    expect(h.saveBlock).toHaveBeenCalledTimes(1); // nothing more to save
+    expect(view.result.current.unsaved).toBe(false);
+  });
+});
+
+describe("hold (DIAAT-545)", () => {
+  it("starts no save while an operation holds them, and saves what waited when it ends", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed meanwhile."], 2));
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 1,
+    });
+    const quote = deferred<string>();
+    let held!: Promise<string>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() =>
+      result.current.autosave.onParagraphs("Reasons", ["Typed meanwhile."])
+    );
+    await tick(AUTOSAVE_DELAY_MS + 100);
+    expect(h.saveBlock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      quote.resolve("quoted");
+      await held;
+    });
+    await settle();
+
+    expect(h.saveBlock).toHaveBeenCalledTimes(1);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Typed meanwhile."],
+      1
+    );
+  });
+});
+
+describe("hold: what waits behind it (DIAAT-545)", () => {
+  it("a save asked for while a quote is out waits for it, then saves with the quote's version", async () => {
+    const save = deferred<DecisionDocument>();
+    h.saveBlock.mockReturnValue(save.promise);
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    let flushed: boolean | undefined;
+    let flushing!: Promise<boolean>;
+    act(() => {
+      flushing = result.current.autosave.flush().then((ok) => {
+        flushed = ok;
+        return ok;
+      });
+    });
+    await settle();
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(flushed).toBeUndefined();
+
+    await act(async () => {
+      quote.resolve({ ...completeDocument(), state: "draft", version: 3 });
+      await held;
+    });
+    await settle();
+    // The save the quote held back is out: the flush waits for it, not only for the quote.
+    expect(flushed).toBeUndefined();
+    await act(async () => {
+      save.resolve(stored("Reasons", ["Typed."], 4));
+      await flushing;
+    });
+
+    expect(flushed).toBe(true);
+    expect(h.saveBlock).toHaveBeenCalledTimes(1);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Typed."],
+      3
+    );
+  });
+});
+
+describe("hold: a quote's answer and the words waiting (DIAAT-545)", () => {
+  it("a box the quote changed under words not saved yet is a conflict, not saved over", async () => {
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Mine."]));
+    await act(async () => {
+      quote.resolve(stored("Reasons", ["Theirs, with the quote."], 3));
+      await held;
+    });
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(Object.keys(result.current.autosave.conflicts)).toEqual(["Reasons"]);
+  });
+
+  it("an operation that throws at once lets the turn go: a flush after it does not wait for ever", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed."], 3));
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    await expect(
+      result.current.autosave.hold(() => {
+        throw new Error("no");
+      })
+    ).rejects.toThrow("no");
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.autosave.flush();
+    });
+    expect(ok).toBe(true);
+  });
+});
+
+describe("hold: an operation that got no answer", () => {
+  const noAnswer = () =>
+    new DecisionError({ status: 0, code: "timeout", message: "no answer" });
+
+  it("reads the decision before the waiting words go, so they are sent with its token, not the old one", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed."], 4));
+    // The quote was done on the server (version 3), but its answer never came.
+    h.getDecision.mockResolvedValue({
+      ...completeDocument(),
+      state: "draft",
+      version: 3,
+    });
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+      held.catch(() => undefined);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    await act(async () => quote.reject(noAnswer()));
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(h.getDecision).toHaveBeenCalledTimes(1);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Typed."],
+      3
+    );
+    expect(result.current.autosave.conflicts).toEqual({});
+  });
+
+  it("keeps the waiting words, unsent, when the decision cannot be read either", async () => {
+    h.getDecision.mockRejectedValue(noAnswer());
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 2,
+    });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+      held.catch(() => undefined);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Typed."]));
+    await act(async () => quote.reject(noAnswer()));
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(h.saveBlock).not.toHaveBeenCalled();
+    expect(result.current.autosave.unsaved).toBe(true);
+    expect(result.current.autosave.failure).not.toBeNull();
+  });
+});
+
+describe("hold: measured against the newest decision (DIAAT-545)", () => {
+  it("no false conflict when the page already holds a newer decision than the quote's answer", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Mine."], 8));
+    const newer = stored("Reasons", ["The words now."], 7);
+    const { result, rerender } = mount(newer);
+    rerender({ doc: newer });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Mine."]));
+    await act(async () => {
+      quote.resolve(stored("Reasons", ["Older words, with a quote."], 6));
+      await held;
+    });
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(result.current.autosave.conflicts).toEqual({});
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Mine."],
+      7
+    );
   });
 });

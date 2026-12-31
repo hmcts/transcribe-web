@@ -28,6 +28,7 @@ import {
   AnswerNotStoredError,
   type DecisionAnswers,
   type DecisionInputsState,
+  type WorkSaved,
 } from "@/components/workspace/dictation/dictation-context";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { useLiveDraftAutosave } from "@/hooks/use-live-draft-autosave";
@@ -100,6 +101,7 @@ import {
   valuesToSend,
   withPrefills,
 } from "@/lib/templates-api";
+import { nextStep } from "@/lib/step";
 import { toast } from "@/lib/toast";
 import {
   answersFollowingReference,
@@ -284,6 +286,8 @@ export function useDictation(options: UseDictationOptions = {}) {
         : liveDraftStore,
     [hearingId]
   );
+  const storeRef = useRef(store);
+  storeRef.current = store;
   const hearingRef = useRef(hearing);
   hearingRef.current = hearing;
   const storedCaseReference = hearing?.caseReference ?? null;
@@ -555,6 +559,8 @@ export function useDictation(options: UseDictationOptions = {}) {
     runExclusive: runWithoutDraftSaves,
     stop: stopDraftSaves,
     flush: flushDraft,
+    savedStep,
+    saves,
   } = useLiveDraftAutosave({ getPayload: getAutosavePayload, store });
 
   // DIAAT-332: before the tab switches jurisdiction, this jurisdiction's draft is
@@ -601,8 +607,15 @@ export function useDictation(options: UseDictationOptions = {}) {
    * a write can neither bring deleted content back nor be deleted itself.
    * Clears the expiry warning, which described that draft.
    */
+  // When the saved work was last deleted: what is stored changed, as on a save (DIAAT-539 AC 1.1.7).
+  const [deletedAt, setDeletedAt] = useState<number | null>(null);
+  const [deletions, setDeletions] = useState(0);
+  const deletedStep = useRef(0);
   const deleteDraft = useCallback(async () => {
     await runWithoutDraftSaves(() => store.delete());
+    deletedStep.current = nextStep();
+    setDeletedAt(Date.now());
+    setDeletions((count) => count + 1);
     setDraftExpiryAlert(null);
   }, [runWithoutDraftSaves, store]);
 
@@ -1845,10 +1858,39 @@ export function useDictation(options: UseDictationOptions = {}) {
   // (`flushDraft`: the live draft, or the hearing's own store), so there is one save path and the
   // dialog can tell a judge when it failed. The write waits for the render that holds the new answer,
   // because the draft is built from what the page holds (`workRef`, set by an effect above).
-  const answersRef = useRef({ templateValues, handleValuesChange });
-  answersRef.current = { templateValues, handleValuesChange };
+  // Details is ready for answers once it has its template and the saved work is on the page (the
+  // lookup has settled): answers put in before that would be merged into values not yet loaded.
+  // Ready for answers: the saved work has been looked for, and a saved template has been fitted (its
+  // version, if it started on an older one, read): answers put in before would be put on the wrong form.
+  const answersReady =
+    Boolean(answeringTemplate) &&
+    draftLookup === "settled" &&
+    restoredTemplate === null &&
+    startedPending === null;
+  const answersRef = useRef({
+    templateValues,
+    handleValuesChange,
+    ready: answersReady,
+  });
+  answersRef.current = {
+    templateValues,
+    handleValuesChange,
+    ready: answersReady,
+  };
   const answerWaiters = useRef<Array<() => void>>([]);
   const [answerTick, setAnswerTick] = useState(0);
+  // Leaving the page runs no further render: whoever waits for one (a restore holding Details' saves)
+  // is let go, so the hold is released and the last save is not kept waiting.
+  const answersMounted = useRef(true);
+  useEffect(() => {
+    answersMounted.current = true;
+    return () => {
+      answersMounted.current = false;
+      const waiting = answerWaiters.current;
+      answerWaiters.current = [];
+      for (const resume of waiting) resume();
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the tick is the trigger
   useEffect(() => {
     const waiting = answerWaiters.current;
@@ -1879,6 +1921,67 @@ export function useDictation(options: UseDictationOptions = {}) {
     },
     [flushDraft, getAutosavePayload]
   );
+  // A decision restore stored the version's answers (DIAAT-543 AC 5.1.3): Details shows them now,
+  // as its own change of answers (so the case reference follows the first text answer, as when the
+  // judge types it). The draft is not written here: the hearing's store finds the workspace saved
+  // since and keeps them. While Details has no template yet the answers wait for it.
+  const waitingAnswers = useRef<Record<string, unknown> | null>(null);
+  // Resolves once the page holds them (the render that takes them has run, as `setAnswer` waits), so
+  // a caller holding Details' saves releases them only after: a save then carries the restored ones.
+  const applyStoredAnswers = useCallback(
+    (changes: Record<string, unknown>): Promise<void> => {
+      const {
+        templateValues: held,
+        handleValuesChange: change,
+        ready,
+      } = answersRef.current;
+      if (!ready) {
+        waitingAnswers.current = { ...waitingAnswers.current, ...changes };
+        return Promise.resolve();
+      }
+      // Own properties for every tag (`Object.fromEntries`), whatever its name.
+      const overlay = Object.fromEntries(
+        Object.entries(changes).map(([tag, value]) => [
+          tag,
+          value === null ? undefined : value,
+        ])
+      );
+      change({ ...held, ...overlay } as typeof held);
+      // Stored already (the restore wrote them): the hearing's store takes them as its own baseline, so
+      // they are not saved again as this page's change over an answer another window has changed since.
+      storeRef.current.adoptAnswers?.(changes);
+      // What the next save writes holds them now, without waiting for the render: the last save made
+      // when the page goes (before any render) carries the restored answers too.
+      workRef.current = {
+        ...workRef.current,
+        templateValues: {
+          ...workRef.current.templateValues,
+          ...overlay,
+        } as typeof workRef.current.templateValues,
+      };
+      isDirtyRef.current = true;
+      // Gone already: no render will come, and the last save reads `workRef`.
+      if (!answersMounted.current) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        answerWaiters.current.push(resolve);
+        setAnswerTick((tick) => tick + 1);
+      });
+    },
+    []
+  );
+  useEffect(() => {
+    if (!answersReady || waitingAnswers.current === null) return;
+    const waiting = waitingAnswers.current;
+    waitingAnswers.current = null;
+    void applyStoredAnswers(waiting);
+  }, [answersReady, applyStoredAnswers]);
+  // Before a restore: save what Details holds. Nothing to save (a settled, empty workspace) is saved.
+  const flushAnswers = useCallback(async () => {
+    if (await flushDraft()) return true;
+    return (
+      draftLookupRef.current === "settled" && getAutosavePayload() === null
+    );
+  }, [flushDraft, getAutosavePayload]);
   const shownValues = useMemo(
     () =>
       answeringTemplate
@@ -1897,8 +2000,19 @@ export function useDictation(options: UseDictationOptions = {}) {
       values: shownValues,
       yourDetailsHref: YOUR_DETAILS_HREF,
       setAnswer,
+      applyStoredAnswers,
+      flush: flushAnswers,
+      holdSaves: runWithoutDraftSaves,
     }),
-    [noTemplate, answeringTemplate, shownValues, setAnswer]
+    [
+      noTemplate,
+      answeringTemplate,
+      shownValues,
+      setAnswer,
+      applyStoredAnswers,
+      flushAnswers,
+      runWithoutDraftSaves,
+    ]
   );
 
   // What the hearing workspace's shell shows of this dictation (workspace-12): the template's
@@ -1924,6 +2038,24 @@ export function useDictation(options: UseDictationOptions = {}) {
   // What the Decision tab builds its preview from, and what it copies out when there is no template
   // (decision-11). Read only; the same shape of work as the submission, so the document is the one
   // Submit would make. Nothing here starts a request: the tab does, while it is on show.
+  // Details and Notes as stored, for the Decision tab (DIAAT-539 AC 1.1.7).
+  const workSaved = useMemo<WorkSaved>(
+    () => ({
+      flush: flushDraft,
+      savedAt: autosaveState.lastSavedAt,
+      deletedAt,
+      storedStep: () => Math.max(savedStep(), deletedStep.current),
+      changes: saves + deletions,
+    }),
+    [
+      flushDraft,
+      autosaveState.lastSavedAt,
+      deletedAt,
+      savedStep,
+      saves,
+      deletions,
+    ]
+  );
   const decisionInputs = useMemo<DecisionInputsState>(() => {
     const copy = { transcript: fittedTranscript, notesHtml: editorContent };
     if (startedPending === "failed") {
@@ -2070,6 +2202,7 @@ export function useDictation(options: UseDictationOptions = {}) {
     hasDictation: hasTranscriptContent,
     decisionInputs,
     answers,
+    workSaved,
     pageHasWork,
     /** Whether the live draft has been looked for, and offered for restore, or settled. */
     draftLookup,

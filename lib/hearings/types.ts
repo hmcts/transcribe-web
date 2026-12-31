@@ -82,6 +82,11 @@ export interface HearingListItem {
      * be continued, "dictation" is only the state of a submitted dictation (no draft to resume).
      */
     source?: "decision" | "dictation" | null;
+    /**
+     * A version of its decision was issued, also when it is a draft again after "Make a new version"
+     * (DIAAT-542): the hearing can't be deleted.
+     */
+    hasIssuedVersion?: boolean;
   };
   /**
    * What a screen reader calls this hearing where the reference alone would not tell two apart

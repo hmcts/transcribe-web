@@ -133,6 +133,8 @@ export interface UseAutosave extends AutosaveView {
    * (also none failed or in conflict). Call it before anything that leaves or changes the decision.
    */
   flush: () => Promise<boolean>;
+  /** Run an operation with no save starting until it ends (a save already out is waited for first). */
+  hold: <T>(operation: () => Promise<T>) => Promise<T>;
   /** Conflict: save the judge's text again against the decision as it is now. */
   keepMine: (tag: string) => Promise<void>;
   /** Conflict: drop the judge's text for the block and show the server's. */
@@ -160,6 +162,34 @@ function baselineOf(block: Block | undefined): string[] {
 
 function textsOf(block: Block | undefined): string[] | null {
   return block ? block.paragraphs.map((paragraph) => paragraph.text) : null;
+}
+
+/**
+ * A save's answer can come after a newer one the page took (a quote from Ask, DIAAT-545): the page
+ * keeps the newer document, and the next save goes on from its version, not from the older answer's.
+ */
+function newerVersion(
+  answered: number | null,
+  held: DecisionDocument | null | undefined
+): number | null {
+  return typeof answered === "number" && typeof held?.version === "number"
+    ? Math.max(answered, held.version)
+    : answered;
+}
+
+/**
+ * Whether a failed request may still have been done on the server: no answer at all (a timeout, a
+ * dropped connection: the client's status 0) or a gateway's 502, 503 or 504. The API's own refusals
+ * and 500s rolled back, and an error that is not the client's was never sent.
+ */
+export function mayHaveCommitted(error: unknown): boolean {
+  if (!(error instanceof DecisionError)) return false;
+  return (
+    error.status === 0 ||
+    error.status === 502 ||
+    error.status === 503 ||
+    error.status === 504
+  );
 }
 
 export function useAutosave({
@@ -286,7 +316,34 @@ export function useAutosave({
         );
         // The tab moved to another hearing while this was out: its answer is not this page's.
         if (entry.hearingId !== hearingRef.current) return;
-        versionRef.current = answer.version;
+        versionRef.current = newerVersion(answer.version, documentRef.current);
+        // A newer decision came in meanwhile (a quote, another tab's save) with other words in this box:
+        // this answer is not what the box now holds on the server, so the words are not taken as saved.
+        // They stay waiting, in conflict with the newer words, for the judge to choose.
+        const held = documentRef.current;
+        const theirs =
+          held &&
+          typeof held.version === "number" &&
+          typeof answer.version === "number" &&
+          held.version > answer.version
+            ? textsOf(held.blocks[tag])
+            : undefined;
+        const answered = textsOf(answer.blocks[tag]);
+        if (theirs && answered && !same(theirs, answered)) {
+          const latest = dirty.current.get(tag) ?? entry;
+          if (same(latest.paragraphs, theirs)) {
+            // The words waiting are what the newer decision already holds: nothing to save, nothing to choose.
+            forget(tag);
+            acks.current.set(tag, theirs);
+            publish();
+            return;
+          }
+          bases.current.set(tag, theirs);
+          failures.current.delete(tag);
+          flagConflict(tag, true);
+          publish();
+          return;
+        }
         acks.current.set(tag, textsOf(answer.blocks[tag]) ?? entry.paragraphs);
         failures.current.delete(tag);
         conflicts.current.delete(tag);
@@ -431,6 +488,8 @@ export function useAutosave({
     const flush = async () => {
       flushAll();
       await pump();
+      // Another request had the turn (a quote, a reset): the saves it held back go after it.
+      while (running.current) await running.current;
       return (
         dirty.current.size === 0 &&
         conflicts.current.size === 0 &&
@@ -440,6 +499,83 @@ export function useAutosave({
 
     const retry = async () => {
       await flush();
+    };
+
+    /**
+     * Run `operation` with no save starting until it ends (a save already out is waited for first).
+     * Words typed meanwhile wait and are saved when it ends, against the document it left (DIAAT-545:
+     * a quote from Ask is not answered over by a save that was sent before it).
+     */
+    /** Go on from a decision an operation answered with (or read after one): its token, and the words waiting measured against it. */
+    const goOnFrom = (answered: Partial<DecisionDocument> | null) => {
+      if (typeof answered?.version !== "number") return;
+      // The newest of the answer and what the page holds: its token goes on, and the words waiting are
+      // measured against its boxes (as the box would hold them), not against an older answer.
+      const held = documentRef.current;
+      const newest =
+        held &&
+        typeof held.version === "number" &&
+        held.version > answered.version
+          ? held
+          : (answered as DecisionDocument);
+      versionRef.current = newest.version ?? versionRef.current;
+      for (const tag of [...dirty.current.keys()]) {
+        const block = newest.blocks?.[tag];
+        if (!block) continue;
+        // The last save's words are not this answer's: a quote taken out can bring them back.
+        acks.current.delete(tag);
+        onServerValueChange(tag, baselineOf(block));
+      }
+    };
+
+    const hold = async <T>(operation: () => Promise<T>): Promise<T> => {
+      // One request at a time, as a reset takes it: wait for the saves in flight, then take the turn.
+      while (running.current) await running.current;
+      let result: T | undefined;
+      let failure: { error: unknown } | null = null;
+      const job: Promise<void> = (async () => {
+        try {
+          // Called after the turn is taken, so one that throws at once still lets the turn go.
+          result = await Promise.resolve().then(operation);
+          // The operation's answer is the decision now (a quote): saves after it go on from its version,
+          // and a box it changed under words not saved yet is a conflict (the judge chooses), never saved over.
+          goOnFrom(result as Partial<DecisionDocument> | null);
+        } catch (error) {
+          failure = { error };
+        }
+        let resume = true;
+        if (
+          failure &&
+          mayHaveCommitted((failure as { error: unknown }).error)
+        ) {
+          // No answer came (a timeout, a gateway's 502 to 504): the operation may have been done, and its
+          // version is not known. The decision is read before the saves go on, so they are not sent with a
+          // token it has moved past (a refusal, and a conflict where nobody else changed anything).
+          const id = hearingRef.current;
+          try {
+            if (id === null) throw new Error("no hearing");
+            const latest = await getDecision(id);
+            applyRef.current(latest);
+            goOnFrom(latest);
+          } catch {
+            // Not read either: the words waiting are kept, not sent; Try again sends them once it can.
+            resume = false;
+            for (const tag of dirty.current.keys()) {
+              due.current.delete(tag);
+              clearTimer(tag);
+              failures.current.set(tag, "failed");
+            }
+          }
+        }
+        running.current = null;
+        publish();
+        // The saves it held back go now; the caller does not wait for them.
+        if (resume) void pump();
+      })();
+      running.current = job;
+      await job;
+      if (failure) throw (failure as { error: unknown }).error;
+      return result as T;
     };
 
     /**
@@ -531,10 +667,37 @@ export function useAutosave({
       try {
         const answer = await resetBlock(id, tag, versionRef.current);
         if (id !== hearingRef.current) return false;
-        versionRef.current = answer.version;
+        versionRef.current = newerVersion(answer.version, documentRef.current);
         const texts = textsOf(answer.blocks[tag]) ?? [];
         resets.current.delete(tag);
         const typedSince = dirty.current.get(tag);
+        // A newer decision came in meanwhile with other words in this box: what was typed during the
+        // reset is not saved over them unasked; it stays waiting, in conflict with the newer words.
+        const newest = documentRef.current;
+        const theirs =
+          newest &&
+          typeof newest.version === "number" &&
+          typeof answer.version === "number" &&
+          newest.version > answer.version
+            ? textsOf(newest.blocks[tag])
+            : undefined;
+        if (
+          typedSince &&
+          typedSince !== held &&
+          theirs &&
+          !same(theirs, texts)
+        ) {
+          if (same(typedSince.paragraphs, theirs)) {
+            // What was typed is what the newer decision already holds: nothing to save, nothing to choose.
+            forget(tag);
+            acks.current.set(tag, theirs);
+            return true;
+          }
+          bases.current.set(tag, theirs);
+          failures.current.delete(tag);
+          flagConflict(tag, true);
+          return true;
+        }
         if (typedSince && typedSince !== held) {
           // Typed while the request was out: kept, and saved next against the reset decision.
           acks.current.set(tag, texts);
@@ -618,6 +781,7 @@ export function useAutosave({
       leaveHearing,
       flush,
       retry,
+      hold,
       keepMine,
       takeLatest,
       resetEdit,
@@ -694,6 +858,7 @@ export function useAutosave({
     onGroupBlur: machine.onGroupBlur,
     retry: machine.retry,
     flush,
+    hold: machine.hold,
     keepMine: machine.keepMine,
     takeLatest: machine.takeLatest,
     resetEdit: machine.resetEdit,

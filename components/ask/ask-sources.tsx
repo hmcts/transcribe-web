@@ -2,9 +2,16 @@
 
 import { ArrowRight, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  type QuotesValue,
+  useQuotes,
+} from "@/components/workspace/decision/use-quotes";
+import { QuoteButton } from "@/components/workspace/transcript/quote-button";
+import { useWorkspace } from "@/components/workspace/workspace-context";
 import type { AskSource } from "@/lib/ask/answer";
 import { whenSaid } from "@/lib/ask/citations";
 import { CHECK_WORDS, WORDS_TO_CHECK } from "@/lib/ask/copy";
+import { dayName } from "@/lib/recording/recording-label";
 import { colorForSpeaker } from "@/lib/recording/speaker-color";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +31,13 @@ export function AskSources({
   onShowPassage,
 }: AskSourcesProps) {
   const count = sources.length;
+  // Quote (DIAAT-545 AC 7.1.1, "Quote on a source in Ask"): the Transcript tab's own button, so the
+  // two say the same and stay in step. It draws nothing where a quote can't be made (no quotes
+  // provider: outside a hearing workspace, no template, no Decision tab).
+  const workspace = useWorkspace();
+  const days = workspace?.hearing?.days ?? [];
+  const loadedDays = workspace?.state?.loadedDayIds;
+  const quotes = useQuotes();
   return (
     <div className="mt-4">
       <h4 className="text-sm font-semibold">
@@ -88,6 +102,15 @@ export function AskSources({
                   <ArrowRight aria-hidden="true" className="size-3.5" />
                   Go to passage
                 </Button>
+                {/* Only a passage of a recording the hearing still has: a deleted one can't be quoted. */}
+                {quotable(days, source, quotes, loadedDays) ? (
+                  <QuoteButton
+                    jobId={source.dayId}
+                    segmentId={source.segmentId}
+                    time={source.startTime}
+                    dayLabel={dayLabelOf(days, source.dayId, severalDays)}
+                  />
+                ) : null}
               </div>
             </li>
           );
@@ -95,4 +118,35 @@ export function AskSources({
       </ol>
     </div>
   );
+}
+
+/** "Day 2" on a hearing of several days, as the Transcript tab names the day; none on one day. */
+function dayLabelOf(
+  days: readonly (Parameters<typeof dayName>[0] & { id: string })[],
+  dayId: string,
+  severalDays: boolean
+): string | undefined {
+  if (!severalDays) return undefined;
+  const day = days.find((d) => d.id === dayId);
+  return day ? dayName(day) : undefined;
+}
+
+/**
+ * Quote is offered on a source of a recording the hearing still has, and, once that recording's
+ * transcript is loaded, of a passage it still has (one merged away can't be quoted). A passage
+ * already quoted keeps its button, so the quote can be taken out.
+ */
+function quotable(
+  days: readonly { id: string; segments?: readonly { id: string }[] }[],
+  source: AskSource,
+  quotes: QuotesValue | null,
+  loadedDays: ReadonlySet<string> | undefined
+): boolean {
+  const day = days.find((d) => d.id === source.dayId);
+  if (!day) return false;
+  if (quotes?.isQuoted(source.dayId, source.segmentId)) return true;
+  // Not loaded yet: the passage is taken to be there (the server says if it is not). Loaded, with no
+  // passages at all (an empty transcript) or without this one: it can't be quoted.
+  if (!loadedDays?.has(day.id) && !day.segments?.length) return true;
+  return (day.segments ?? []).some((s) => s.id === source.segmentId);
 }

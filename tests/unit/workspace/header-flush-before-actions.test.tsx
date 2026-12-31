@@ -145,7 +145,9 @@ async function open(first: DecisionDocument) {
 }
 
 function type() {
-  const box = screen.getByRole("textbox", { name: REASONS });
+  const box = screen.getByRole("textbox", {
+    name: `${REASONS} (from your notes)`,
+  });
   box.replaceChildren(
     ...WORDS.map((text) => {
       const div = document.createElement("div");

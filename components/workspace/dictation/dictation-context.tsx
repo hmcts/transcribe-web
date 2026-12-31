@@ -61,6 +61,20 @@ export interface DecisionAnswers {
    * page and the autosave keeps trying) or with `AnswerNotStoredError` when nothing was written. `undefined` clears the answer.
    */
   setAnswer: (tag: string, value: TemplateValue | undefined) => Promise<void>;
+  /**
+   * Show answers the server has already stored (a decision restore, DIAAT-543 AC 5.1.3) as Details'
+   * own change of answers: the draft is not written now (the case reference follows the first text
+   * answer, as when the judge types it). `null` clears an answer. The hearing's store then finds the
+   * workspace saved since and puts only this page's own changes on top, so the restored answers are
+   * kept. Before Details has its template the answers wait for it.
+   */
+  applyStoredAnswers?: (
+    changes: Record<string, unknown>
+  ) => void | Promise<void>;
+  /** Save what Details and Notes hold now; resolves whether nothing is left unsaved. */
+  flush?: () => Promise<boolean>;
+  /** Run an operation with Details' and Notes' saves held until it ends (a restore, DIAAT-543). */
+  holdSaves?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 /**
@@ -107,6 +121,30 @@ export interface DictationContextValue {
   decisionInputs?: DecisionInputsState;
   /** The answers, for the Add dialog (decision-13b). Absent from a context that predates it. */
   answers?: DecisionAnswers;
+  /**
+   * Details and Notes as stored (DIAAT-539 AC 1.1.7): the Decision tab of a hearing is made from
+   * what was saved, so it saves what is waiting before it reads, and reads again when a save lands.
+   */
+  workSaved?: WorkSaved;
+}
+
+export interface WorkSaved {
+  /** Saves what is waiting now; resolves whether nothing is left unsaved. */
+  flush: () => Promise<boolean>;
+  /** When the last save landed (ms); null before the first. */
+  savedAt: number | null;
+  /** When the saved work was last deleted (ms); null before the first deletion. */
+  deletedAt?: number | null;
+  /**
+   * The step (`lib/step`) at which what is stored last changed: a save landed or the work was
+   * deleted. A read of the decision that started at a later step has it.
+   */
+  storedStep?: () => number;
+  /**
+   * How many times what is stored has changed (a save landed, the work was deleted): it changes on
+   * each, so two in the same millisecond are two.
+   */
+  changes?: number;
 }
 
 const DictationContext = createContext<DictationContextValue | null>(null);
@@ -132,4 +170,9 @@ export function useDecisionInputs(): DecisionInputsState | null {
  */
 export function useDecisionAnswers(): DecisionAnswers | null {
   return useContext(DictationContext)?.answers ?? null;
+}
+
+/** Details and Notes as stored (DIAAT-539 AC 1.1.7). Null outside a workspace that holds a dictation. */
+export function useWorkSaved(): WorkSaved | null {
+  return useContext(DictationContext)?.workSaved ?? null;
 }

@@ -36,6 +36,13 @@ export interface DraftStore {
     formData: DraftFormData
   ) => Promise<void>;
   delete: () => Promise<void>;
+  /**
+   * Answers the server has stored already (a decision restore put them back): taken as what this
+   * page held at the last save, so they are not written again as this page's own changes, and an
+   * answer another window has changed since is not overwritten with them. Tag to answer; `null` is
+   * an answer cleared. The live draft has no other window to combine with: absent.
+   */
+  adoptAnswers?: (answers: Record<string, unknown>) => void;
 }
 
 /** The functions are looked up when called, so a test that replaces the module's exports is followed. */
@@ -170,6 +177,22 @@ export function hearingWorkspaceStore(
       revision = undefined;
       unanswered = null;
       await deleteHearingWorkspace(hearingId);
+    },
+    adoptAnswers: (answers) => {
+      const template = page?.form_data.template;
+      if (!page || !template) return;
+      const values: Record<string, unknown> = { ...(template.values ?? {}) };
+      for (const [tag, value] of Object.entries(answers)) {
+        if (value === null || value === undefined) delete values[tag];
+        else values[tag] = value;
+      }
+      page = {
+        ...page,
+        form_data: {
+          ...page.form_data,
+          template: { ...template, values: values as typeof template.values },
+        },
+      };
     },
   };
 }

@@ -319,6 +319,7 @@ describe("a hearing's own decision", () => {
       const names = group.getAllByRole("button").map((b) => b.textContent);
       expect(names).toEqual([
         "Show answers from Details",
+        "Create version",
         "Versions",
         "Download Word",
       ]);
@@ -326,7 +327,7 @@ describe("a hearing's own decision", () => {
       // its drawer is in versions-drawer.test.tsx): it is not a stand-in and opens a dialog.
       expect(
         group.getByRole("button", { name: "Show answers from Details" })
-      ).not.toHaveAttribute("aria-pressed");
+      ).toHaveAttribute("aria-pressed", "false");
       const versions = group.getByRole("button", { name: "Versions" });
       expect(versions).not.toHaveAttribute("aria-disabled");
       expect(versions).not.toHaveAttribute("data-placeholder");
@@ -435,13 +436,14 @@ describe("a hearing's own decision", () => {
             : (at.textContent ?? "")
         );
       }
-      expect(order.slice(0, 3)).toEqual([
+      expect(order.slice(0, 4)).toEqual([
         "Show answers from Details",
+        "Create version",
         "Versions",
         "Download Word",
       ]);
-      expect(order.slice(3, -1).length).toBeGreaterThan(0);
-      expect(new Set(order.slice(3, -1))).toEqual(new Set(["textbox"]));
+      expect(order.slice(4, -1).length).toBeGreaterThan(0);
+      expect(new Set(order.slice(4, -1))).toEqual(new Set(["textbox"]));
       expect(order[order.length - 1]).toBe("Rail card");
     });
 

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   listVersions: vi.fn(),
   restoreVersion: vi.fn(),
   fetchDecisionFile: vi.fn(),
+  getHearingWorkspace: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   push: vi.fn(),
   search: "",
@@ -37,6 +38,9 @@ vi.mock("@/components/workspace/workspace-context", () => ({
   useWorkspace: () => h.workspace,
 }));
 vi.mock("@/lib/toast", () => ({ toast: h.toast }));
+vi.mock("@/lib/hearing-workspace-api", () => ({
+  getHearingWorkspace: h.getHearingWorkspace,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: h.push }),
   usePathname: () => "/hearing/abc/decision",
@@ -54,7 +58,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { DecisionTab } from "@/components/workspace/decision/decision-tab";
+import {
+  DecisionTab,
+  RESTORED_ANSWERS_NOT_SHOWN,
+} from "@/components/workspace/decision/decision-tab";
+import {
+  type DictationContextValue,
+  DictationContextProvider,
+} from "@/components/workspace/dictation/dictation-context";
 import { DecisionError } from "@/lib/decision/errors";
 import type { DecisionDocument } from "@/lib/decision/types";
 import { describeViolations, scanWithAxe } from "../../a11y/axe-jsdom";
@@ -104,6 +115,7 @@ function renderTab(subject: "hearing" | "current" = "hearing") {
 }
 
 beforeEach(() => {
+  h.getHearingWorkspace.mockReset();
   for (const fn of [
     h.getDecision,
     h.previewDecision,
@@ -429,13 +441,14 @@ describe("Restore from the page", () => {
       version: 6,
       saved_at: "2026-12-17T09:15:00Z",
     });
-    h.restoreVersion.mockResolvedValue(made);
+    h.restoreVersion.mockResolvedValue({ document: made, restoredAnswers: {} });
     renderTab();
     await restoreThree();
     expect(h.restoreVersion).toHaveBeenCalledWith(HEARING, 3, 5);
+    // The number in the toast is the newest version's, from the list read after the restore.
     await waitFor(() =>
       expect(h.toast.success).toHaveBeenCalledWith(
-        "Restored version 3. Saved as version 6."
+        "Restored version 3. Saved as version 5."
       )
     );
     expect(
@@ -448,9 +461,151 @@ describe("Restore from the page", () => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
+  it("takes neither the document nor the answers of a restore answered after the page read a newer decision, and shows the answers as stored now", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.restoreVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    const applyStoredAnswers = vi.fn();
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        applyStoredAnswers,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <main>
+          <DecisionTab subject="hearing" />
+        </main>
+      </DictationContextProvider>
+    );
+    await restoreThree();
+    await waitFor(() => expect(h.restoreVersion).toHaveBeenCalled());
+    // Another window restored (or saved) since: the page reads that newer decision first.
+    const reads = h.getDecision.mock.calls.length;
+    h.getDecision.mockResolvedValue(currentDocument({ version: 9 }));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(h.getDecision.mock.calls.length).toBeGreaterThan(reads)
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // What is stored now for the questions the restore put back: Party1 as restored, Party2 cleared since.
+    h.getHearingWorkspace.mockResolvedValue({
+      transcript: {},
+      form_data: { template: { id: "t-1", values: { Party1: "A Smith" } } },
+      saved_at: "2026-12-31T10:00:00Z",
+    });
+    await act(async () =>
+      answer({
+        document: currentDocument({ version: 6 }),
+        restoredAnswers: { Party1: "A Smith", Party2: "B Jones" },
+      })
+    );
+
+    // The older document is not taken; Details shows the stored answers, never the restore's own.
+    await waitFor(() =>
+      expect(applyStoredAnswers).toHaveBeenCalledWith({
+        Party1: "A Smith",
+        Party2: null,
+      })
+    );
+    expect(applyStoredAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the stored answers cannot be read after a late restore", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.restoreVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    const applyStoredAnswers = vi.fn();
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        applyStoredAnswers,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <main>
+          <DecisionTab subject="hearing" />
+        </main>
+      </DictationContextProvider>
+    );
+    await restoreThree();
+    await waitFor(() => expect(h.restoreVersion).toHaveBeenCalled());
+    const reads = h.getDecision.mock.calls.length;
+    h.getDecision.mockResolvedValue(currentDocument({ version: 9 }));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(h.getDecision.mock.calls.length).toBeGreaterThan(reads)
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    h.getHearingWorkspace.mockRejectedValue(new Error("offline"));
+
+    await act(async () =>
+      answer({
+        document: currentDocument({ version: 6 }),
+        restoredAnswers: { Party1: "A Smith" },
+      })
+    );
+
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(RESTORED_ANSWERS_NOT_SHOWN)
+    );
+    expect(applyStoredAnswers).not.toHaveBeenCalled();
+  });
+
+  it("shows the answers the restore put back in Details (DIAAT-543 AC 5.1.3)", async () => {
+    h.restoreVersion.mockResolvedValue({
+      document: currentDocument({ version: 6 }),
+      restoredAnswers: { Party1: "A Smith" },
+    });
+    const applyStoredAnswers = vi.fn();
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        applyStoredAnswers,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <main>
+          <DecisionTab subject="hearing" />
+        </main>
+      </DictationContextProvider>
+    );
+    await restoreThree();
+    await waitFor(() =>
+      expect(applyStoredAnswers).toHaveBeenCalledWith({ Party1: "A Smith" })
+    );
+  });
+
   it("leaves the older version it was reading, back to the new current draft", async () => {
     h.search = "version=3";
-    h.restoreVersion.mockResolvedValue(currentDocument({ version: 6 }));
+    h.restoreVersion.mockResolvedValue({
+      document: currentDocument({ version: 6 }),
+      restoredAnswers: {},
+    });
     renderTab();
     await screen.findByText("Viewing version 3. This is read only.");
     await restoreThree();
@@ -462,7 +617,8 @@ describe("Restore from the page", () => {
   });
 
   it("takes the issued decision a refusal carries, and the drawer then has no Restore", async () => {
-    const issued = issuedDocument();
+    // Issued since the page read version 5: the refusal carries the newer decision.
+    const issued = { ...issuedDocument(), version: 6 };
     h.restoreVersion.mockRejectedValue(
       new DecisionError({
         status: 409,

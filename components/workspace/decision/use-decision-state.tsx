@@ -14,7 +14,12 @@ import {
   type DecisionDownload,
   useDecisionDownload,
 } from "@/components/workspace/decision/download-button";
-import { createDecision, setDecisionStatus } from "@/lib/decision/api";
+import {
+  createDecision,
+  getDecision,
+  listVersions,
+  setDecisionStatus,
+} from "@/lib/decision/api";
 import { DecisionError } from "@/lib/decision/errors";
 import {
   ISSUED_DONE_TEXT,
@@ -27,6 +32,7 @@ import type {
   DecisionSource,
   DecisionState,
 } from "@/lib/decision/types";
+import { mayHaveCommitted } from "@/lib/decision/use-autosave";
 import { type DecisionLoad, useDecision } from "@/lib/decision/use-decision";
 import { toast } from "@/lib/toast";
 
@@ -93,6 +99,12 @@ export interface DecisionStateValue {
    * to a passage). False: it could not be saved. True at once when the tab is not on the page.
    */
   flushWaiting: () => Promise<boolean>;
+  /** The Decision tab hands its autosave's `hold` here while it is on the page (`null` when it leaves). */
+  registerHold: (
+    hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null
+  ) => void;
+  /** Run an operation with the Decision tab's saves held until it ends; at once when the tab is not open. */
+  holdSaves: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 const DecisionStateContext = createContext<DecisionStateValue | null>(null);
@@ -117,6 +129,75 @@ const COULD_NOT: Record<DecisionAction, string> = {
   issued: "The decision couldn't be marked as issued. Try again.",
   "new-version": "The new version couldn't be made. Try again.",
 };
+
+/**
+ * No answer came back (a timeout, a dropped connection, or a gateway's 502 or 504) and the decision read back
+ * does not show it done, or could not be read: the server may still be doing it (a request the browser
+ * gave up on can commit after), so the page never says "Nothing was changed" here.
+ */
+const OUTCOME_UNKNOWN: Record<DecisionAction, string> = {
+  ready:
+    "The decision couldn't be reached, so we can't tell yet if it was marked as ready to issue. Reload the page to check before trying again.",
+  issued:
+    "The decision couldn't be reached, so we can't tell yet if it was marked as issued. Reload the page to check before trying again.",
+  "new-version":
+    "The decision couldn't be reached, so we can't tell yet if a new version was made. Reload the page to check before trying again.",
+};
+
+/**
+ * Whether a decision read back shows the action done, also when another tab has moved it on since:
+ * an issued decision was ready first, and a new version (made only from issued) is anything but
+ * issued, or issued again after it: an issued decision is only ever written by its reopen, so one
+ * whose token is past the one the request was sent with (`sent`) was reopened.
+ */
+const DONE: Record<
+  DecisionAction,
+  (document: DecisionDocument, sent: number | null) => boolean
+> = {
+  ready: (document) =>
+    document.state === "ready" || document.state === "issued",
+  issued: (document) => document.state === "issued",
+  "new-version": (document, sent) =>
+    document.state !== "issued" ||
+    (sent !== null && (document.version ?? -1) > sent),
+};
+
+/**
+ * The number of the decision's newest version, from the list: the document's `version` is its save
+ * token, not a version number. Null when the list cannot be read (the message then leaves it out).
+ */
+async function newestVersionNumber(hearingId: string): Promise<number | null> {
+  try {
+    const page = await listVersions(hearingId, { limit: 1 });
+    return page.versions.find((item) => item.current)?.number ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newer of two documents of one stored decision, by its token (`version` goes up on every write).
+ * Equal: the one already shown. Null: none.
+ */
+function newerOf(
+  shown: DecisionDocument | null,
+  read: DecisionDocument | null
+): DecisionDocument | null {
+  if (!read) return shown;
+  if (!shown) return read;
+  return (read.version ?? -1) > (shown.version ?? -1) ? read : shown;
+}
+
+/**
+ * A failure the server may have succeeded behind: no answer at all, or a gateway's 502 or 504 (Front
+ * Door or Caddy gave up waiting). The API's own 500 rolled back, so it is said as a failure.
+ */
+function outcomeUnknown(error: unknown): error is DecisionError {
+  return (
+    error instanceof DecisionError &&
+    (error.status === 0 || error.status === 502 || error.status === 504)
+  );
+}
 
 /** The words of a refusal. `null`: nothing to add (the page already says it another way). */
 function failureText(
@@ -184,6 +265,60 @@ export function DecisionStateProvider({
     () => flushRef.current?.() ?? Promise.resolve(true),
     []
   );
+  const holdRef = useRef<
+    (<T>(operation: () => Promise<T>) => Promise<T>) | null
+  >(null);
+  // Requests made with no Decision tab on the page (a quote from the Transcript tab): a tab that opens
+  // while one is out waits for it before it saves anything.
+  const outstanding = useRef<Set<Promise<unknown>>>(new Set());
+  const registerHold = useCallback(
+    (hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null) => {
+      holdRef.current = hold;
+      if (!hold || outstanding.current.size === 0) return;
+      // One hold for every request still out: the saves wait for all of them, and go on from the newest
+      // decision any of them answered with.
+      const requests = [...outstanding.current];
+      void hold(async () => {
+        const answers = await Promise.allSettled(requests);
+        // One that got no answer may have been done: its error goes to the hold, which reads the decision
+        // before the saves go on (they are not sent with a token it may have moved past).
+        const unanswered = answers.find(
+          (answer) =>
+            answer.status === "rejected" && mayHaveCommitted(answer.reason)
+        );
+        if (unanswered?.status === "rejected") throw unanswered.reason;
+        let newest: { version?: unknown } | null = null;
+        for (const answer of answers) {
+          const value = answer.status === "fulfilled" ? answer.value : null;
+          const version = (value as { version?: unknown } | null)?.version;
+          if (
+            typeof version === "number" &&
+            (typeof newest?.version !== "number" || version > newest.version)
+          ) {
+            newest = value as { version?: unknown };
+          }
+        }
+        return newest;
+      }).catch(() => undefined);
+    },
+    []
+  );
+  const holdSaves = useCallback(
+    <T,>(operation: () => Promise<T>): Promise<T> => {
+      // Every request is kept until it is answered, held or not: a Decision tab that opens meanwhile
+      // (the judge went to another tab and back) waits for it too.
+      const request = holdRef.current
+        ? holdRef.current(operation)
+        : operation();
+      outstanding.current.add(request);
+      const done = () => {
+        outstanding.current.delete(request);
+      };
+      request.then(done, done);
+      return request;
+    },
+    []
+  );
   // What the page holds now: after a save has answered, the render that draws it has not happened yet.
   const latestOf = load.latest;
   const [busy, setBusy] = useState<DecisionAction | null>(null);
@@ -246,6 +381,52 @@ export function DecisionStateProvider({
     [apply]
   );
 
+  /**
+   * No answer came back (DIAAT-542): the server may have done it, so the decision is read again and
+   * the page says what it shows. True when it shows the action done, said as for an answer.
+   */
+  const settle = useCallback(
+    async (
+      action: DecisionAction,
+      error: DecisionError,
+      sent: number | null
+    ): Promise<boolean> => {
+      const requestId = error.requestId || undefined;
+      // The page's own reads and saves may answer while this one is out, in any order (one may have
+      // shown it done before the request gave up): whichever document is newest (its token goes up
+      // on every write) is the truth, whatever arrived last. The one the request was sent from is
+      // never taken for done: no action's test passes on it.
+      let read: DecisionDocument | null = null;
+      try {
+        read = await getDecision(hearingId);
+      } catch {
+        // Nothing read here; what the page holds may still show it.
+      }
+      const now = newerOf(latestOf(), read);
+      if (now && now === read) {
+        apply(read);
+        // Taking it drops any page read still out, which may be newer still (another tab moved it on
+        // meanwhile): read once more, so the page ends on the newest.
+        void refresh();
+      }
+      if (!now || !DONE[action](now, sent)) {
+        setFailure({ text: OUTCOME_UNKNOWN[action], requestId });
+        return false;
+      }
+      const text =
+        action === "ready"
+          ? READY_DONE_TEXT
+          : action === "issued"
+            ? ISSUED_DONE_TEXT
+            : newVersionDoneText(await newestVersionNumber(hearingId));
+      if (action === "ready") setSummaryOn(false);
+      setStatusText(text);
+      toast.success(text);
+      return true;
+    },
+    [hearingId, apply, latestOf, refresh]
+  );
+
   const clearFailure = useCallback(() => setFailure(null), []);
 
   // Every gap fixed without pressing the button: the summary is over, so it does not come back by
@@ -283,6 +464,7 @@ export function DecisionStateProvider({
   const markReady = useCallback(async (): Promise<boolean> => {
     if (!documentRef.current || busyRef.current) return false;
     if (!begin("ready")) return false;
+    let sent: number | null = null;
     try {
       // The words typed in the last 2 s are saved first: the version sent below is the one they make.
       const current = await saveFirst("ready");
@@ -300,6 +482,7 @@ export function DecisionStateProvider({
         from = await createDecision(hearingId);
         apply(from);
       }
+      sent = from.version ?? null;
       const next = await setDecisionStatus(hearingId, "ready", from.version);
       apply(next);
       setSummaryOn(false);
@@ -307,21 +490,24 @@ export function DecisionStateProvider({
       toast.success(READY_DONE_TEXT);
       return true;
     } catch (error) {
+      if (outcomeUnknown(error)) return await settle("ready", error, sent);
       fail(error, "ready");
       return false;
     } finally {
       end();
     }
-  }, [hearingId, apply, fail, begin, end, saveFirst]);
+  }, [hearingId, apply, fail, settle, begin, end, saveFirst]);
 
   const markIssued = useCallback(async (): Promise<boolean> => {
     const before = documentRef.current;
     if (!before || before.state !== "ready") return false;
     if (!begin("issued")) return false;
+    let sent: number | null = null;
     try {
       const current = await saveFirst("issued");
       // What was typed last may have made it a draft again (DA-13): the status line says so, nothing is issued.
       if (!current || current.state !== "ready") return false;
+      sent = current.version ?? null;
       const next = await setDecisionStatus(
         hearingId,
         "issued",
@@ -332,34 +518,40 @@ export function DecisionStateProvider({
       toast.success(ISSUED_DONE_TEXT);
       return true;
     } catch (error) {
+      if (outcomeUnknown(error)) return await settle("issued", error, sent);
       fail(error, "issued");
       return false;
     } finally {
       end();
     }
-  }, [hearingId, apply, fail, begin, end, saveFirst]);
+  }, [hearingId, apply, fail, settle, begin, end, saveFirst]);
 
   const makeNewVersion = useCallback(async (): Promise<boolean> => {
     const before = documentRef.current;
     if (!before || before.state !== "issued") return false;
     if (!begin("new-version")) return false;
+    let sent: number | null = null;
     try {
       const current = await saveFirst("new-version");
       if (!current || current.state !== "issued") return false;
       // `draft` from `issued` is reopen: the issued version is kept, version N+1 is a draft copy.
+      sent = current.version ?? null;
       const next = await setDecisionStatus(hearingId, "draft", current.version);
       apply(next);
-      const text = newVersionDoneText(next.version);
+      // The document's `version` is its save token: the new version's number is read from the list.
+      const text = newVersionDoneText(await newestVersionNumber(hearingId));
       setStatusText(text);
       toast.success(text);
       return true;
     } catch (error) {
+      if (outcomeUnknown(error))
+        return await settle("new-version", error, sent);
       fail(error, "new-version");
       return false;
     } finally {
       end();
     }
-  }, [hearingId, apply, fail, begin, end, saveFirst]);
+  }, [hearingId, apply, fail, settle, begin, end, saveFirst]);
 
   const download = useDecisionDownload({
     source,
@@ -397,6 +589,8 @@ export function DecisionStateProvider({
             focusSavedLine,
             registerFlush,
             flushWaiting,
+            registerHold,
+            holdSaves,
           }
         : null,
     [
@@ -419,6 +613,8 @@ export function DecisionStateProvider({
       focusSavedLine,
       registerFlush,
       flushWaiting,
+      registerHold,
+      holdSaves,
     ]
   );
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/notice";
 import { AddAnswerHost } from "@/components/workspace/decision/add-answer-dialog";
 import { ConflictNotice } from "@/components/workspace/decision/conflict-notice";
@@ -40,8 +40,10 @@ import {
 } from "@/components/workspace/decision/version-banner";
 import { VersionsControl } from "@/components/workspace/decision/versions-drawer";
 import {
+  useDecisionAnswers,
   useDecisionInputs,
   useDictationContext,
+  useWorkSaved,
 } from "@/components/workspace/dictation/dictation-context";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { AutosaveProvider } from "@/lib/decision/autosave-context";
@@ -53,8 +55,15 @@ import {
   parseVersionParam,
   useVersionView,
 } from "@/lib/decision/use-version-view";
+import { getHearingWorkspace } from "@/lib/hearing-workspace-api";
+import type { DraftFormData } from "@/lib/record-draft";
 import { ROUTES } from "@/lib/routes";
 import { toast } from "@/lib/toast";
+
+/** A late restore's stored answers could not be read for Details (TODO(content): provisional wording). */
+export const RESTORED_ANSWERS_NOT_SHOWN =
+  "The answers in Details couldn't be brought up to date after the restore. Reload the page to see them.";
+
 import type { WorkspaceSubject } from "@/lib/workspace/tabs";
 
 // DIAAT-539, DIAAT-538: the Decision tab. The toolbar, the document drawn from the layout
@@ -263,18 +272,71 @@ export function DecisionTab({
   // A hearing's decision is read once for the whole workspace (the header reads it on every tab and the
   // rail acts on it, `decision-14`); the live draft's preview is the tab's own.
   const shared = useDecisionState();
+  // A restore puts the version's answers back in Details too (DIAAT-543 AC 5.1.3): shown at once.
+  const decisionAnswers = useDecisionAnswers();
   const ownLoad = useDecision(shared && subject === "hearing" ? null : source);
   const load = shared && subject === "hearing" ? shared.load : ownLoad;
-  // Opening the tab reads it again, so what Details changed since shows (DIAAT-539 AC 1.1.7).
+  // Opening the tab reads it again, so what Details and Notes changed since shows (DIAAT-539 AC
+  // 1.1.7). The decision is made from what is stored, so what they hold that is not saved yet is
+  // saved first; and while the tab is open, each save of them that lands reads it again (words
+  // dictated from the dock here, a save that was still out when the tab opened).
   const sharedRefresh = shared?.load;
+  const workSaved = useWorkSaved();
+  const flushWork = workSaved?.flush;
   const opened = useRef(false);
+  // What is stored changed (a save landed, the work was deleted): read again, unless a read that
+  // started after that change is out or done (`lib/step`), which then has it: so the opening save's
+  // own landing, or the Add dialog's answer, is never read twice, however late React shows it.
+  const storedStep = workSaved?.storedStep;
+  const readStored = useCallback((): Promise<boolean> => {
+    if (!sharedRefresh) return load.refresh();
+    return storedStep
+      ? sharedRefresh.refreshAfter(storedStep())
+      : sharedRefresh.refresh();
+  }, [sharedRefresh, storedStep, load.refresh]);
+  // While the opening save is out, what it saves is read by the opening read that follows it.
+  const flushing = useRef(false);
   useEffect(() => {
     if (opened.current || !sharedRefresh) return;
+    const { phase } = sharedRefresh;
+    if (phase === "idle") return;
     opened.current = true;
-    if (sharedRefresh.phase === "ready" || sharedRefresh.phase === "error") {
-      void sharedRefresh.refresh();
+    // The workspace's first read, still out, already reads what is stored: with nothing of Details or
+    // Notes to save first, there is nothing more to read.
+    if (
+      phase !== "ready" &&
+      phase !== "error" &&
+      !(phase === "loading" && flushWork)
+    ) {
+      return;
     }
-  }, [sharedRefresh]);
+    flushing.current = true;
+    void (async () => {
+      try {
+        if (flushWork) await flushWork().catch(() => false);
+      } finally {
+        flushing.current = false;
+      }
+      // A read still out (the workspace's first) is followed by another once it answers.
+      await sharedRefresh.refresh();
+    })();
+  }, [sharedRefresh, flushWork]);
+  const savedAt = workSaved?.savedAt ?? null;
+  const deletedAt = workSaved?.deletedAt ?? null;
+  // The count changes on every stored change, so two that land in the same millisecond (the same
+  // `savedAt`) are each seen; the times are kept for a context that gives no count.
+  const changes = workSaved?.changes ?? null;
+  const seen = useRef({ savedAt, deletedAt, changes });
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { savedAt, deletedAt, changes };
+    const changed =
+      (changes !== null && changes !== before.changes) ||
+      (savedAt !== before.savedAt && savedAt !== null) ||
+      (deletedAt !== before.deletedAt && deletedAt !== null);
+    if (!changed || flushing.current || !sharedRefresh) return;
+    void readStored();
+  }, [savedAt, deletedAt, changes, sharedRefresh, readStored]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.
   const autosave = useAutosave({
     hearingId: subject === "hearing" ? hearingId : null,
@@ -291,6 +353,14 @@ export function DecisionTab({
     registerFlush(flushWaiting);
     return () => registerFlush(null);
   }, [registerFlush, flushWaiting, subject]);
+  // A quote from Ask holds the tab's saves until it is answered (DIAAT-545).
+  const registerHold = shared?.registerHold;
+  const holdWaiting = autosave.hold;
+  useEffect(() => {
+    if (!registerHold || subject !== "hearing") return;
+    registerHold(holdWaiting);
+    return () => registerHold(null);
+  }, [registerHold, holdWaiting, subject]);
   // DIAAT-543 (View): `?version=n` shows an older version read only, so a reload, Back and a shared
   // link all land on it. Only a hearing with its own id has versions.
   const versionNumber =
@@ -396,10 +466,50 @@ export function DecisionTab({
           latestDocument={load.latest}
           buttonRef={versionsButton}
           onView={(number) => showVersion(number)}
-          onRestored={(restored) => {
+          onRestored={async (restored, restoredAnswers) => {
+            // An answer older than the decision the page now holds (another window restored or saved
+            // since, and the page read it): neither its document nor its answers are taken, or Details
+            // would save older answers over the newer ones.
+            const held = load.latest();
+            if (
+              held &&
+              typeof held.version === "number" &&
+              typeof restored.version === "number" &&
+              held.version > restored.version
+            ) {
+              // The answers it put back may still be the stored ones (a quote or a box's save moved the
+              // decision on, not another restore): Details shows the hearing's answers as stored now.
+              const tags = Object.keys(restoredAnswers);
+              if (tags.length > 0 && decisionAnswers?.applyStoredAnswers) {
+                try {
+                  const stored = await getHearingWorkspace(hearingId);
+                  const values =
+                    (stored?.form_data as DraftFormData | undefined)?.template
+                      ?.values ?? {};
+                  await decisionAnswers.applyStoredAnswers(
+                    Object.fromEntries(
+                      tags.map((tag) => [
+                        tag,
+                        Object.hasOwn(values, tag)
+                          ? (values as Record<string, unknown>)[tag]
+                          : null,
+                      ])
+                    )
+                  );
+                } catch {
+                  // Not read: Details may still show the answers from before the restore, so say so.
+                  toast.error(RESTORED_ANSWERS_NOT_SHOWN);
+                }
+              }
+              return;
+            }
             load.apply(restored);
             // Restoring while reading an older version ends the reading: the new current is shown.
             if (viewing) showVersion(null);
+            // Awaited: the restore holds Details' saves until the page holds these answers.
+            if (Object.keys(restoredAnswers).length > 0) {
+              await decisionAnswers?.applyStoredAnswers?.(restoredAnswers);
+            }
           }}
           onChanged={load.apply}
         />
@@ -538,7 +648,7 @@ export function DecisionTab({
       </h2>
       <AutosaveProvider value={autosave}>
         {/* The Add buttons of the chips and the checklist open the dialog that saves (decision-13b). */}
-        <AddAnswerHost latest={load.latest} refresh={load.refresh}>
+        <AddAnswerHost latest={load.latest} refresh={readStored}>
           {body}
         </AddAnswerHost>
       </AutosaveProvider>

@@ -3,6 +3,7 @@ import {
   DICTATIONS_KEPT,
   HEARING_DELETES_NO_AUDIO,
   ISSUED_DECISION_GOES,
+  ISSUED_VERSION_GOES,
   SAVED_WORK_GOES,
 } from "@/lib/hearings/delete-copy";
 import {
@@ -34,6 +35,11 @@ export interface DeleteWording {
   hearingRecords?: boolean;
   /** The hearing's decision is issued: say that the issued decision goes too. */
   issuedDecision?: boolean;
+  /**
+   * The decision is a draft again after "Make a new version" and kept its issued version (DIAAT-542):
+   * say that the issued version goes too.
+   */
+  issuedVersion?: boolean;
 }
 
 /**
@@ -55,9 +61,12 @@ export function deleteDescription(
         : dayCount > 1
           ? `all ${counted(dayCount, unit)} of audio and their transcripts, the notes and decision draft`
           : "the audio file, transcript, notes and decision draft";
-    return `This will permanently delete ${things} for “${reference}”, and ${DECISION_VERSIONS}. ${
-      wording.issuedDecision ? `${ISSUED_DECISION_GOES} ` : ""
-    }${DICTATIONS_KEPT} This cannot be undone.`;
+    const issued = wording.issuedDecision
+      ? `${ISSUED_DECISION_GOES} `
+      : wording.issuedVersion
+        ? `${ISSUED_VERSION_GOES} `
+        : "";
+    return `This will permanently delete ${things} for “${reference}”, and ${DECISION_VERSIONS}. ${issued}${DICTATIONS_KEPT} This cannot be undone.`;
   }
   const what =
     dayCount > 1

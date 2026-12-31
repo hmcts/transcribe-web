@@ -3,7 +3,7 @@
 import { Mic } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSelectedLayoutSegments } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { NotAvailableInRole } from "@/components/access/require-permission";
 import { HearingRecordingsOnly } from "@/components/jurisdiction/hearing-recordings-only";
 import { JobNotFound } from "@/components/recording/transcript/job-not-found";
@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useAskLayout } from "@/components/workspace/ask/use-ask-layout";
 import { AskSlot } from "@/components/workspace/ask-slot";
 import { DecisionStateProvider } from "@/components/workspace/decision/use-decision-state";
+import { QuotesProvider } from "@/components/workspace/decision/use-quotes";
 import { DictationWorkspace } from "@/components/workspace/dictation/dictation-workspace";
 import { WorkspaceExtrasProvider } from "@/components/workspace/extras-context";
 import { TabBody } from "@/components/workspace/tab-body";
@@ -371,58 +372,86 @@ function WorkspaceFrame({
       hearingId={hearingId}
       templateId={workspace?.record?.template?.id ?? null}
     >
-      <div
-        data-slot="hearing-workspace"
-        // `--ask-w` is the width Ask takes beside the workspace: 0 (`:root`) until the panel is
-        // docked, when the slot publishes 380px (prototype 725-727). It is the second column, which
-        // is the prototype's `padding-right: var(--ask-w)`.
-        className={cn(
-          "grid min-w-0 grid-cols-[minmax(0,1fr)_var(--ask-w,0px)]",
-          hasAsk && "has-ask"
-        )}
+      {/* Quote (DIAAT-545 AC 7.1.1): on a passage and on a source in Ask, only where a quote can be
+      made (as the Transcript tab decides it): one provider, so the two stay in step. */}
+      <QuotesScope
+        on={
+          tabs.includes("decision") &&
+          subject === "hearing" &&
+          Boolean(workspace?.record?.template)
+        }
+        hearingId={hearingId}
       >
-        <div data-slot="workspace-main" className="min-w-0">
-          <WorkspaceHeader
-            hearingId={hearingId}
-            subject={subject}
-            tab={tab}
-            decisionTab={flags.decisionTab}
-            decisionActions={decisionActions}
-          />
-          <TabNav hearingId={hearingId} tabs={tabs} current={tab} />
-          <div data-slot="workspace-body" className="min-w-0">
-            {hasDictationTabs ? (
-              // One dictation above every tab, so a recording survives a tab change (SD-22): it
-              // is not under TabBody, which the tab changes. On a hearing entity it keeps its work
-              // in the hearing's own store (workspace-26).
-              <DictationWorkspace
-                layout="workspace"
-                tab={tab}
-                section={section}
-              >
+        <div
+          data-slot="hearing-workspace"
+          // `--ask-w` is the width Ask takes beside the workspace: 0 (`:root`) until the panel is
+          // docked, when the slot publishes 380px (prototype 725-727). It is the second column, which
+          // is the prototype's `padding-right: var(--ask-w)`.
+          className={cn(
+            "grid min-w-0 grid-cols-[minmax(0,1fr)_var(--ask-w,0px)]",
+            hasAsk && "has-ask"
+          )}
+        >
+          <div data-slot="workspace-main" className="min-w-0">
+            <WorkspaceHeader
+              hearingId={hearingId}
+              subject={subject}
+              tab={tab}
+              decisionTab={flags.decisionTab}
+              decisionActions={decisionActions}
+            />
+            <TabNav hearingId={hearingId} tabs={tabs} current={tab} />
+            <div data-slot="workspace-body" className="min-w-0">
+              {hasDictationTabs ? (
+                // One dictation above every tab, so a recording survives a tab change (SD-22): it
+                // is not under TabBody, which the tab changes. On a hearing entity it keeps its work
+                // in the hearing's own store (workspace-26).
+                <DictationWorkspace
+                  layout="workspace"
+                  tab={tab}
+                  section={section}
+                >
+                  <TabBody
+                    tab={tab}
+                    subject={subject}
+                    section={section}
+                    decisionTab={tabs.includes("decision")}
+                  />
+                </DictationWorkspace>
+              ) : (
                 <TabBody
                   tab={tab}
                   subject={subject}
                   section={section}
                   decisionTab={tabs.includes("decision")}
                 />
-              </DictationWorkspace>
-            ) : (
-              <TabBody
-                tab={tab}
-                subject={subject}
-                section={section}
-                decisionTab={tabs.includes("decision")}
-              />
-            )}
+              )}
+            </div>
           </div>
+          <AskSlot tab={tab} />
+          {/* About this recording and History (workspace-8): in the shell, so any tab can open them. */}
+          <WorkspaceDrawers />
+          {/* Export transcript (workspace-22): its dialog, opened from the menu, the toolbar or the drawer. */}
+          <ExportTranscriptHost />
         </div>
-        <AskSlot tab={tab} />
-        {/* About this recording and History (workspace-8): in the shell, so any tab can open them. */}
-        <WorkspaceDrawers />
-        {/* Export transcript (workspace-22): its dialog, opened from the menu, the toolbar or the drawer. */}
-        <ExportTranscriptHost />
-      </div>
+      </QuotesScope>
     </DecisionStateProvider>
+  );
+}
+
+function QuotesScope({
+  on,
+  hearingId,
+  children,
+}: {
+  on: boolean;
+  hearingId: string;
+  children: ReactNode;
+}) {
+  // Always mounted, so turning quotes on (a template pinned while recording) never remounts the workspace.
+  return (
+    <QuotesProvider hearingId={hearingId} enabled={on}>
+      {children}
+    </QuotesProvider>
   );
 }

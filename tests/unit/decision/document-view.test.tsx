@@ -204,7 +204,9 @@ describe("DocumentView", () => {
       const block = tagged("Reasons");
       expect(block.classList.contains("decision-blk")).toBe(true);
       expect(block).toHaveAttribute("role", "group");
-      const box = within(block).getByRole("textbox", { name: "Reasons" });
+      const box = within(block).getByRole("textbox", {
+        name: "Reasons (from your notes)",
+      });
       expect([...box.children].map((c) => c.tagName)).toEqual(["DIV", "DIV"]);
       expect(block).toHaveAttribute("data-kind", "dictated");
       expect(block).toHaveAttribute("data-state", "filled");

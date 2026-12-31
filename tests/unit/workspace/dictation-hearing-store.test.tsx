@@ -45,6 +45,7 @@ const h = vi.hoisted(() => ({
   putLiveDraft: vi.fn(),
   deleteLiveDraft: vi.fn(),
   getWorkspace: vi.fn(),
+  fetchTemplateRevision: vi.fn(),
   putWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
   patchRecord: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock("@/components/audio/dictation", () => ({
 vi.mock("@/lib/templates-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/templates-api")>()),
   fetchAvailableTemplates: h.fetchTemplates,
+  fetchTemplateRevision: h.fetchTemplateRevision,
 }));
 vi.mock("@/lib/auth-utils", () => ({
   getAuthToken: vi.fn().mockResolvedValue(null),
@@ -478,6 +480,21 @@ describe("the hearing's own store", () => {
     expect(h.deleteWorkspace).toHaveBeenCalledTimes(1);
     expect(h.deleteLiveDraft).not.toHaveBeenCalled();
   });
+
+  it("says when the saved work was deleted, so an open decision reads it again (DIAAT-539 AC 1.1.7)", async () => {
+    await renderHearing();
+    await waitFor(() => expect(h.speech.current).not.toBeNull());
+    await dictate("Proceedings commenced");
+    await waitFor(() => expect(h.putWorkspace).toHaveBeenCalled(), {
+      timeout: 4000,
+    });
+    expect(seenContext?.workSaved?.deletedAt ?? null).toBeNull();
+    const before = Date.now();
+    await act(async () => {
+      await seenContext?.discardDraft();
+    });
+    expect(seenContext?.workSaved?.deletedAt).toBeGreaterThanOrEqual(before);
+  });
 });
 
 describe("the hearing's template", () => {
@@ -491,6 +508,42 @@ describe("the hearing's template", () => {
   it("starts on the first template when the hearing has none", async () => {
     await renderHearing({ tab: "details" });
     await waitFor(() => expect(seenContext?.templateName).toBe("Judgment"));
+  });
+
+  it("puts a restore's answers in only once the saved template's version is read, keeping the other saved answers", async () => {
+    let give: (template: AvailableTemplate) => void = () => undefined;
+    h.fetchTemplateRevision.mockReturnValue(
+      new Promise<AvailableTemplate>((resolve) => {
+        give = resolve;
+      })
+    );
+    // The answers were saved against an older version of the template than the one offered now.
+    h.getWorkspace.mockResolvedValue(
+      SAVED("Words", {
+        template: {
+          id: JUDGMENT.id,
+          revision: "rev-1",
+          values: { Outcome: "Allowed" },
+        },
+      })
+    );
+    await renderHearing({ tab: "details" }, [
+      { ...JUDGMENT, revision: "rev-2" },
+      REASONS,
+    ]);
+    await waitFor(() => expect(h.fetchTemplateRevision).toHaveBeenCalled());
+
+    act(() => {
+      void seenContext?.answers?.applyStoredAnswers?.({ Reference: "OLD/9" });
+    });
+    await act(async () => give({ ...JUDGMENT, revision: "rev-1" }));
+
+    await waitFor(() =>
+      expect(seenContext?.answers?.values).toEqual({
+        Outcome: "Allowed",
+        Reference: "OLD/9",
+      })
+    );
   });
 
   it("keeps the template the saved answers are for over the pin", async () => {

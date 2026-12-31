@@ -1,6 +1,6 @@
 "use client";
 
-import { History } from "lucide-react";
+import { BookmarkPlus, History } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -27,7 +27,13 @@ import {
   restoreUnsavedFailure,
   staleRefusalText,
 } from "@/components/workspace/decision/restore-dialog";
-import { listVersions, restoreVersion } from "@/lib/decision/api";
+import { useDecisionState } from "@/components/workspace/decision/use-decision-state";
+import { useDecisionAnswers } from "@/components/workspace/dictation/dictation-context";
+import {
+  createVersion,
+  listVersions,
+  restoreVersion,
+} from "@/lib/decision/api";
 import { useDecisionAutosave } from "@/lib/decision/autosave-context";
 import { DecisionError } from "@/lib/decision/errors";
 import { formatWhen } from "@/lib/decision/format-when";
@@ -46,7 +52,7 @@ import { toast } from "@/lib/toast";
 //   "Show earlier versions" for the rest. "(current)", "Issued", View and Restore are text, never
 //   colour alone.
 // - View closes the drawer and puts `?version=n` in the address (`decision-tab.tsx`). Restore (never on
-//   the current version, never when the decision is issued) puts back the edits and quotes only (DA-12).
+//   the current version, never when the decision is issued) puts back the version's text and answers (DIAAT-543 AC 5.1.3).
 // - Nothing judge-written is sent to a log or to telemetry: the list holds the API's plain-words lines
 //   (labels and counts, `decision-7`), and the toast holds a version number and a count.
 //
@@ -54,9 +60,24 @@ import { toast } from "@/lib/toast";
 // the content area owns the final wording (D21, D24).
 
 /** The first sentence of the drawer; "when issued" adds the second. */
+// Versions (agreed 2026-12-31): saving never makes one. The judge makes one with "Create version";
+// issuing makes one, and so does reopening an issued decision and restoring an older version. The
+// newest, "(current)", is the one being worked on until the judge creates a version.
 export const VERSIONS_INTRO =
-  "Every save of this decision. Restoring an older one makes a new version, so nothing is lost.";
-export const VERSIONS_ISSUED_SENTENCE = " The issued version can't be changed.";
+  "The versions you created, and each one issued. Restoring an older one makes a new version, so nothing is lost.";
+export const CREATE_VERSION_LABEL = "Create version";
+export const CREATE_VERSION_FAILED =
+  "The version couldn’t be created. Try again.";
+export const CREATE_VERSION_UNSAVED =
+  "Your latest changes couldn’t be saved, so no version was created. Try again.";
+
+/** The toast after "Create version": the number, or that nothing had changed since it. */
+export function createdToast(number: number, created: boolean): string {
+  return created
+    ? `Created version ${number}.`
+    : `Nothing has changed since version ${number}.`;
+}
+export const VERSIONS_ISSUED_SENTENCE = " The issued version can’t be changed.";
 export const NO_VERSIONS_TEXT =
   "No versions yet. The first one is made when the decision is first saved.";
 export const LIST_FAILED_TEXT = "The versions couldn't be loaded.";
@@ -396,8 +417,11 @@ export function VersionsControl({
   buttonRef: RefObject<HTMLButtonElement | null>;
   /** View: the drawer has closed; the page shows this version read only. */
   onView: (number: number) => void;
-  /** The new current decision a restore made. */
-  onRestored: (document: DecisionDocument) => void;
+  /** The new current decision a restore made, and the Details answers it put back (DIAAT-543 AC 5.1.3). */
+  onRestored: (
+    document: DecisionDocument,
+    restoredAnswers: Record<string, unknown>
+  ) => void | Promise<void>;
   /** The decision as it is now, from a refusal that says it changed. */
   onChanged: (document: DecisionDocument) => void;
 }) {
@@ -414,8 +438,26 @@ export function VersionsControl({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
   const autosave = useDecisionAutosave();
-  const latest = useRef({ current, onRestored, onChanged, latestDocument });
-  latest.current = { current, onRestored, onChanged, latestDocument };
+  const decisionState = useDecisionState();
+  const detailsAnswers = useDecisionAnswers();
+  const flushDetails = detailsAnswers?.flush;
+  const holdDetails = detailsAnswers?.holdSaves;
+  const latest = useRef({
+    current,
+    onRestored,
+    onChanged,
+    latestDocument,
+    flushDetails,
+    holdDetails,
+  });
+  latest.current = {
+    current,
+    onRestored,
+    onChanged,
+    latestDocument,
+    flushDetails,
+    holdDetails,
+  };
   const issued = current.state === "issued";
 
   useEffect(() => {
@@ -454,9 +496,55 @@ export function VersionsControl({
     setFailure(null);
   };
 
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const create = async () => {
+    if (creatingRef.current || busyRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      // What is typed or answered but not saved yet goes into the version: it is saved first.
+      if (autosave && !(await autosave.flush())) {
+        toast.error(CREATE_VERSION_UNSAVED);
+        return;
+      }
+      const flushDetails = latest.current.flushDetails;
+      if (flushDetails && !(await flushDetails())) {
+        toast.error(CREATE_VERSION_UNSAVED);
+        return;
+      }
+      // Saves typed meanwhile wait until the page holds the answer, so each lands after the version is
+      // kept (in the next one), never in it while it is being kept. The workspace's hold: a Decision tab
+      // opened again while this is out waits for it too.
+      const hold =
+        decisionState?.holdSaves ??
+        autosave?.hold ??
+        (<T,>(operation: () => Promise<T>) => operation());
+      const answer: { made?: Awaited<ReturnType<typeof createVersion>> } = {};
+      await hold(async () => {
+        const made = await createVersion(hearingId);
+        answer.made = made;
+        // The workspace's decision outlives this button (the judge may have left the tab): always taken.
+        latest.current.onChanged(made.document);
+        return made.document;
+      });
+      const made = answer.made;
+      if (!alive.current || !made) return;
+      // A drawer opened while the request was out read the list from before it: read it again.
+      if (made.created) setReloadKey((n) => n + 1);
+      toast.success(createdToast(made.number, made.created));
+    } catch {
+      if (alive.current) toast.error(CREATE_VERSION_FAILED);
+    } finally {
+      creatingRef.current = false;
+      if (alive.current) setCreating(false);
+    }
+  };
+
   const restore = async () => {
     const number = restoring;
-    if (number === null || busyRef.current) return;
+    // Never while a version is being created: the version must be the decision as it was asked for.
+    if (number === null || busyRef.current || creatingRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setFailure(null);
@@ -467,21 +555,39 @@ export function VersionsControl({
         if (alive.current) setFailure(restoreUnsavedFailure(number));
         return;
       }
+      // So are Details' answers (DIAAT-543 AC 5.1.3): the restore compares the stored answers with
+      // the version's, and an answer still waiting on the page would be saved over the restored one.
+      const flushDetails = latest.current.flushDetails;
+      if (flushDetails && !(await flushDetails())) {
+        if (alive.current) setFailure(restoreUnsavedFailure(number));
+        return;
+      }
       const held = latest.current.latestDocument?.() ?? latest.current.current;
-      const document = await restoreVersion(hearingId, number, held.version);
-      restored.current = true;
-      setRestoring(null);
-      setOpen(false);
-      latest.current.onRestored(document);
+      // Details' saves are held from the request until the page holds the restored answers: a save
+      // in between would be measured against answers the restore has just replaced.
+      const hold =
+        latest.current.holdDetails ??
+        (<T,>(operation: () => Promise<T>) => operation());
+      await hold(async () => {
+        const made = await restoreVersion(hearingId, number, held.version);
+        restored.current = true;
+        setRestoring(null);
+        setOpen(false);
+        // Awaited inside the hold: Details' saves stay held until the page holds the restored answers.
+        await latest.current.onRestored(made.document, made.restoredAnswers);
+        return made;
+      });
       focusButton();
-      const saved = document.version;
-      // The restore answers with the document only: how many boxes were left out is in the new
-      // version's own summary lines, so the first page of the list is read for them. If that read
-      // fails the toast simply leaves the count out; the version's line still names them.
+      // The new version's number, and how many boxes and answers were not restored (its own summary
+      // lines), are read from the first page of the list: the document's `version` is the save
+      // counter, not a version number. If that read fails the toast leaves both out; the version's
+      // line still names them.
+      let saved: number | null = null;
       let skipped = 0;
       try {
         const page = await listVersions(hearingId, { limit: 5 });
-        const made = page.versions.find((item) => item.number === saved);
+        const made = page.versions.find((item) => item.current);
+        saved = made ? made.number : null;
         skipped = made ? notRestoredCount(made.summary) : 0;
       } catch {
         skipped = 0;
@@ -506,6 +612,18 @@ export function VersionsControl({
 
   return (
     <>
+      {issued ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={creating}
+          onClick={() => void create()}
+        >
+          <BookmarkPlus aria-hidden="true" />
+          {CREATE_VERSION_LABEL}
+        </Button>
+      )}
       <Button
         ref={buttonRef}
         type="button"

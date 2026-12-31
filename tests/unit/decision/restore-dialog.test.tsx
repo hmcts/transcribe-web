@@ -47,25 +47,17 @@ function open(props: Partial<Parameters<typeof RestoreDialog>[0]> = {}) {
 }
 
 describe("the copy", () => {
-  it("is a titled dialog with the corrected text (DA-12)", () => {
+  it("is a titled dialog with the ticket's text (DIAAT-543 AC 5.1.3)", () => {
     open();
     const dialog = screen.getByRole("dialog", { name: "Restore version 3?" });
     expect(nameOf(dialog)).toBe("Restore version 3?");
     expect(descriptionOf(dialog)).toBe(
-      "This makes a new version with version 3's edits and quotes. The current version is kept in the list. Your answers in Details and your notes aren't changed."
+      "This makes a new version with version 3’s text and answers. The current version is kept in the list."
     );
     expect(restoreTitle(3)).toBe("Restore version 3?");
-  });
-
-  it("never says the answers or the notes are put back", () => {
-    const text = restoreText(7);
-    // "answers" appears once, in the sentence that says they are not changed.
-    expect(text.match(/answers/g)).toHaveLength(1);
-    expect(text).toMatch(
-      /Your answers in Details and your notes aren't changed/
+    expect(restoreText(7)).toBe(
+      "This makes a new version with version 7’s text and answers. The current version is kept in the list."
     );
-    expect(text).not.toMatch(/version 7's text and answers/);
-    expect(text).toMatch(/edits and quotes/);
   });
 
   it("has the two buttons of the prototype, and Close", () => {

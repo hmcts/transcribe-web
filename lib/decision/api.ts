@@ -263,20 +263,70 @@ export function getVersion(
   return documentCall(decisionPaths.version(hearingId, number));
 }
 
+/** A restore's answer: the decision as it now stands, and the Details answers it changed. */
+export interface RestoredDecision {
+  document: DecisionDocument;
+  /** Tag to answer; `null` is an answer the restore cleared. Empty when Details did not change. */
+  restoredAnswers: Record<string, unknown>;
+}
+
 /**
- * Put back the decision's own content (the edits and the quotes) of a version: never the answers
- * or the notes (DA-12). `version` is the current document's.
+ * Put back a version's text and answers (DIAAT-543 AC 5.1.3): the answers in Details as they were,
+ * and the version's words in its boxes; never the notes. The server has stored the answers too: the
+ * page shows them in Details (`restoredAnswers`). `version` is the current document's.
  */
-export function restoreVersion(
+export async function restoreVersion(
   hearingId: string,
   number: number,
   version: number | null
-): Promise<DecisionDocument> {
-  return documentCall(decisionPaths.restore(hearingId, number), {
+): Promise<RestoredDecision> {
+  const answer = await documentCall(decisionPaths.restore(hearingId, number), {
     method: "POST",
     body: { version },
     conflictFor: hearingId,
   });
+  const { restored_answers: raw, ...document } = answer as DecisionDocument & {
+    restored_answers?: unknown;
+  };
+  const restoredAnswers =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  return { document: document as DecisionDocument, restoredAnswers };
+}
+
+/** "Create version"'s answer: the decision, the version now kept, and whether this call kept it. */
+export interface CreatedVersion {
+  document: DecisionDocument;
+  /** The number of the version the judge now has. */
+  number: number;
+  /** False when nothing had changed since that version, so nothing was written. */
+  created: boolean;
+}
+
+/**
+ * "Create version" (agreed 2026-12-31): saving never makes a version; this keeps the decision as it
+ * now stands as a version, and later saves go into a new one.
+ */
+export async function createVersion(
+  hearingId: string
+): Promise<CreatedVersion> {
+  const answer = await documentCall(decisionPaths.versions(hearingId), {
+    method: "POST",
+  });
+  const {
+    version_number: number,
+    created,
+    ...document
+  } = answer as DecisionDocument & {
+    version_number?: unknown;
+    created?: unknown;
+  };
+  return {
+    document: document as DecisionDocument,
+    number: typeof number === "number" ? number : 0,
+    created: created === true,
+  };
 }
 
 /** Quote a passage: ids only; the server reads the segment (DA-15). */

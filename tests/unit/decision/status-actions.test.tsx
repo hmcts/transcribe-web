@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   getDecision: vi.fn(),
   createDecision: vi.fn(),
   setDecisionStatus: vi.fn(),
+  listVersions: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -18,6 +19,7 @@ vi.mock("@/lib/decision/api", () => ({
   getDecision: h.getDecision,
   createDecision: h.createDecision,
   setDecisionStatus: h.setDecisionStatus,
+  listVersions: h.listVersions,
   previewDecision: vi.fn(),
   fetchDecisionFile: vi.fn(),
 }));
@@ -48,6 +50,7 @@ vi.mock("next/link", () => ({
 import { DecisionTab } from "@/components/workspace/decision/decision-tab";
 import { DecisionStateProvider } from "@/components/workspace/decision/use-decision-state";
 import { DecisionError } from "@/lib/decision/errors";
+import { ISSUED_DONE_TEXT } from "@/lib/decision/status-actions";
 import type { DecisionDocument } from "@/lib/decision/types";
 import { describeViolations, scanWithAxe } from "../../a11y/axe-jsdom";
 import {
@@ -105,12 +108,31 @@ beforeEach(() => {
     h.getDecision,
     h.createDecision,
     h.setDecisionStatus,
+    h.listVersions,
     h.toast.success,
     h.toast.error,
   ]) {
     mock.mockReset();
   }
+  h.listVersions.mockRejectedValue(new Error("not set up for this test"));
 });
+
+/** The versions list answering with the newest version's number (its token is not one). */
+function newestVersionIs(number: number) {
+  h.listVersions.mockResolvedValue({
+    versions: [
+      {
+        number,
+        created_at: "2026-12-16T09:00:00Z",
+        who: "Judge Ash",
+        summary: [],
+        current: true,
+        locked: false,
+      },
+    ],
+    nextBefore: null,
+  });
+}
 afterEach(() => setVisibility("visible"));
 
 describe("a draft (state none or draft)", () => {
@@ -482,6 +504,7 @@ describe("an issued decision", () => {
     h.setDecisionStatus.mockResolvedValue(
       draft({ version: 5, saved_at: "2026-12-16T09:00:00Z" })
     );
+    newestVersionIs(3); // the version's number, from the list: not the token (5)
     await open(issuedDocument());
     await user.click(railButton("Make a new version"));
     const dialog = await screen.findByRole("alertdialog");
@@ -491,7 +514,7 @@ describe("an issued decision", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     // `draft` from `issued` is reopen, against the issued document's version.
     expect(h.setDecisionStatus).toHaveBeenCalledWith(HEARING, "draft", 4);
-    const said = "New draft made from the issued decision. Saved as version 5.";
+    const said = "New draft made from the issued decision. Saved as version 3.";
     expect(h.toast.success).toHaveBeenCalledWith(said);
     expect(
       document.querySelector('[data-slot="decision-status-text"]')
@@ -569,5 +592,307 @@ describe("every state", () => {
     ) as HTMLElement;
     const violations = await scanWithAxe(rail);
     expect(violations, describeViolations(violations)).toEqual([]);
+  });
+});
+
+describe("no answer from a status change (DIAAT-542)", () => {
+  const timeout = () => refusal(0, "timeout");
+  const failedAlert = () =>
+    waitFor(() => {
+      const el = document.querySelector('[data-slot="decision-action-failed"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+
+  it("reads the decision again and, when it was marked ready, says so as for an answer", async () => {
+    const user = userEvent.setup();
+    await open(draft());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockResolvedValue(ready());
+    await user.click(railButton("Mark as ready to issue"));
+    await screen.findByRole("button", { name: "Mark as issued" });
+    expect(h.toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/ready to issue/i)
+    );
+    expect(
+      document.querySelector('[data-slot="decision-action-failed"]')
+    ).toBeNull();
+  });
+
+  it("after a gateway 504, reads the decision again and, when it was issued, says Marked as issued", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(refusal(504, "unknown"));
+    h.getDecision.mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Marked as issued")
+    );
+    expect(
+      document.querySelector('[data-slot="decision-action-failed"]')
+    ).toBeNull();
+  });
+
+  it("never says nothing was changed when the decision read back isn't issued yet: it may still commit", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockResolvedValue(ready());
+    await user.click(railButton("Mark as issued"));
+    const alert = await failedAlert();
+    expect(alert).toHaveTextContent(
+      "The decision couldn't be reached, so we can't tell yet if it was marked as issued. Reload the page to check before trying again."
+    );
+    expect(alert).not.toHaveTextContent("Nothing was changed");
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reads the decision again after a new version gets no answer, and says the new version when it was made", async () => {
+    const user = userEvent.setup();
+    await open(issuedDocument());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    const reopened = draft({ version: issuedDocument().version + 1 });
+    h.getDecision.mockResolvedValue(reopened);
+    newestVersionIs(7);
+    await user.click(railButton("Make a new version"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Make a new version" })
+    );
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+    expect(h.toast.success.mock.calls[0][0]).toBe(
+      "New draft made from the issued decision. Saved as version 7."
+    );
+  });
+
+  it("says it was issued when the page saw it issued before the request gave up, even if the recovery read fails", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    let giveUp: (error: unknown) => void = () => undefined;
+    h.setDecisionStatus.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          giveUp = reject;
+        })
+    );
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() => expect(h.setDecisionStatus).toHaveBeenCalled());
+    // While the request is out, the tab comes back into view and the page reads it issued.
+    h.getDecision.mockResolvedValueOnce(issuedDocument());
+    act(() => setVisibility("visible"));
+    await screen.findByRole("heading", { name: /Issued/ });
+    // Then the request gives up, and the recovery read cannot reach the decision.
+    h.getDecision.mockRejectedValue(timeout());
+    await act(async () => giveUp(timeout()));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith(ISSUED_DONE_TEXT)
+    );
+    expect(
+      screen.queryByText(/we can't tell yet if it was marked as issued/)
+    ).toBeNull();
+  });
+
+  it("says a new version was made when the decision was reopened and issued again elsewhere meanwhile", async () => {
+    const user = userEvent.setup();
+    await open(issuedDocument());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    // Another window marked the reopened draft ready and issued it again: issued, with a later token.
+    const reissued = {
+      ...issuedDocument(),
+      version: issuedDocument().version + 3,
+    };
+    h.getDecision.mockResolvedValue(reissued);
+    newestVersionIs(4);
+    await user.click(railButton("Make a new version"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Make a new version" })
+    );
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+    expect(h.toast.success.mock.calls[0][0]).toBe(
+      "New draft made from the issued decision. Saved as version 4."
+    );
+    expect(h.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newer document that arrived while it read again, and judges the outcome from it", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    let answerStale: (document: DecisionDocument) => void = () => {
+      // set when the recovery read starts
+    };
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerStale = resolve;
+          })
+      )
+      .mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
+    // The tab comes back into view: the loader reads the decision, issued now.
+    act(() => setVisibility("visible"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(3));
+    await screen.findByRole("heading", { name: /Issued/ });
+    // The recovery read answers late with what was there before the issue.
+    await act(async () => answerStale(ready()));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Marked as issued")
+    );
+    expect(screen.getByRole("heading", { name: /Issued/ })).toBeTruthy();
+  });
+
+  it("uses the newer of two late answers, whichever came last: an older page read can't hide a confirmed issue", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    let answerRecovery: (document: DecisionDocument) => void = () => {
+      // set when the recovery read starts
+    };
+    let answerPageRead: (document: DecisionDocument) => void = () => {
+      // set when the page's own read starts
+    };
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerRecovery = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerPageRead = resolve;
+          })
+      )
+      .mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
+    act(() => setVisibility("visible"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(3));
+    // The page's read started before the issue committed: it answers first, with ready (version 3).
+    await act(async () => answerPageRead(ready()));
+    // The recovery read answers after it, with the issue (version 4).
+    await act(async () => answerRecovery(issuedDocument()));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Marked as issued")
+    );
+    expect(screen.getByRole("heading", { name: /Issued/ })).toBeTruthy();
+    expect(
+      document.querySelector('[data-slot="decision-action-failed"]')
+    ).toBeNull();
+  });
+
+  it("reads once more after taking its answer, so a newer page read it dropped isn't lost", async () => {
+    const user = userEvent.setup();
+    await open(draft());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    let answerRecovery: (document: DecisionDocument) => void = () => {
+      // set when the recovery read starts
+    };
+    let answerPageRead: (document: DecisionDocument) => void = () => {
+      // set when the page's own read starts
+    };
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerRecovery = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((resolve) => {
+            answerPageRead = resolve;
+          })
+      )
+      .mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as ready to issue"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
+    act(() => setVisibility("visible"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(3));
+    // The recovery read answers first, with ready; another tab then issues it, and the page's read,
+    // already out, answers with the issue.
+    await act(async () => answerRecovery(ready()));
+    await act(async () => answerPageRead(issuedDocument()));
+    await screen.findByRole("heading", { name: /Issued/ });
+  });
+
+  it("when its own read fails, still says done if a newer document arrived meanwhile", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    let failRecovery: (reason: unknown) => void = () => {
+      // set when the recovery read starts
+    };
+    h.getDecision
+      .mockImplementationOnce(
+        () =>
+          new Promise<DecisionDocument>((_, reject) => {
+            failRecovery = reject;
+          })
+      )
+      .mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as issued"));
+    await waitFor(() => expect(h.getDecision).toHaveBeenCalledTimes(2));
+    act(() => setVisibility("visible"));
+    await screen.findByRole("heading", { name: /Issued/ });
+    await act(async () => failRecovery(timeout()));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Marked as issued")
+    );
+  });
+
+  it("counts ready as done when another tab has issued it since", async () => {
+    const user = userEvent.setup();
+    await open(draft());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockResolvedValue(issuedDocument());
+    await user.click(railButton("Mark as ready to issue"));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith(
+        expect.stringMatching(/ready to issue/i)
+      )
+    );
+  });
+
+  it("counts a new version as made when the decision has moved on to ready since", async () => {
+    const user = userEvent.setup();
+    await open(issuedDocument());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockResolvedValue(ready({ version: 6 }));
+    await user.click(railButton("Make a new version"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Make a new version" })
+    );
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+  });
+
+  it("an API 500 rolled back, so it is said as a failure without reading again", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.getDecision.mockClear();
+    h.setDecisionStatus.mockRejectedValueOnce(refusal(500, "unknown"));
+    await user.click(railButton("Mark as issued"));
+    expect(await failedAlert()).toHaveTextContent(
+      "The decision couldn't be marked as issued. Try again."
+    );
+    expect(h.getDecision).not.toHaveBeenCalled();
+  });
+
+  it("never says nothing was changed when the decision can't be read back either", async () => {
+    const user = userEvent.setup();
+    await open(ready());
+    h.setDecisionStatus.mockRejectedValueOnce(timeout());
+    h.getDecision.mockRejectedValue(timeout());
+    await user.click(railButton("Mark as issued"));
+    const alert = await failedAlert();
+    expect(alert).toHaveTextContent(
+      "The decision couldn't be reached, so we can't tell yet if it was marked as issued. Reload the page to check before trying again."
+    );
+    expect(alert).not.toHaveTextContent("Nothing was changed");
   });
 });
