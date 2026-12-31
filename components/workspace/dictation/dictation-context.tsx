@@ -119,6 +119,25 @@ export interface DictationContextValue {
   decisionInputs?: DecisionInputsState;
   /** The answers, for the Add dialog (decision-13b). Absent from a context that predates it. */
   answers?: DecisionAnswers;
+  /**
+   * Details and Notes as stored (DIAAT-539 AC 1.1.7): the Decision tab of a hearing is made from
+   * what was saved, so it saves what is waiting before it reads, and reads again when a save lands.
+   */
+  workSaved?: WorkSaved;
+}
+
+export interface WorkSaved {
+  /** Saves what is waiting now; resolves whether nothing is left unsaved. */
+  flush: () => Promise<boolean>;
+  /** When the last save landed (ms); null before the first. */
+  savedAt: number | null;
+  /** When the saved work was last deleted (ms); null before the first deletion. */
+  deletedAt?: number | null;
+  /**
+   * The step (`lib/step`) at which what is stored last changed: a save landed or the work was
+   * deleted. A read of the decision that started at a later step has it.
+   */
+  storedStep?: () => number;
 }
 
 const DictationContext = createContext<DictationContextValue | null>(null);
@@ -144,4 +163,9 @@ export function useDecisionInputs(): DecisionInputsState | null {
  */
 export function useDecisionAnswers(): DecisionAnswers | null {
   return useContext(DictationContext)?.answers ?? null;
+}
+
+/** Details and Notes as stored (DIAAT-539 AC 1.1.7). Null outside a workspace that holds a dictation. */
+export function useWorkSaved(): WorkSaved | null {
+  return useContext(DictationContext)?.workSaved ?? null;
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDecision, previewDecision } from "./api";
 import { DecisionError, fallbackMessage, isNotAvailable } from "./errors";
+import { nextStep } from "@/lib/step";
 import type { DecisionDocument, DecisionSource } from "./types";
 
 // DIAAT-539, DIAAT-562: the one way a page loads a decision.
@@ -44,6 +45,12 @@ export interface DecisionLoad {
    * failed or the decision is not available.
    */
   refresh: () => Promise<boolean>;
+  /**
+   * As `refresh`, unless the page took the answer of a read that started after `step` (`lib/step`),
+   * or one such is out: then that read is the one waited for, and no other is asked for. One a write's
+   * document dropped (`apply`) does not count: another read follows it.
+   */
+  refreshAfter: (step: number) => Promise<boolean>;
   /**
    * Take a document a write answered with, as the current one. A read already out is dropped, so its
    * older answer cannot put an older decision over this one.
@@ -95,6 +102,12 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   const flight = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The step (`lib/step`) at which the last read started; the step of the last read whose answer the
+  // page took (its document, or its failure), and whether it answered. A write's document (`apply`)
+  // drops a read still out and is not known to follow any step, so it puts `takenStep` back to 0.
+  const startedStep = useRef(0);
+  const takenStep = useRef(0);
+  const takenAnswered = useRef(false);
 
   const clearTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -117,6 +130,8 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
         if (!source || !alive.current) break;
         const askedKey = keyRef.current;
         const askedGeneration = generation.current;
+        const askedStep = nextStep();
+        startedStep.current = askedStep;
         if (!documentRef.current) setPhase("loading");
         const current = () =>
           alive.current &&
@@ -129,6 +144,8 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
               : await previewDecision(source.inputs);
           answered = true;
           if (current()) {
+            takenStep.current = askedStep;
+            takenAnswered.current = true;
             // `latest()` answers with this at once, as it does for `apply` (the Add dialog counts
             // what is left from it as soon as its read has finished, before the page is drawn).
             documentRef.current = answer;
@@ -138,6 +155,8 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
           }
         } catch (caught) {
           if (current()) {
+            takenStep.current = askedStep;
+            takenAnswered.current = false;
             const failure = asDecisionError(caught);
             if (isNotAvailable(failure)) {
               setError(null);
@@ -161,6 +180,7 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   // A new hearing (or going from a draft to a hearing) starts over: nothing of the last one stays.
   useEffect(() => {
     generation.current += 1;
+    takenStep.current = 0;
     setDocument(null);
     documentRef.current = null;
     setError(null);
@@ -208,6 +228,24 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
     return run();
   }, [run, clearTimer]);
 
+  const refreshAfter = useCallback(
+    async (step: number): Promise<boolean> => {
+      const askedKey = keyRef.current;
+      while (
+        alive.current &&
+        sourceRef.current &&
+        keyRef.current === askedKey
+      ) {
+        if (takenStep.current > step) return takenAnswered.current;
+        const out = flight.current;
+        if (out && startedStep.current > step) await out;
+        else await refresh();
+      }
+      return false;
+    },
+    [refresh]
+  );
+
   const apply = useCallback((next: DecisionDocument) => {
     // Answers can arrive out of order (a quote from Ask while the Decision tab saves, DIAAT-545): a
     // document older than the one held is not taken. The token only goes up while the decision exists.
@@ -221,6 +259,7 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
       return;
     }
     generation.current += 1;
+    takenStep.current = 0;
     documentRef.current = next;
     setDocument(next);
     setError(null);
@@ -229,5 +268,5 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
 
   const latest = useCallback(() => documentRef.current, []);
 
-  return { document, phase, error, refresh, apply, latest };
+  return { document, phase, error, refresh, refreshAfter, apply, latest };
 }

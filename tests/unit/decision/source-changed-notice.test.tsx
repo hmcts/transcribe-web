@@ -132,9 +132,13 @@ async function renderTab(doc: DecisionDocument) {
   return view;
 }
 
-const textbox = (name: string) =>
-  screen.getByRole("textbox", { name }) as HTMLElement;
-const group = (name: string) => screen.getByRole("group", { name });
+/** A notes box, by its section: its name says where it came from (DIAAT-539 AC 1.2.1). */
+const textbox = (section: string) =>
+  screen.getByRole("textbox", {
+    name: `${section} (from your notes)`,
+  }) as HTMLElement;
+const group = (section: string) =>
+  screen.getByRole("group", { name: `${section} (from your notes)` });
 const words = (box: HTMLElement) =>
   [...box.children].map((child) => child.textContent);
 const useFilledIn = () =>

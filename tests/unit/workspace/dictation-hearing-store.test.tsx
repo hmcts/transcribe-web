@@ -478,6 +478,21 @@ describe("the hearing's own store", () => {
     expect(h.deleteWorkspace).toHaveBeenCalledTimes(1);
     expect(h.deleteLiveDraft).not.toHaveBeenCalled();
   });
+
+  it("says when the saved work was deleted, so an open decision reads it again (DIAAT-539 AC 1.1.7)", async () => {
+    await renderHearing();
+    await waitFor(() => expect(h.speech.current).not.toBeNull());
+    await dictate("Proceedings commenced");
+    await waitFor(() => expect(h.putWorkspace).toHaveBeenCalled(), {
+      timeout: 4000,
+    });
+    expect(seenContext?.workSaved?.deletedAt ?? null).toBeNull();
+    const before = Date.now();
+    await act(async () => {
+      await seenContext?.discardDraft();
+    });
+    expect(seenContext?.workSaved?.deletedAt).toBeGreaterThanOrEqual(before);
+  });
 });
 
 describe("the hearing's template", () => {

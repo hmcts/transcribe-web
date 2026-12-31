@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLiveDraftAutosave } from "@/hooks/use-live-draft-autosave";
 import { LiveDraftError } from "@/lib/live-draft-errors";
+import { nextStep } from "@/lib/step";
 
 const mockPutLiveDraft = vi.hoisted(() => vi.fn());
 const mockTelemetry = vi.hoisted(() => ({
@@ -56,6 +57,18 @@ describe("useLiveDraftAutosave", () => {
 
     expect(mockPutLiveDraft).toHaveBeenCalledWith(TRANSCRIPT, {});
     expect(result.current.state.lastSavedAt).not.toBeNull();
+  });
+
+  it("takes a step (lib/step) when a write lands, after any step taken before it", async () => {
+    const getPayload = payloadGetter();
+    const { result } = renderHook(() => useLiveDraftAutosave({ getPayload }));
+    expect(result.current.savedStep()).toBe(0);
+    const before = nextStep();
+
+    act(() => result.current.saveNow("interval"));
+    await flush();
+
+    expect(result.current.savedStep()).toBeGreaterThan(before);
   });
 
   it("does not write when there is nothing to save", async () => {

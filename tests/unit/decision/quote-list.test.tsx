@@ -157,7 +157,9 @@ const PLAY_NAME = /^Play the recording at /;
 const removeButtons = () =>
   screen.getAllByRole("button", { name: /^Remove the quote at / });
 const evidenceBox = () =>
-  screen.getByRole("textbox", { name: "Evidence" }) as HTMLElement;
+  screen.getByRole("textbox", {
+    name: "Evidence (from your notes)",
+  }) as HTMLElement;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: false });

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  blockName,
   EDITED_SUFFIX,
   EditableBlock,
   type EditableBlockProps,
@@ -76,7 +77,9 @@ afterEach(() => {
 describe("structure (DA-18)", () => {
   it("is a group named by the label holding one textbox with the editing attributes", () => {
     const { box, container } = setup();
-    const group = screen.getByRole("group", { name: "Reasons" });
+    const group = screen.getByRole("group", {
+      name: "Reasons (from your notes)",
+    });
     expect(group.contains(box)).toBe(true);
     expect(container.querySelectorAll("[role=textbox]")).toHaveLength(1);
     expect(box).toHaveAttribute("contenteditable", "true");
@@ -84,7 +87,9 @@ describe("structure (DA-18)", () => {
     expect(box).toHaveAttribute("spellcheck", "true");
     expect(box).toHaveAttribute("lang", "en-GB");
     expect(box).not.toHaveAttribute("aria-readonly");
-    expect(screen.getByRole("textbox", { name: "Reasons" })).toBe(box);
+    expect(
+      screen.getByRole("textbox", { name: "Reasons (from your notes)" })
+    ).toBe(box);
   });
 
   it("has one div per paragraph", () => {
@@ -726,6 +731,60 @@ describe("what the server sends back", () => {
     expect(onServerValueChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the caret where it was when a focused, untouched block takes the server's words", async () => {
+    const user = userEvent.setup();
+    const { rerender, box } = setup({});
+    await user.tab();
+    const text = box.firstElementChild?.firstChild as Text;
+    const selection = document.getSelection();
+    const range = document.createRange();
+    range.setStart(text, 2);
+    range.collapse(true);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    rerender(<EditableBlock block={edited("From the server")} />);
+
+    expect(paragraphsOf(box)).toEqual(["From the server"]);
+    expect(document.getSelection()?.anchorOffset).toBe(2);
+    expect(box.contains(document.getSelection()?.anchorNode ?? null)).toBe(
+      true
+    );
+  });
+
+  it("keeps the caret in the words, not in the list label, when a labelled paragraph is redrawn", async () => {
+    const user = userEvent.setup();
+    const labelled = (text: string) =>
+      block({ paragraphs: [{ text, label: "(a)" }] });
+    const { rerender, box } = setup({ block: labelled("Alpha") });
+    await user.tab();
+    const label = box.querySelector("[contenteditable=false]") as HTMLElement;
+    const words = Array.from(box.firstElementChild?.childNodes ?? []).find(
+      (n) => n.nodeType === Node.TEXT_NODE && !label.contains(n)
+    ) as Text;
+    // At the start of "Alpha", just after the label.
+    caret(words, words.data.indexOf("Alpha"));
+
+    rerender(<EditableBlock block={labelled("Alphabet")} />);
+
+    const anchor = document.getSelection()?.anchorNode ?? null;
+    expect(paragraphsOf(box)).toEqual(["Alphabet"]);
+    expect(box.contains(anchor)).toBe(true);
+    const nowLabel = box.querySelector(
+      "[contenteditable=false]"
+    ) as HTMLElement;
+    expect(nowLabel.contains(anchor)).toBe(false);
+    const range = document.createRange();
+    range.selectNodeContents(box.firstElementChild as Node);
+    range.setEnd(anchor as Node, document.getSelection()?.anchorOffset ?? 0);
+    expect(range.toString()).toBe(
+      (box.firstElementChild?.textContent ?? "").slice(
+        0,
+        (box.firstElementChild?.textContent ?? "").indexOf("Alphabet")
+      )
+    );
+  });
+
   it("still tells the owner after a redraw when the judge then edits and the server differs again", () => {
     const onServerValueChange = vi.fn();
     const { rerender, box } = setup({ onServerValueChange });
@@ -920,5 +979,22 @@ describe("axe (AC-X1)", () => {
     );
     const violations = await scanWithAxe(container);
     expect(violations, describeViolations(violations)).toEqual([]);
+  });
+});
+
+describe("the textbox's name (DIAAT-539 AC 1.2.1)", () => {
+  it("is the section and where it came from for a box from Notes, the field's name otherwise", () => {
+    expect(
+      blockName({
+        label: "Background",
+        source: { kind: "notes", text: "Background" },
+      } as never)
+    ).toBe("Background (from your notes)");
+    expect(
+      blockName({
+        label: "Anonymity",
+        source: { kind: "benchnotes", text: "Written here" },
+      } as never)
+    ).toBe("Anonymity");
   });
 });

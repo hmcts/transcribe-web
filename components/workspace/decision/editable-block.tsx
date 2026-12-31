@@ -50,6 +50,16 @@ export function editedSuffix(block: Pick<Block, "edited">): string {
   return block.edited ? EDITED_SUFFIX : "";
 }
 
+/**
+ * The textbox's name (DIAAT-539 AC 1.2.1): the section or field name, and for a box from Notes where
+ * it came from, as "Background (from your notes)".
+ */
+export function blockName(block: Pick<Block, "label" | "source">): string {
+  return block.source.kind === "notes"
+    ? `${block.label} (from your notes)`
+    : block.label;
+}
+
 /** True when an editable block prints a marker (a gap, nothing dictated yet): it shows as a placeholder. */
 export function showsPlaceholder(block: Block, readOnly: boolean): boolean {
   return (
@@ -181,6 +191,12 @@ export function EditableBlock({
       } else {
         skipped.current = { shown, texts: serverTexts };
       }
+    } else if (focused) {
+      // The judge is in the box (nothing typed yet) and the server's words changed, as they do on
+      // each save of Notes while dictating: they are drawn now, and the caret stays where it was.
+      const caret = caretIn(host);
+      draw(host);
+      if (caret) putCaret(host, caret);
     } else {
       draw(host);
     }
@@ -337,7 +353,7 @@ export function EditableBlock({
       {source}
       {labelledBy ? null : (
         <span id={labelId} className="sr-only" aria-hidden="true">
-          {block.label}
+          {blockName(block)}
         </span>
       )}
       <div
@@ -367,4 +383,68 @@ export function EditableBlock({
       {chip}
     </div>
   );
+}
+
+/** Where the caret is in the box: which paragraph, and how many characters into it. */
+interface Caret {
+  paragraph: number;
+  offset: number;
+}
+
+function caretIn(host: HTMLElement): Caret | null {
+  const selection = host.ownerDocument.getSelection();
+  const node = selection?.anchorNode;
+  if (!selection || !node || !host.contains(node)) return null;
+  const paragraphs = Array.from(host.children);
+  const index = paragraphs.findIndex((p) => p.contains(node));
+  if (index < 0) return null;
+  const range = host.ownerDocument.createRange();
+  range.selectNodeContents(paragraphs[index]);
+  range.setEnd(node, selection.anchorOffset);
+  return { paragraph: index, offset: range.toString().length };
+}
+
+/**
+ * Put the caret back at the same paragraph and offset (as near as the new words allow). A list
+ * label's text counts in the offset, but the caret only goes into the judge's words: never into
+ * the label, so a caret at the start of the words stays there.
+ */
+function putCaret(host: HTMLElement, caret: Caret): void {
+  const paragraphs = Array.from(host.children);
+  if (paragraphs.length === 0) return;
+  const paragraph =
+    paragraphs[Math.min(caret.paragraph, paragraphs.length - 1)];
+  const walker = host.ownerDocument.createTreeWalker(
+    paragraph,
+    NodeFilter.SHOW_TEXT
+  );
+  const labelOf = (text: Text) => {
+    const label = text.parentElement?.closest('[contenteditable="false"]');
+    return label && paragraph.contains(label) ? label : null;
+  };
+  let label: Element | null = null;
+  let left = caret.offset;
+  let node = walker.nextNode() as Text | null;
+  let last: Text | null = null;
+  while (node) {
+    const own = labelOf(node);
+    if (own) {
+      left = Math.max(0, left - node.data.length);
+      label = own;
+    } else {
+      if (left <= node.data.length) break;
+      left -= node.data.length;
+      last = node;
+    }
+    node = walker.nextNode() as Text | null;
+  }
+  const range = host.ownerDocument.createRange();
+  if (node) range.setStart(node, left);
+  else if (last) range.setStart(last, last.data.length);
+  else if (label) range.setStartAfter(label);
+  else range.setStart(paragraph, 0);
+  range.collapse(true);
+  const selection = host.ownerDocument.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/notice";
 import { AddAnswerHost } from "@/components/workspace/decision/add-answer-dialog";
 import { ConflictNotice } from "@/components/workspace/decision/conflict-notice";
@@ -43,6 +43,7 @@ import {
   useDecisionAnswers,
   useDecisionInputs,
   useDictationContext,
+  useWorkSaved,
 } from "@/components/workspace/dictation/dictation-context";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { AutosaveProvider } from "@/lib/decision/autosave-context";
@@ -268,16 +269,63 @@ export function DecisionTab({
   const decisionAnswers = useDecisionAnswers();
   const ownLoad = useDecision(shared && subject === "hearing" ? null : source);
   const load = shared && subject === "hearing" ? shared.load : ownLoad;
-  // Opening the tab reads it again, so what Details changed since shows (DIAAT-539 AC 1.1.7).
+  // Opening the tab reads it again, so what Details and Notes changed since shows (DIAAT-539 AC
+  // 1.1.7). The decision is made from what is stored, so what they hold that is not saved yet is
+  // saved first; and while the tab is open, each save of them that lands reads it again (words
+  // dictated from the dock here, a save that was still out when the tab opened).
   const sharedRefresh = shared?.load;
+  const workSaved = useWorkSaved();
+  const flushWork = workSaved?.flush;
   const opened = useRef(false);
+  // What is stored changed (a save landed, the work was deleted): read again, unless a read that
+  // started after that change is out or done (`lib/step`), which then has it: so the opening save's
+  // own landing, or the Add dialog's answer, is never read twice, however late React shows it.
+  const storedStep = workSaved?.storedStep;
+  const readStored = useCallback((): Promise<boolean> => {
+    if (!sharedRefresh) return load.refresh();
+    return storedStep
+      ? sharedRefresh.refreshAfter(storedStep())
+      : sharedRefresh.refresh();
+  }, [sharedRefresh, storedStep, load.refresh]);
+  // While the opening save is out, what it saves is read by the opening read that follows it.
+  const flushing = useRef(false);
   useEffect(() => {
     if (opened.current || !sharedRefresh) return;
+    const { phase } = sharedRefresh;
+    if (phase === "idle") return;
     opened.current = true;
-    if (sharedRefresh.phase === "ready" || sharedRefresh.phase === "error") {
-      void sharedRefresh.refresh();
+    // The workspace's first read, still out, already reads what is stored: with nothing of Details or
+    // Notes to save first, there is nothing more to read.
+    if (
+      phase !== "ready" &&
+      phase !== "error" &&
+      !(phase === "loading" && flushWork)
+    ) {
+      return;
     }
-  }, [sharedRefresh]);
+    flushing.current = true;
+    void (async () => {
+      try {
+        if (flushWork) await flushWork().catch(() => false);
+      } finally {
+        flushing.current = false;
+      }
+      // A read still out (the workspace's first) is followed by another once it answers.
+      await sharedRefresh.refresh();
+    })();
+  }, [sharedRefresh, flushWork]);
+  const savedAt = workSaved?.savedAt ?? null;
+  const deletedAt = workSaved?.deletedAt ?? null;
+  const seen = useRef({ savedAt, deletedAt });
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { savedAt, deletedAt };
+    const changed =
+      (savedAt !== before.savedAt && savedAt !== null) ||
+      (deletedAt !== before.deletedAt && deletedAt !== null);
+    if (!changed || flushing.current || !sharedRefresh) return;
+    void readStored();
+  }, [savedAt, deletedAt, sharedRefresh, readStored]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.
   const autosave = useAutosave({
     hearingId: subject === "hearing" ? hearingId : null,
@@ -552,7 +600,7 @@ export function DecisionTab({
       </h2>
       <AutosaveProvider value={autosave}>
         {/* The Add buttons of the chips and the checklist open the dialog that saves (decision-13b). */}
-        <AddAnswerHost latest={load.latest} refresh={load.refresh}>
+        <AddAnswerHost latest={load.latest} refresh={readStored}>
           {body}
         </AddAnswerHost>
       </AutosaveProvider>
