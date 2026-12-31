@@ -284,9 +284,9 @@ describe("a hearing's decision", () => {
       })
     );
     expect(gaveUp).toBe(false);
-    // It gave up after three reads (a fourth already asked for), while the saves still kept the
-    // reading going: it counted reads, not the reading.
-    expect(readsWhenDone).toBeLessThan(10);
+    // It gave up after three finished reads (a fourth already started), while the saves still kept
+    // the reading going: it counted reads, not the reading.
+    expect(readsWhenDone).toBe(4);
   });
 
   it("refreshAfter(step) is false when the hearing changes: another hearing's read does not count", async () => {
