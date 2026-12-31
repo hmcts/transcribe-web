@@ -404,7 +404,11 @@ function caretIn(host: HTMLElement): Caret | null {
   return { paragraph: index, offset: range.toString().length };
 }
 
-/** Put the caret back at the same paragraph and offset (as near as the new words allow). */
+/**
+ * Put the caret back at the same paragraph and offset (as near as the new words allow). A list
+ * label's text counts in the offset, but the caret only goes into the judge's words: never into
+ * the label, so a caret at the start of the words stays there.
+ */
 function putCaret(host: HTMLElement, caret: Caret): void {
   const paragraphs = Array.from(host.children);
   if (paragraphs.length === 0) return;
@@ -414,18 +418,30 @@ function putCaret(host: HTMLElement, caret: Caret): void {
     paragraph,
     NodeFilter.SHOW_TEXT
   );
+  const labelOf = (text: Text) => {
+    const label = text.parentElement?.closest('[contenteditable="false"]');
+    return label && paragraph.contains(label) ? label : null;
+  };
+  let label: Element | null = null;
   let left = caret.offset;
   let node = walker.nextNode() as Text | null;
   let last: Text | null = null;
   while (node) {
-    if (left <= node.data.length) break;
-    left -= node.data.length;
-    last = node;
+    const own = labelOf(node);
+    if (own) {
+      left = Math.max(0, left - node.data.length);
+      label = own;
+    } else {
+      if (left <= node.data.length) break;
+      left -= node.data.length;
+      last = node;
+    }
     node = walker.nextNode() as Text | null;
   }
   const range = host.ownerDocument.createRange();
   if (node) range.setStart(node, left);
   else if (last) range.setStart(last, last.data.length);
+  else if (label) range.setStartAfter(label);
   else range.setStart(paragraph, 0);
   range.collapse(true);
   const selection = host.ownerDocument.getSelection();

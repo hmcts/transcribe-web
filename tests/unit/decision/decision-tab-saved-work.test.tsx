@@ -167,7 +167,7 @@ describe("the Decision tab and what Details and Notes saved (DIAAT-539 AC 1.1.7)
     await settle();
     const reads = h.getDecision.mock.calls.length;
 
-    act(() => setSaved({ flush, savedAt: 2 }));
+    act(() => setSaved({ flush, savedAt: Date.now() }));
     await settle();
 
     expect(h.getDecision.mock.calls.length).toBe(reads + 1);
@@ -227,10 +227,44 @@ describe("the Decision tab and what Details and Notes saved (DIAAT-539 AC 1.1.7)
     await settle();
     const reads = h.getDecision.mock.calls.length;
 
-    act(() => setSaved({ flush, savedAt: 2 }));
+    act(() => setSaved({ flush, savedAt: Date.now() }));
     await act(async () =>
       opening({ ...completeDocument(), state: "draft", version: 1 })
     );
+    await settle();
+
+    expect(h.getDecision.mock.calls.length).toBe(reads + 1);
+  });
+
+  it("reads once on opening when the opening save's time shows only after the save has answered", async () => {
+    let savedAt = 0;
+    const flush = vi.fn(async () => {
+      savedAt = Date.now();
+      return true;
+    });
+    render(<Page initial={{ flush, savedAt: 1 }} />);
+    await settle();
+    const reads = h.getDecision.mock.calls.length;
+
+    act(() => setShown(true));
+    await settle();
+    // React shows the opening save's time after the opening read has started.
+    act(() => setSaved({ flush, savedAt }));
+    await settle();
+
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(h.getDecision.mock.calls.length).toBe(reads + 1);
+  });
+
+  it("reads the decision again when the saved work is deleted while it is open", async () => {
+    const flush = vi.fn().mockResolvedValue(true);
+    render(<Page initial={{ flush, savedAt: 1, deletedAt: null }} />);
+    await settle();
+    act(() => setShown(true));
+    await settle();
+    const reads = h.getDecision.mock.calls.length;
+
+    act(() => setSaved({ flush, savedAt: 1, deletedAt: Date.now() }));
     await settle();
 
     expect(h.getDecision.mock.calls.length).toBe(reads + 1);

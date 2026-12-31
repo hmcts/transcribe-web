@@ -602,8 +602,11 @@ export function useDictation(options: UseDictationOptions = {}) {
    * a write can neither bring deleted content back nor be deleted itself.
    * Clears the expiry warning, which described that draft.
    */
+  // When the saved work was last deleted: what is stored changed, as on a save (DIAAT-539 AC 1.1.7).
+  const [deletedAt, setDeletedAt] = useState<number | null>(null);
   const deleteDraft = useCallback(async () => {
     await runWithoutDraftSaves(() => store.delete());
+    setDeletedAt(Date.now());
     setDraftExpiryAlert(null);
   }, [runWithoutDraftSaves, store]);
 
@@ -1986,8 +1989,12 @@ export function useDictation(options: UseDictationOptions = {}) {
   // Submit would make. Nothing here starts a request: the tab does, while it is on show.
   // Details and Notes as stored, for the Decision tab (DIAAT-539 AC 1.1.7).
   const workSaved = useMemo<WorkSaved>(
-    () => ({ flush: flushDraft, savedAt: autosaveState.lastSavedAt }),
-    [flushDraft, autosaveState.lastSavedAt]
+    () => ({
+      flush: flushDraft,
+      savedAt: autosaveState.lastSavedAt,
+      deletedAt,
+    }),
+    [flushDraft, autosaveState.lastSavedAt, deletedAt]
   );
   const decisionInputs = useMemo<DecisionInputsState>(() => {
     const copy = { transcript: fittedTranscript, notesHtml: editorContent };

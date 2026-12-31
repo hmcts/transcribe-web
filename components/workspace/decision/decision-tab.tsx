@@ -277,9 +277,11 @@ export function DecisionTab({
   const workSaved = useWorkSaved();
   const flushWork = workSaved?.flush;
   const opened = useRef(false);
-  // While the opening save is out, the save it makes does not read the decision a second time; a save
-  // that lands after it (during the opening read, say) does.
-  const opening = useRef(false);
+  // The opening read covers every change to what is stored that landed before it started: those
+  // (the opening save's own among them, whenever React shows it) do not read the decision again; a
+  // change that lands after it started (during the opening read, say) does. Until it starts, all are
+  // covered.
+  const coveredBefore = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
     if (opened.current || !sharedRefresh) return;
     const { phase } = sharedRefresh;
@@ -294,25 +296,32 @@ export function DecisionTab({
     ) {
       return;
     }
-    opening.current = true;
+    coveredBefore.current = Number.POSITIVE_INFINITY;
     void (async () => {
       try {
         if (flushWork) await flushWork().catch(() => false);
       } finally {
-        opening.current = false;
+        coveredBefore.current = Date.now();
       }
       // A read still out (the workspace's first) is followed by another once it answers.
       await sharedRefresh.refresh();
     })();
   }, [sharedRefresh, flushWork]);
   const savedAt = workSaved?.savedAt ?? null;
-  const lastSavedAt = useRef(savedAt);
+  const deletedAt = workSaved?.deletedAt ?? null;
+  const seen = useRef({ savedAt, deletedAt });
   useEffect(() => {
-    if (savedAt === lastSavedAt.current) return;
-    lastSavedAt.current = savedAt;
-    if (opening.current) return;
-    if (savedAt !== null && sharedRefresh) void sharedRefresh.refresh();
-  }, [savedAt, sharedRefresh]);
+    const before = seen.current;
+    seen.current = { savedAt, deletedAt };
+    const changedAt =
+      savedAt !== before.savedAt
+        ? savedAt
+        : deletedAt !== before.deletedAt
+          ? deletedAt
+          : null;
+    if (changedAt === null || changedAt < coveredBefore.current) return;
+    if (sharedRefresh) void sharedRefresh.refresh();
+  }, [savedAt, deletedAt, sharedRefresh]);
   // Saving what the judge types (`decision-17`). `/hearing/current` has nothing to save into.
   const autosave = useAutosave({
     hearingId: subject === "hearing" ? hearingId : null,

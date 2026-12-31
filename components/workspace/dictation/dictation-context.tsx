@@ -131,6 +131,8 @@ export interface WorkSaved {
   flush: () => Promise<boolean>;
   /** When the last save landed (ms); null before the first. */
   savedAt: number | null;
+  /** When the saved work was last deleted (ms); null before the first deletion. */
+  deletedAt?: number | null;
 }
 
 const DictationContext = createContext<DictationContextValue | null>(null);

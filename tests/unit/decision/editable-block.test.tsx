@@ -752,6 +752,39 @@ describe("what the server sends back", () => {
     );
   });
 
+  it("keeps the caret in the words, not in the list label, when a labelled paragraph is redrawn", async () => {
+    const user = userEvent.setup();
+    const labelled = (text: string) =>
+      block({ paragraphs: [{ text, label: "(a)" }] });
+    const { rerender, box } = setup({ block: labelled("Alpha") });
+    await user.tab();
+    const label = box.querySelector("[contenteditable=false]") as HTMLElement;
+    const words = Array.from(box.firstElementChild?.childNodes ?? []).find(
+      (n) => n.nodeType === Node.TEXT_NODE && !label.contains(n)
+    ) as Text;
+    // At the start of "Alpha", just after the label.
+    caret(words, words.data.indexOf("Alpha"));
+
+    rerender(<EditableBlock block={labelled("Alphabet")} />);
+
+    const anchor = document.getSelection()?.anchorNode ?? null;
+    expect(paragraphsOf(box)).toEqual(["Alphabet"]);
+    expect(box.contains(anchor)).toBe(true);
+    const nowLabel = box.querySelector(
+      "[contenteditable=false]"
+    ) as HTMLElement;
+    expect(nowLabel.contains(anchor)).toBe(false);
+    const range = document.createRange();
+    range.selectNodeContents(box.firstElementChild as Node);
+    range.setEnd(anchor as Node, document.getSelection()?.anchorOffset ?? 0);
+    expect(range.toString()).toBe(
+      (box.firstElementChild?.textContent ?? "").slice(
+        0,
+        (box.firstElementChild?.textContent ?? "").indexOf("Alphabet")
+      )
+    );
+  });
+
   it("still tells the owner after a redraw when the judge then edits and the server differs again", () => {
     const onServerValueChange = vi.fn();
     const { rerender, box } = setup({ onServerValueChange });
