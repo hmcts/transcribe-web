@@ -110,13 +110,14 @@ export function AskPanelContents({ tab }: { tab: WorkspaceTab }) {
 
   // "View" in a quote's toast went to the Decision tab: read when it is pressed (the window may have
   // narrowed since the quote), a sheet that would cover the tab closes and focus goes to the bar.
-  const sheetNow = useRef({ narrow, minimised });
-  sheetNow.current = { narrow, minimised };
+  const sheetNow = useRef({ narrow, minimised, close: ask.close });
+  sheetNow.current = { narrow, minimised, close: ask.close };
   const leaveForTheDecision = useCallback(() => {
-    if (!sheetNow.current.narrow || sheetNow.current.minimised) return;
-    ask.close(true);
+    const now = sheetNow.current;
+    if (!now.narrow || now.minimised) return;
+    now.close(true);
     focusAskPill();
-  }, [ask]);
+  }, []);
 
   // Another tab or hearing opened while an answer was being written is the judge turning to
   // something else.

@@ -97,6 +97,12 @@ export interface DecisionStateValue {
    * to a passage). False: it could not be saved. True at once when the tab is not on the page.
    */
   flushWaiting: () => Promise<boolean>;
+  /** The Decision tab hands its autosave's `hold` here while it is on the page (`null` when it leaves). */
+  registerHold: (
+    hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null
+  ) => void;
+  /** Run an operation with the Decision tab's saves held until it ends; at once when the tab is not open. */
+  holdSaves: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 const DecisionStateContext = createContext<DecisionStateValue | null>(null);
@@ -235,6 +241,20 @@ export function DecisionStateProvider({
   );
   const flushWaiting = useCallback(
     () => flushRef.current?.() ?? Promise.resolve(true),
+    []
+  );
+  const holdRef = useRef<
+    (<T>(operation: () => Promise<T>) => Promise<T>) | null
+  >(null);
+  const registerHold = useCallback(
+    (hold: (<T>(operation: () => Promise<T>) => Promise<T>) | null) => {
+      holdRef.current = hold;
+    },
+    []
+  );
+  const holdSaves = useCallback(
+    <T,>(operation: () => Promise<T>): Promise<T> =>
+      holdRef.current ? holdRef.current(operation) : operation(),
     []
   );
   // What the page holds now: after a save has answered, the render that draws it has not happened yet.
@@ -496,6 +516,8 @@ export function DecisionStateProvider({
             focusSavedLine,
             registerFlush,
             flushWaiting,
+            registerHold,
+            holdSaves,
           }
         : null,
     [
@@ -518,6 +540,8 @@ export function DecisionStateProvider({
       focusSavedLine,
       registerFlush,
       flushWaiting,
+      registerHold,
+      holdSaves,
     ]
   );
 

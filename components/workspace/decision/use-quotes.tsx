@@ -85,6 +85,9 @@ export interface QuotesValue {
 
 const NO_QUOTES: readonly Quote[] = [];
 
+/** No hold: the operation runs at once. */
+const run = <T,>(operation: () => Promise<T>): Promise<T> => operation();
+
 const QuotesContext = createContext<QuotesValue | null>(null);
 
 /** The quotes of the hearing the Transcript tab is open on; `null` where none can be made. */
@@ -163,6 +166,9 @@ function OwnQuotesProvider({
   const load = sharedLoad ?? ownLoad;
   // The workspace's save of what is typed in the Decision tab (a no-op when the tab is not open).
   const flushWaiting = sharedLoad ? shared?.flushWaiting : undefined;
+  // The Decision tab's saves are held while the quote is out: a save sent meanwhile could answer after
+  // it and be measured against the text before the quote (DIAAT-545). At once with no tab open.
+  const holdSaves = sharedLoad ? shared?.holdSaves : undefined;
   const latestDocument = sharedLoad ? sharedLoad.latest : undefined;
   const { apply, refresh } = load;
   const document: DecisionDocument | null = load.document;
@@ -231,14 +237,18 @@ function OwnQuotesProvider({
         // Already as asked (the save, or another place, did it meanwhile): nothing to send.
         if (adding === Boolean(existing)) return;
         if (existing) {
-          const next = await removeQuote(hearingId, existing.id);
+          const next = await (holdSaves ?? run)(() =>
+            removeQuote(hearingId, existing.id)
+          );
           apply(next);
           toast(unquotedMessage(timeLabel));
         } else {
-          const next = await addQuote(hearingId, {
-            job_id: jobId,
-            segment_id: segmentId,
-          });
+          const next = await (holdSaves ?? run)(() =>
+            addQuote(hearingId, {
+              job_id: jobId,
+              segment_id: segmentId,
+            })
+          );
           apply(next);
           const made = findQuote(next.quotes, jobId, segmentId);
           const section =
@@ -285,6 +295,7 @@ function OwnQuotesProvider({
       router,
       setFailure,
       flushWaiting,
+      holdSaves,
       latestDocument,
     ]
   );

@@ -133,6 +133,8 @@ export interface UseAutosave extends AutosaveView {
    * (also none failed or in conflict). Call it before anything that leaves or changes the decision.
    */
   flush: () => Promise<boolean>;
+  /** Run an operation with no save starting until it ends (a save already out is waited for first). */
+  hold: <T>(operation: () => Promise<T>) => Promise<T>;
   /** Conflict: save the judge's text again against the decision as it is now. */
   keepMine: (tag: string) => Promise<void>;
   /** Conflict: drop the judge's text for the block and show the server's. */
@@ -197,6 +199,8 @@ export function useAutosave({
   const redraw = useRef(new Map<string, number>());
   const resets = useRef(new Map<string, ResetStatus>());
   const running = useRef<Promise<void> | null>(null);
+  /** Operations holding saves (a quote being added from Ask, DIAAT-545): no save starts meanwhile. */
+  const holds = useRef(0);
   const alive = useRef(true);
   const published = useRef(JSON.stringify(EMPTY_VIEW));
 
@@ -344,6 +348,8 @@ export function useAutosave({
     /** Save whatever is due, one request at a time, until nothing is. */
     const pump = (): Promise<void> => {
       if (running.current) return running.current;
+      // Held: what is due waits, and is saved when the hold ends.
+      if (holds.current > 0) return Promise.resolve();
       // Nothing due: nothing to start. (A loop that ends before it is stored in `running` would
       // leave a finished promise there, and every later pump would return it and never save.)
       if (due.current.size === 0) return Promise.resolve();
@@ -453,6 +459,22 @@ export function useAutosave({
 
     const retry = async () => {
       await flush();
+    };
+
+    /**
+     * Run `operation` with no save starting until it ends (a save already out is waited for first).
+     * Words typed meanwhile wait and are saved when it ends, against the document it left (DIAAT-545:
+     * a quote from Ask is not answered over by a save that was sent before it).
+     */
+    const hold = async <T>(operation: () => Promise<T>): Promise<T> => {
+      holds.current += 1;
+      try {
+        if (running.current) await running.current;
+        return await operation();
+      } finally {
+        holds.current -= 1;
+        if (holds.current === 0) void pump();
+      }
     };
 
     /**
@@ -631,6 +653,7 @@ export function useAutosave({
       leaveHearing,
       flush,
       retry,
+      hold,
       keepMine,
       takeLatest,
       resetEdit,
@@ -707,6 +730,7 @@ export function useAutosave({
     onGroupBlur: machine.onGroupBlur,
     retry: machine.retry,
     flush,
+    hold: machine.hold,
     keepMine: machine.keepMine,
     takeLatest: machine.takeLatest,
     resetEdit: machine.resetEdit,

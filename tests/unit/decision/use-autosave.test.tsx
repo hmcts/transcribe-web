@@ -848,3 +848,38 @@ describe("a save's answer that is older than what the page holds (DIAAT-545)", (
     );
   });
 });
+
+describe("hold (DIAAT-545)", () => {
+  it("starts no save while an operation holds them, and saves what waited when it ends", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Typed meanwhile."], 2));
+    const { result } = mount({
+      ...completeDocument(),
+      state: "draft",
+      version: 1,
+    });
+    const quote = deferred<string>();
+    let held!: Promise<string>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() =>
+      result.current.autosave.onParagraphs("Reasons", ["Typed meanwhile."])
+    );
+    await tick(AUTOSAVE_DELAY_MS + 100);
+    expect(h.saveBlock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      quote.resolve("quoted");
+      await held;
+    });
+    await settle();
+
+    expect(h.saveBlock).toHaveBeenCalledTimes(1);
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Typed meanwhile."],
+      1
+    );
+  });
+});

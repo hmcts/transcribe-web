@@ -294,6 +294,14 @@ export function DecisionTab({
     registerFlush(flushWaiting);
     return () => registerFlush(null);
   }, [registerFlush, flushWaiting, subject]);
+  // A quote from Ask holds the tab's saves until it is answered (DIAAT-545).
+  const registerHold = shared?.registerHold;
+  const holdWaiting = autosave.hold;
+  useEffect(() => {
+    if (!registerHold || subject !== "hearing") return;
+    registerHold(holdWaiting);
+    return () => registerHold(null);
+  }, [registerHold, holdWaiting, subject]);
   // DIAAT-543 (View): `?version=n` shows an older version read only, so a reload, Back and a shared
   // link all land on it. Only a hearing with its own id has versions.
   const versionNumber =

@@ -448,6 +448,41 @@ describe("a source in Ask (DIAAT-545 AC 7.1.1)", () => {
     expect(mounted).toHaveBeenCalledTimes(1);
   });
 
+  it("holds the Decision tab's saves while the quote is out", async () => {
+    const user = userEvent.setup();
+    const steps: string[] = [];
+    const hold = vi.fn(async (operation: () => Promise<unknown>) => {
+      steps.push("hold");
+      const out = await operation();
+      steps.push("release");
+      return out;
+    });
+    h.addQuote.mockImplementation(async () => {
+      steps.push("add");
+      return withQuotes(completeDocument(), quoteOf());
+    });
+    function DecisionTabOpen() {
+      const state = useDecisionState();
+      useEffect(() => {
+        state?.registerHold(hold as never);
+        return () => state?.registerHold(null);
+      }, [state?.registerHold]);
+      return null;
+    }
+    render(
+      <DecisionStateProvider enabled hearingId="hearing-1" templateId="t-1">
+        <DecisionTabOpen />
+        <QuotesProvider hearingId="hearing-1">{sources()}</QuotesProvider>
+      </DecisionStateProvider>
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Quote passage at 13:49 in the decision",
+      })
+    );
+    await waitFor(() => expect(steps).toEqual(["hold", "add", "release"]));
+  });
+
   it("keeps the action chosen at the press: a passage quoted meanwhile is not taken out", async () => {
     const user = userEvent.setup();
     let saved: (done: boolean) => void = () => undefined;
