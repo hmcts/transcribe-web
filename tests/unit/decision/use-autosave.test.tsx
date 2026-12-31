@@ -977,3 +977,31 @@ describe("hold: a quote's answer and the words waiting (DIAAT-545)", () => {
     expect(ok).toBe(true);
   });
 });
+
+describe("hold: measured against the newest decision (DIAAT-545)", () => {
+  it("no false conflict when the page already holds a newer decision than the quote's answer", async () => {
+    h.saveBlock.mockResolvedValue(stored("Reasons", ["Mine."], 8));
+    const newer = stored("Reasons", ["The words now."], 7);
+    const { result, rerender } = mount(newer);
+    rerender({ doc: newer });
+    const quote = deferred<DecisionDocument>();
+    let held!: Promise<DecisionDocument>;
+    act(() => {
+      held = result.current.autosave.hold(() => quote.promise);
+    });
+    act(() => result.current.autosave.onParagraphs("Reasons", ["Mine."]));
+    await act(async () => {
+      quote.resolve(stored("Reasons", ["Older words, with a quote."], 6));
+      await held;
+    });
+    await tick(AUTOSAVE_DELAY_MS + 100);
+
+    expect(result.current.autosave.conflicts).toEqual({});
+    expect(h.saveBlock).toHaveBeenLastCalledWith(
+      HEARING,
+      "Reasons",
+      ["Mine."],
+      7
+    );
+  });
+});

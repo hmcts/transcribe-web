@@ -477,13 +477,22 @@ export function useAutosave({
           // and a box it changed under words not saved yet is a conflict (the judge chooses), never saved over.
           const answered = result as Partial<DecisionDocument> | null;
           if (typeof answered?.version === "number") {
-            versionRef.current = newerVersion(
-              answered.version,
-              documentRef.current
-            );
+            // The newest of the answer and what the page holds: its token goes on, and the words waiting are
+            // measured against its boxes (as the box would hold them), not against an older answer.
+            const held = documentRef.current;
+            const newest =
+              held &&
+              typeof held.version === "number" &&
+              held.version > answered.version
+                ? held
+                : (answered as DecisionDocument);
+            versionRef.current = newest.version ?? versionRef.current;
             for (const tag of [...dirty.current.keys()]) {
-              const words = textsOf(answered.blocks?.[tag]);
-              if (words) onServerValueChange(tag, words);
+              const block = newest.blocks?.[tag];
+              if (!block) continue;
+              // The last save's words are not this answer's: a quote taken out can bring them back.
+              acks.current.delete(tag);
+              onServerValueChange(tag, baselineOf(block));
             }
           }
         } catch (error) {
