@@ -460,6 +460,18 @@ export function DecisionTab({
           buttonRef={versionsButton}
           onView={(number) => showVersion(number)}
           onRestored={async (restored, restoredAnswers) => {
+            // An answer older than the decision the page now holds (another window restored or saved
+            // since, and the page read it): neither its document nor its answers are taken, or Details
+            // would save older answers over the newer ones.
+            const held = load.latest();
+            if (
+              held &&
+              typeof held.version === "number" &&
+              typeof restored.version === "number" &&
+              held.version > restored.version
+            ) {
+              return;
+            }
             load.apply(restored);
             // Restoring while reading an older version ends the reading: the new current is shown.
             if (viewing) showVersion(null);

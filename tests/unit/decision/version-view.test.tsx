@@ -453,6 +453,57 @@ describe("Restore from the page", () => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
+  it("takes neither the document nor the answers of a restore answered after the page read a newer decision", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.restoreVersion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    const applyStoredAnswers = vi.fn();
+    const context = {
+      answers: {
+        template: null,
+        values: {},
+        setAnswer: vi.fn(),
+        applyStoredAnswers,
+      },
+    } as unknown as DictationContextValue;
+    render(
+      <DictationContextProvider value={context}>
+        <main>
+          <DecisionTab subject="hearing" />
+        </main>
+      </DictationContextProvider>
+    );
+    await restoreThree();
+    await waitFor(() => expect(h.restoreVersion).toHaveBeenCalled());
+    // Another window restored (or saved) since: the page reads that newer decision first.
+    const reads = h.getDecision.mock.calls.length;
+    h.getDecision.mockResolvedValue(currentDocument({ version: 9 }));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(h.getDecision.mock.calls.length).toBeGreaterThan(reads)
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () =>
+      answer({
+        document: currentDocument({ version: 6 }),
+        restoredAnswers: { Party1: "A Smith" },
+      })
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(applyStoredAnswers).not.toHaveBeenCalled();
+  });
+
   it("shows the answers the restore put back in Details (DIAAT-543 AC 5.1.3)", async () => {
     h.restoreVersion.mockResolvedValue({
       document: currentDocument({ version: 6 }),

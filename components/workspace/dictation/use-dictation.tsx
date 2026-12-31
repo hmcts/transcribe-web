@@ -1858,7 +1858,13 @@ export function useDictation(options: UseDictationOptions = {}) {
   // because the draft is built from what the page holds (`workRef`, set by an effect above).
   // Details is ready for answers once it has its template and the saved work is on the page (the
   // lookup has settled): answers put in before that would be merged into values not yet loaded.
-  const answersReady = Boolean(answeringTemplate) && draftLookup === "settled";
+  // Ready for answers: the saved work has been looked for, and a saved template has been fitted (its
+  // version, if it started on an older one, read): answers put in before would be put on the wrong form.
+  const answersReady =
+    Boolean(answeringTemplate) &&
+    draftLookup === "settled" &&
+    restoredTemplate === null &&
+    startedPending === null;
   const answersRef = useRef({
     templateValues,
     handleValuesChange,
