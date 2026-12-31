@@ -229,16 +229,19 @@ export function useDecision(source: DecisionSource | null): DecisionLoad {
   }, [run, clearTimer]);
 
   const refreshAfter = useCallback(
-    (step: number): Promise<boolean> => {
-      const covered = () => takenStep.current > step;
-      if (covered()) return Promise.resolve(takenAnswered.current);
-      const out = flight.current;
-      // A read out that started after the step has it, if the page takes its answer; one a write
-      // dropped meanwhile does not, and is followed by another.
-      if (out && startedStep.current > step) {
-        return out.then(() => (covered() ? takenAnswered.current : refresh()));
+    async (step: number): Promise<boolean> => {
+      const askedKey = keyRef.current;
+      while (
+        alive.current &&
+        sourceRef.current &&
+        keyRef.current === askedKey
+      ) {
+        if (takenStep.current > step) return takenAnswered.current;
+        const out = flight.current;
+        if (out && startedStep.current > step) await out;
+        else await refresh();
       }
-      return refresh();
+      return false;
     },
     [refresh]
   );
